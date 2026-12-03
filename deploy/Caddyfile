@@ -1,0 +1,12 @@
+{$MARKET_HOST} {
+	reverse_proxy market:4000
+}
+{$SUPPLIER_HOST} {
+	reverse_proxy supplier:4021
+}
+{$REPORT_HOST} {
+	reverse_proxy report-agent:4022
+}
+{$FACILITATOR_HOST} {
+	reverse_proxy facilitator:3000
+}

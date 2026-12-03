@@ -1,0 +1,61 @@
+import express from "express";
+import { addListing, createMerchant, disableListing, merchantByToken, searchListings, verifyMerchant } from "./catalog.ts";
+import { startHcsWorker } from "./hcs.ts";
+import { bearer, mountMcp } from "./mcp.ts";
+import { PolicyError } from "./policy.ts";
+import { callService, profileByToken, walletStatus } from "./signer.ts";
+
+const app = express();
+app.use(express.json({ limit: "100kb" }));
+
+type Handler = (req: express.Request, res: express.Response) => Promise<unknown>;
+const wrap = (fn: Handler) => (req: express.Request, res: express.Response) =>
+  fn(req, res)
+    .then(r => { if (!res.headersSent) res.json(r); })
+    .catch(e => res.status((e as any).status ?? 400).json({ error: (e as Error).message }));
+
+const merchantAuth = async (req: express.Request) => {
+  const m = await merchantByToken(req.get("authorization")?.replace(/^Bearer /, ""));
+  if (!m) throw Object.assign(new Error("merchant token required"), { status: 401 });
+  return m;
+};
+
+// Merchant API
+app.post("/merchants", wrap(async req => createMerchant(String(req.body.name), String(req.body.baseUrl))));
+app.post("/merchant/listings", wrap(async req => addListing(await merchantAuth(req), String(req.body.method ?? "POST"), String(req.body.path))));
+app.post("/merchant/verify", wrap(async req => verifyMerchant(await merchantAuth(req))));
+app.post("/merchant/listings/:id/disable", wrap(async req => disableListing(await merchantAuth(req), Number(req.params.id))));
+
+// Agent API (same bearer as MCP; for agents that do not speak MCP, e.g. the report agent)
+const agentAuth = async (req: express.Request) => {
+  const p = await profileByToken(bearer(req));
+  if (!p) throw Object.assign(new Error("bearer token required"), { status: 401 });
+  return p;
+};
+const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
+  throw e instanceof PolicyError ? Object.assign(new Error(`${e.code}: ${e.message}`), { status: e.code === "over_budget" ? 402 : 409 }) : e;
+}));
+app.post("/api/call_service", agent(async req => callService(await agentAuth(req), String(req.body.service_id), req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key)));
+app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(req))));
+mountMcp(app);
+
+// Public catalog
+app.get("/listings", wrap(async req =>
+  searchListings(req.query.q as string | undefined, req.query.max_price ? Number(req.query.max_price) : undefined)));
+
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+app.get("/", wrap(async (_req, res) => {
+  const rows = await searchListings();
+  const trs = rows.map(r => `<tr><td>${esc(r.serviceId)}</td><td><code>${esc(r.method)} ${esc(r.url)}</code></td><td>$${esc(r.priceUsd)}</td>
+<td><a href="https://hashscan.io/testnet/account/${esc(r.payTo)}">${esc(r.payTo)}</a></td><td>${esc(r.description)}</td></tr>`).join("");
+  res.type("html").send(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>h402 catalog</title>
+<style>body{font:15px system-ui;margin:2rem auto;max-width:960px;padding:0 16px}td,th{padding:6px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}code{font-size:13px}</style>
+<h1>h402: paid routes on Hedera x402</h1>
+<p>Active listings only (activated after a settled test payment). JSON: <a href="/listings">/listings</a></p>
+<table><tr><th>ID</th><th>Route</th><th>Price</th><th>Pay to</th><th>Description</th></tr>${trs}</table>`);
+}));
+
+const port = Number(process.env.MARKET_PORT ?? 4000);
+app.listen(port, () => console.log(`market on :${port}`));
+startHcsWorker();

@@ -1,1 +1,123 @@
 # h402
+
+A marketplace for paid HTTP routes on Hedera. Merchants list routes that charge per call. An AI agent (Claude Code, Codex) finds and calls those routes through a remote MCP server and pays in testnet USDC from its own wallet, which persists per account. Payments use **x402 v2** (`exact` scheme) on `hedera:testnet`. Every listing change and every settlement is also posted to a **Hedera Consensus Service** topic, so anyone can check it against HashScan.
+
+Agents are the users. A human only signs up, funds the wallet and reviews the results.
+
+## Pinned protocol values
+
+| | |
+|---|---|
+| x402 version | 2 |
+| scheme | `exact` |
+| network | `hedera:testnet` |
+| asset | HTS testnet USDC `0.0.429274` (6 decimals) |
+| transfer method | `cryptoTransfer` |
+| packages | `@x402/core`, `@x402/express`, `@x402/hedera`, `@x402/extensions` **2.33.0**; `@hiero-ledger/sdk` **2.90.1** (lockstep with `@x402/hedera`); `@modelcontextprotocol/sdk` 1.32.2 |
+
+These values are set in one place: `packages/shared/src/pins.ts`.
+
+## Architecture
+
+```
+ Claude Code / Codex ──MCP (Streamable HTTP, bearer)──► market (apps/market)
+                                                         ├─ catalog: merchants, listings, challenge check, test purchase → active
+                                                         ├─ signer: wallets (AES-256-GCM keys), policy, budget reservation, purchase IDs
+                                                         ├─ REST /api/* for non-MCP agents
+                                                         └─ outbox ──► HCS topic (listing.* / payment.settled / ledger.summary)
+                     signer signs USDC transfer ──► merchant route (402 quote → paid retry)
+ merchant routes use @market/merchant (x402 middleware + Bazaar metadata + /.well-known/market-challenge)
+   ├─ apps/supplier       POST /search ($0.002), POST /extract ($0.005)
+   └─ apps/report-agent   POST /report ($0.05): buys /search with the same account it earns into, writes a cited report
+ facilitator (Amnt, self-hosted or hosted) ── /verify /settle on Hedera, pays settlement fees
+ scripts/verify-hcs.ts, scripts/ledger.ts ── read the mirror node and reconcile
+```
+
+**How a call is paid** (`apps/market/src/signer.ts`):
+1. Load the active listing and check the input against its JSON Schema.
+2. Durable purchase ID = sha256(profile, listing, canonical input, idempotency key or 5-minute bucket). If that purchase has already settled, return the stored receipt and do not sign again.
+3. Get the live 402 quote. Policy check (`policy.ts`): network, asset and scheme must match the pins; `payTo` must be the payee approved when the listing was activated; amount ≤ min(max_price, listing price); `feePayer` must be a known facilitator signer.
+4. Reserve budget atomically (`spent + reserved + amount <= limit`). If the reservation fails, the call is refused and nothing is signed.
+5. Sign, then **decode the signed bytes** and check that they move exactly `amount` USDC from the payer to `payTo` and nothing else. Store the tx ID before sending.
+6. Send. On success: mark settled, convert reserved to spent, queue `payment.settled`. On a timeout or an unclear result, look up the tx ID on the mirror node before any retry. A transaction the mirror has not seen after its valid window has expired is released.
+7. The route handler failing means no settlement (`@x402/express` settles only after a 2xx response; tested in `test/merchant.test.ts`).
+
+**How a listing goes live** (`apps/market/src/catalog.ts`): the merchant registers and gets a challenge, which it serves at `/.well-known/market-challenge`. The marketplace checks the challenge, reads the route's 402 quote and its Bazaar metadata, then makes a test purchase with its own test buyer. Only after that purchase settles does the listing become `active`. `listing.published` and `payment.settled` go into the outbox in the same DB transaction.
+
+## Setup
+
+Requirements: Node 22, pnpm 9, a Neon (or any Postgres) `DATABASE_URL`, a testnet account from portal.hedera.com, and an OpenRouter key.
+
+```bash
+pnpm install
+cp .env.example .env            # fill OPERATOR_ID/KEY, DATABASE_URL, MASTER_KEY (openssl rand -hex 32), OPENROUTER_API_KEY
+pnpm setup:accounts             # creates BUYER, SUPPLIER, REPORT, FEEPAYER, TESTBUYER and associates USDC; paste output into .env
+# fund BUYER, TESTBUYER, REPORT with testnet USDC: https://faucet.circle.com (Hedera Testnet)
+pnpm migrate
+pnpm topic:create               # paste HCS_TOPIC_ID into .env
+
+pnpm supplier &                 # :4021
+pnpm pay:once                   # step 1: one paid call, prints HashScan link
+pnpm market &                   # :4000
+pnpm merchant register supplier http://localhost:4021 'POST /search' 'POST /extract'
+#   set MARKET_CHALLENGE=<printed> for the supplier, restart it, then:
+pnpm merchant verify <merchant token>
+
+pnpm import:wallet report-agent $REPORT_ID $REPORT_KEY 5     # → REPORT_AGENT_TOKEN
+pnpm report &                   # :4022, register + verify it the same way ('POST /report')
+pnpm token my-agent             # bearer token for your MCP client
+```
+
+Connect an agent:
+
+```bash
+claude mcp add --transport http h402 https://<market-host>/mcp --header "Authorization: Bearer <token>"
+codex mcp add h402 --url https://<market-host>/mcp --bearer-token-env-var H402_TOKEN
+```
+
+Tools: `search_services(query, max_price?)`, `call_service(service_id, input, max_price, idempotency_key?)`, `wallet_status()`.
+
+For buyers that don't use MCP, see `scripts/buyer-example.ts` (about 20 lines, uses only the x402 packages).
+
+Deploy: `deploy/docker-compose.yml` runs market, supplier, report-agent, the Amnt facilitator and Caddy for TLS on one VM.
+
+## Verification
+
+```bash
+pnpm test                       # policy, merchant settle-after-success; DB tests need DATABASE_URL; RUN_TESTNET=1 adds the 10-parallel wallet test
+pnpm verify:hcs                 # reads the topic from the mirror; checks each payment.settled against its transaction; exits 1 on mismatch or gap
+pnpm ledger --publish           # report-agent ledger, reconciled with the mirror, ledger hash posted to HCS
+```
+
+HCS topic: `TBD` · Example transactions: `TBD`
+
+## Economic model (report agent)
+
+| Line | Source | Definition |
+|---|---|---|
+| Revenue (outside) | mirror node | x402 settlements paid **to** the agent account by counterparties labelled `outside` |
+| Revenue (ours) | mirror node | the same, from our own accounts (test buyer, demo buyer). Not counted toward the prize claim |
+| Supplier payments | mirror node + DB | x402 payments **from** the agent account. Each must match a settled DB purchase, and every DB purchase must match one of these |
+| Inference | `agent_costs` | OpenRouter `usage.cost` per call. Off-chain estimate; the provider is not paid on-chain |
+| Fees | mirror node | HBAR fees paid by the agent account, at an assumed `HBAR_USD`. x402 settlement fees are paid by the facilitator, so they are 0 for the agent |
+| Subsidies | mirror node | USDC/HBAR we transferred in directly. Shown separately; never counted as revenue |
+
+Net margin = revenue − supplier − inference − fees, reported both with and without our own revenue.
+
+## Third-party code
+
+- Amnt x402 facilitator (MIT), github.com/BelgacemElbar/amnt-x402-facilitator @ `80d0f78`. Built unmodified in docker-compose.
+- x402 packages (Apache-2.0), Hiero SDK (Apache-2.0), MCP TypeScript SDK (MIT), Express, postgres.js, Ajv, zod.
+- `apps/supplier/corpus.json`: chunks of public x402 specs (x402-foundation/x402) and docs.hedera.com pages, fetched by `scripts/build-corpus.ts`.
+
+## AI use
+
+Code was written with Claude Code (Anthropic) under human direction. The report agent and `/extract` call LLMs through OpenRouter.
+
+## Limits
+
+- HCS records what the marketplace reported and when. HashScan shows the payment independently. A marketplace that leaves events out cannot be proven wrong by HCS alone.
+- Settling only after a 2xx means the buyer pays only for delivered responses. It does not prove the response was good.
+- Keys are custodial: encrypted in Postgres with a master key from the environment. No HSM or KMS. Fine for testnet, not for production.
+- Auth v1 is a per-account bearer token. OAuth (WorkOS AuthKit) is planned.
+- Everything runs on testnet.

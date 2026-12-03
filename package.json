@@ -1,0 +1,42 @@
+{
+  "name": "h402",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "setup:accounts": "tsx --env-file=.env scripts/setup-accounts.ts",
+    "supplier": "tsx --env-file=.env apps/supplier/src/index.ts",
+    "pay:once": "tsx --env-file=.env scripts/pay-once.ts",
+    "test": "vitest run",
+    "migrate": "tsx --env-file=.env scripts/migrate.ts",
+    "market": "tsx --env-file=.env apps/market/src/index.ts",
+    "token": "tsx --env-file=.env scripts/issue-token.ts",
+    "topic:create": "tsx --env-file=.env scripts/create-topic.ts",
+    "verify:hcs": "tsx --env-file=.env scripts/verify-hcs.ts",
+    "report": "tsx --env-file=.env apps/report-agent/src/index.ts",
+    "import:wallet": "tsx --env-file=.env scripts/import-wallet.ts",
+    "ledger": "tsx --env-file=.env scripts/ledger.ts",
+    "corpus": "tsx scripts/build-corpus.ts",
+    "merchant": "tsx --env-file=.env scripts/merchant.ts",
+    "buyer:example": "tsx scripts/buyer-example.ts"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "2.90.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@x402/core": "2.33.0",
+    "@x402/express": "2.33.0",
+    "@x402/extensions": "2.33.0",
+    "@x402/hedera": "2.33.0",
+    "ajv": "8",
+    "express": "^5.1.0",
+    "postgres": "3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.13.4",
+    "tsx": "^4.21.0",
+    "typescript": "^5.7.3",
+    "vitest": "^4.1.12"
+  }
+}
