@@ -5,7 +5,13 @@ import { sql } from "../../../packages/shared/src/db.ts";
 import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
 import { enqueue, listingEvent, paymentEvent } from "../../../packages/shared/src/events.ts";
 import { NETWORK, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/src/pins.ts";
-import { bazaarOf, fetchQuote, httpClientFor, payQuote } from "../../../packages/shared/src/x402buy.ts";
+import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
+import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
+import { checkSigned } from "./policy.ts";
+
+const TEST_PURCHASE_MAX = () => toAtomic(Number(process.env.TEST_PURCHASE_MAX_USD ?? 0.01));
+const MAX_LISTINGS = () => Number(process.env.MAX_LISTINGS_PER_MERCHANT ?? 10);
+const fail = (m: string, status = 400) => Object.assign(new Error(m), { status });
 
 let testBuyer: ReturnType<typeof httpClientFor> | undefined;
 const buyer = () => (testBuyer ??= httpClientFor(process.env.TESTBUYER_ID!, PrivateKey.fromStringECDSA(process.env.TESTBUYER_KEY!)));
@@ -25,13 +31,28 @@ export async function merchantByToken(token: string | undefined) {
   return m;
 }
 
+/**
+ * Add a route, or re-submit one: any change (method, price, schema) or re-enabling goes back to 'pending' and must
+ * pass verification again. A pending route held by a merchant that never proved control can be taken over.
+ */
 export async function addListing(merchant: any, method: string, path: string) {
   const url = new URL(path, merchant.base_url).toString();
-  if (new URL(url).origin !== merchant.base_url) throw new Error("route must be on the merchant's own origin");
-  const [l] = await sql`INSERT INTO listings (merchant_id, method, url) VALUES (${merchant.id}, ${method.toUpperCase()}, ${url})
-    ON CONFLICT (url) DO UPDATE SET method = EXCLUDED.method WHERE listings.merchant_id = ${merchant.id} RETURNING id, status`;
-  if (!l) throw new Error("route already listed by another merchant");
-  return { listingId: Number(l.id), status: l.status };
+  if (new URL(url).origin !== merchant.base_url) throw fail("route must be on the merchant's own origin");
+  method = method.toUpperCase();
+  if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(method)) throw fail("unsupported method");
+  return sql.begin(async tx => {
+    const [{ n }] = await tx`SELECT count(*)::int AS n FROM listings WHERE merchant_id = ${merchant.id}`;
+    const [l] = await tx`INSERT INTO listings (merchant_id, method, url)
+      SELECT ${merchant.id}, ${method}, ${url}
+      WHERE ${n} < ${MAX_LISTINGS()} OR EXISTS (SELECT 1 FROM listings WHERE url = ${url} AND merchant_id = ${merchant.id})
+      ON CONFLICT (url) DO UPDATE SET method = EXCLUDED.method, merchant_id = EXCLUDED.merchant_id, status = 'pending', updated_at = now()
+      WHERE listings.status <> 'verifying' AND (listings.merchant_id = ${merchant.id}
+        OR (listings.status = 'pending' AND (SELECT verified_at FROM merchants WHERE id = listings.merchant_id) IS NULL))
+      RETURNING id, status`;
+    if (l) return { listingId: Number(l.id), status: l.status };
+    if (n >= MAX_LISTINGS()) throw fail(`listing limit ${MAX_LISTINGS()} reached`);
+    throw fail("route is listed by another verified merchant, or is being verified", 409);
+  });
 }
 
 /** Check the challenge, then test-buy each pending listing; activate those that settle. */
@@ -40,11 +61,16 @@ export async function verifyMerchant(merchant: any) {
   const served = (await res.text()).split(/\r?\n/).map(s => s.trim());
   if (!served.includes(merchant.challenge)) throw new Error("challenge not found at /.well-known/market-challenge");
   await sql`UPDATE merchants SET verified_at = now() WHERE id = ${merchant.id}`;
-  const pending = await sql`SELECT * FROM listings WHERE merchant_id = ${merchant.id} AND status = 'pending'`;
+  // Claim listings so concurrent verify calls never test-buy the same route twice.
+  const pending = await sql`UPDATE listings SET status = 'verifying', updated_at = now() WHERE merchant_id = ${merchant.id}
+    AND (status = 'pending' OR (status = 'verifying' AND updated_at < now() - interval '5 minutes')) RETURNING *`;
   const results = [];
   for (const l of pending) {
     try { results.push(await activate(l)); }
-    catch (e) { results.push({ listingId: Number(l.id), status: "pending", error: (e as Error).message }); }
+    catch (e) {
+      await sql`UPDATE listings SET status = 'pending', updated_at = now() WHERE id = ${l.id} AND status = 'verifying'`;
+      results.push({ listingId: Number(l.id), status: "pending", error: (e as Error).message });
+    }
   }
   return results;
 }
@@ -57,9 +83,14 @@ async function activate(l: any) {
   if (!b) throw new Error("quote has no Bazaar discovery metadata");
   if (b.method !== l.method) throw new Error(`bazaar method ${b.method} != listed ${l.method}`);
 
-  const r = await payQuote(buyer(), l.url, l.method, b.exampleInput, quote, accept);
-  if (r.status !== 200 || !r.settle?.success || !r.settle.transaction) {
-    throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result)}`);
+  // The test purchase is our money: cap it and apply the same signing checks as agent purchases.
+  if (BigInt(accept.amount) > TEST_PURCHASE_MAX()) throw new Error(`price ${toUsd(accept.amount)} USD above test-purchase cap ${toUsd(TEST_PURCHASE_MAX())}`);
+  if (!(await knownFeePayers()).has((accept.extra as any)?.feePayer)) throw new Error("quote fee payer is not a known facilitator");
+  const signed = await signQuote(buyer(), quote, accept);
+  const txId = checkSigned(signed, process.env.TESTBUYER_ID!, accept);
+  const r = await sendSigned(buyer(), l.url, l.method, b.exampleInput, signed);
+  if (!delivered(r.status) || !r.settle?.success) {
+    throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
   }
 
   const metadata = {
@@ -68,12 +99,13 @@ async function activate(l: any) {
     inputSchema: b.inputSchema, outputExample: b.outputExample ?? null,
   };
   const metadataHash = sha256(canonical(metadata));
-  const txId = r.settle.transaction;
   return sql.begin(async tx => {
     const [u] = await tx`UPDATE listings SET status = 'active', price_atomic = ${accept.amount}, pay_to = ${accept.payTo},
       description = ${metadata.description}, input_schema = ${tx.json(b.inputSchema)}, output_example = ${tx.json(metadata.outputExample)},
-      metadata_hash = ${metadataHash}, version = version + 1 WHERE id = ${l.id} RETURNING id, merchant_id, version`;
-    await enqueue(tx as any, listingEvent("listing.published", { id: u.id, merchantId: u.merchant_id, metadataHash, version: u.version }));
+      metadata_hash = ${metadataHash}, version = version + 1, updated_at = now()
+      WHERE id = ${l.id} AND status = 'verifying' RETURNING id, merchant_id, version`;
+    if (!u) throw new Error("listing changed during verification");
+    await enqueue(tx as any, listingEvent(l.metadata_hash ? "listing.updated" : "listing.published", { id: u.id, merchantId: u.merchant_id, metadataHash, version: u.version }));
     await enqueue(tx as any, paymentEvent({ listingId: u.id, txId, asset: accept.asset, amount: accept.amount }));
     return { listingId: Number(u.id), status: "active", version: u.version, metadataHash, testPurchaseTx: txId };
   });
@@ -81,9 +113,9 @@ async function activate(l: any) {
 
 export async function disableListing(merchant: any, listingId: number) {
   return sql.begin(async tx => {
-    const [u] = await tx`UPDATE listings SET status = 'disabled', version = version + 1
-      WHERE id = ${listingId} AND merchant_id = ${merchant.id} RETURNING id, merchant_id, version`;
-    if (!u) throw new Error("listing not found");
+    const [u] = await tx`UPDATE listings SET status = 'disabled', version = version + 1, updated_at = now()
+      WHERE id = ${listingId} AND merchant_id = ${merchant.id} AND status <> 'disabled' RETURNING id, merchant_id, version`;
+    if (!u) throw fail("listing not found or already disabled", 404);
     await enqueue(tx as any, listingEvent("listing.disabled", { id: u.id, merchantId: u.merchant_id, version: u.version }));
     return { listingId: Number(u.id), status: "disabled" };
   });

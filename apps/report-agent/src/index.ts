@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import { marketRoutes } from "../../../packages/merchant/src/index.ts";
 import { chat } from "../../../packages/shared/src/llm.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
+import { decodePaymentSignatureHeader } from "@x402/core/http";
+import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/hedera";
 
 const MARKET = process.env.MARKET_URL ?? "http://localhost:4000";
 const TOKEN = process.env.REPORT_AGENT_TOKEN!;
@@ -77,6 +79,15 @@ app.use(marketRoutes({
 app.post("/report", async (req, res) => {
   const topic = req.body?.topic;
   if (typeof topic !== "string" || topic.length < 5) return void res.status(422).json({ error: "topic required" });
+  // x402 verified the payment but settles only after we respond. One payment (= one Hedera tx id) funds one job,
+  // so replaying the same header across parallel requests cannot make us spend on suppliers/inference N times.
+  let paymentKey: string;
+  try {
+    const payload = decodePaymentSignatureHeader(req.get("payment-signature") ?? "");
+    paymentKey = inspectHederaTransaction(extractTransactionFromPayload(payload.payload as any)).transactionId;
+  } catch { return void res.status(400).json({ error: "unreadable payment" }); }
+  const claimed = await sql`INSERT INTO report_jobs (payment_key) VALUES (${paymentKey}) ON CONFLICT DO NOTHING RETURNING 1`;
+  if (!claimed.length) return void res.status(409).json({ error: "this payment already funded a job" });
   try { res.json(await runJob(topic)); }
   catch (e) { res.status(502).json({ error: (e as Error).message }); } // buyer is not charged on failure
 });

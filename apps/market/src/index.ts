@@ -3,7 +3,7 @@ import { addListing, createMerchant, disableListing, merchantByToken, searchList
 import { startHcsWorker } from "./hcs.ts";
 import { bearer, mountMcp } from "./mcp.ts";
 import { PolicyError } from "./policy.ts";
-import { callService, profileByToken, walletStatus } from "./signer.ts";
+import { callService, profileByToken, startReconciler, walletStatus } from "./signer.ts";
 
 const app = express();
 app.use(express.json({ limit: "100kb" }));
@@ -59,3 +59,4 @@ app.get("/", wrap(async (_req, res) => {
 const port = Number(process.env.MARKET_PORT ?? 4000);
 app.listen(port, () => console.log(`market on :${port}`));
 startHcsWorker();
+startReconciler();

@@ -35,14 +35,14 @@ These values are set in one place: `packages/shared/src/pins.ts`.
 
 **How a call is paid** (`apps/market/src/signer.ts`):
 1. Load the active listing and check the input against its JSON Schema.
-2. Durable purchase ID = sha256(profile, listing, canonical input, idempotency key or 5-minute bucket). If that purchase has already settled, return the stored receipt and do not sign again.
+2. Durable purchase ID = sha256(profile, listing, canonical input, idempotency key, or the current 5-minute bucket; without a key the previous bucket is checked too). If that purchase has already settled, return the stored receipt **and the stored result**, and do not sign again.
 3. Get the live 402 quote. Policy check (`policy.ts`): network, asset and scheme must match the pins; `payTo` must be the payee approved when the listing was activated; amount ≤ min(max_price, listing price); `feePayer` must be a known facilitator signer.
-4. Reserve budget atomically (`spent + reserved + amount <= limit`). If the reservation fails, the call is refused and nothing is signed.
-5. Sign, then **decode the signed bytes** and check that they move exactly `amount` USDC from the payer to `payTo` and nothing else. Store the tx ID before sending.
-6. Send. On success: mark settled, convert reserved to spent, queue `payment.settled`. On a timeout or an unclear result, look up the tx ID on the mirror node before any retry. A transaction the mirror has not seen after its valid window has expired is released.
-7. The route handler failing means no settlement (`@x402/express` settles only after a 2xx response; tested in `test/merchant.test.ts`).
+4. Reserve budget and claim the purchase with an owner token, atomically (`spent + reserved + amount <= limit`). If the reservation fails, the call is refused and nothing is signed.
+5. Sign, then **decode the signed bytes** and check they move exactly `amount` USDC from payer to `payTo` and nothing else. Store the tx ID (state `signed`) before sending; only the owner of the reservation may do this.
+6. Send (no redirects; GET input goes in the query string). Any 2xx/3xx counts as delivered, because that is what `@x402/express` settles. The receipt uses **our** signed tx ID, never the merchant's header.
+7. If the route fails, or the outcome is unclear, the purchase stays `signed` with its budget held. The signed transfer is valid for up to 180 s, so a background reconciler checks the mirror node: it settles the purchase if the transfer landed, and releases it only once it can no longer land. A retry with the same key waits instead of paying twice.
 
-**How a listing goes live** (`apps/market/src/catalog.ts`): the merchant registers and gets a challenge, which it serves at `/.well-known/market-challenge`. The marketplace checks the challenge, reads the route's 402 quote and its Bazaar metadata, then makes a test purchase with its own test buyer. Only after that purchase settles does the listing become `active`. `listing.published` and `payment.settled` go into the outbox in the same DB transaction.
+**How a listing goes live** (`apps/market/src/catalog.ts`): the merchant registers and gets a challenge, which it serves at `/.well-known/market-challenge`. The marketplace checks the challenge, claims each pending listing (so concurrent verifies never double-buy), reads the 402 quote and Bazaar metadata, and makes a test purchase with its own test buyer. That purchase is capped (`TEST_PURCHASE_MAX_USD`, default $0.01) and goes through the same signed-bytes check. Only after it settles does the listing become `active`; `listing.published` (or `listing.updated` on re-verification) and `payment.settled` go into the outbox in the same DB transaction. Re-submitting a route (price or method change, re-enable after disable) sends it back to `pending`. Each merchant may have at most `MAX_LISTINGS_PER_MERCHANT` listings.
 
 ## Setup
 

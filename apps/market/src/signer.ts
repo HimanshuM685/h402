@@ -1,16 +1,18 @@
 // Wallet signer: the only module that decrypts keys. No HTTP routes of its own; MCP/REST handlers call it.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { Ajv } from "ajv";
+import { Ajv, type ValidateFunction } from "ajv";
 import { AccountCreateTransaction, Client, Hbar, PrivateKey, TokenAssociateTransaction } from "@hiero-ledger/sdk";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
 import { enqueue, paymentEvent } from "../../../packages/shared/src/events.ts";
+import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { getTx, mirror, tokenBalance } from "../../../packages/shared/src/mirror.ts";
-import { FACILITATOR_URL, USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
-import { fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
+import { USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
+import { delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { getActiveListing, toAtomic, toUsd } from "./catalog.ts";
 import { PolicyError, checkQuote, checkSigned } from "./policy.ts";
 
+export { knownFeePayers };
 export type Profile = { id: string; issuer: string; subject: string; wallet_state: string; hedera_account: string | null; memo: string };
 
 // ---------- key encryption (AES-256-GCM, master key from env; no KMS in a hackathon) ----------
@@ -60,16 +62,33 @@ export async function profileByToken(token: string | undefined): Promise<Profile
 // ---------- wallet creation (idempotent) ----------
 let operator: Client | undefined;
 const op = () => (operator ??= Client.forTestnet().setOperator(process.env.OPERATOR_ID!, PrivateKey.fromStringECDSA(process.env.OPERATOR_KEY!)));
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-async function loadKey(profileId: string, db: any = sql) {
-  const [k] = await db`SELECT * FROM wallet_keys WHERE profile_id = ${profileId}`;
+async function loadKey(profileId: string) {
+  const [k] = await sql`SELECT * FROM wallet_keys WHERE profile_id = ${profileId}`;
   return k ? PrivateKey.fromBytesECDSA(open(k.enc_key, k.iv, k.tag)) : undefined;
 }
 
+/** Find the account by the key's EVM alias (crash recovery), else create it; associate USDC. */
+async function createAccount(key: PrivateKey, memo: string) {
+  let account = (await mirror<{ account: string }>(`/api/v1/accounts/0x${key.publicKey.toEvmAddress()}`))?.account;
+  if (!account) {
+    const rc = await (await new AccountCreateTransaction()
+      .setECDSAKeyWithAlias(key).setInitialBalance(new Hbar(0)).setAccountMemo(memo)
+      .execute(op())).getReceipt(op());
+    account = rc.accountId!.toString();
+  }
+  const assoc = await new TokenAssociateTransaction().setAccountId(account).setTokenIds([USDC]).freezeWith(op()).sign(key);
+  await (await assoc.execute(op())).getReceipt(op()).catch(e => {
+    if (!String(e).includes("TOKEN_ALREADY_ASSOCIATED")) throw e;
+  });
+  return account;
+}
+
 /**
- * One Hedera account per profile. The key is stored before the account is created, and the account is
- * created with that key as its EVM alias, so after a crash we find it on the mirror node instead of creating twice.
- * A per-profile advisory lock serialises concurrent first calls.
+ * One Hedera account per profile. The key is stored before the account exists and is the account's EVM alias,
+ * so after a crash the account is found on the mirror instead of created twice. Concurrent first calls race on a
+ * row claim (pending -> creating); losers poll. No DB connection is held during Hedera round-trips.
  */
 export async function ensureWallet(p: Profile): Promise<{ account: string; key: PrivateKey }> {
   if (p.wallet_state === "ready" && p.hedera_account) return { account: p.hedera_account, key: (await loadKey(p.id))! };
@@ -78,102 +97,127 @@ export async function ensureWallet(p: Profile): Promise<{ account: string; key: 
   await sql`INSERT INTO wallet_keys (profile_id, enc_key, iv, tag) VALUES (${p.id}, ${fresh.enc}, ${fresh.iv}, ${fresh.tag})
     ON CONFLICT DO NOTHING`;
 
-  return sql.begin(async tx => {
-    await tx`SELECT pg_advisory_xact_lock(${Number(p.id)})`;
-    const [cur] = await tx`SELECT * FROM profiles WHERE id = ${p.id}`;
-    const key = (await loadKey(p.id, tx))!;
-    if (cur.wallet_state === "ready") return { account: cur.hedera_account as string, key };
-
-    const evm = key.publicKey.toEvmAddress();
-    let account = (await mirror<{ account: string }>(`/api/v1/accounts/0x${evm}`))?.account;
-    if (!account) {
-      const rc = await (await new AccountCreateTransaction()
-        .setECDSAKeyWithAlias(key)
-        .setInitialBalance(new Hbar(0))
-        .setAccountMemo(cur.memo)
-        .execute(op())).getReceipt(op());
-      account = rc.accountId!.toString();
+  for (let i = 0; i < 90; i++) {
+    const [claim] = await sql`UPDATE profiles SET wallet_state = 'creating', creating_at = now()
+      WHERE id = ${p.id} AND (wallet_state = 'pending' OR (wallet_state = 'creating' AND creating_at < now() - interval '2 minutes'))
+      RETURNING memo`;
+    if (claim) {
+      const key = (await loadKey(p.id))!;
+      try {
+        const account = await createAccount(key, claim.memo);
+        await sql`UPDATE profiles SET wallet_state = 'ready', hedera_account = ${account} WHERE id = ${p.id}`;
+        return { account, key };
+      } catch (e) {
+        await sql`UPDATE profiles SET wallet_state = 'pending' WHERE id = ${p.id} AND wallet_state = 'creating'`;
+        throw e;
+      }
     }
-    const assoc = await new TokenAssociateTransaction().setAccountId(account).setTokenIds([USDC]).freezeWith(op()).sign(key);
-    await (await assoc.execute(op())).getReceipt(op()).catch(e => {
-      if (!String(e).includes("TOKEN_ALREADY_ASSOCIATED")) throw e;
-    });
-    await tx`UPDATE profiles SET wallet_state = 'ready', hedera_account = ${account} WHERE id = ${p.id}`;
-    return { account, key };
-  });
-}
-
-// ---------- facilitator fee payers ----------
-let feePayerCache: { at: number; set: Set<string> } | undefined;
-export async function knownFeePayers() {
-  if (feePayerCache && Date.now() - feePayerCache.at < 600_000) return feePayerCache.set;
-  const urls = [FACILITATOR_URL, ...(process.env.EXTRA_FACILITATOR_URLS ?? "").split(",").filter(Boolean)];
-  const set = new Set<string>();
-  for (const u of urls) {
-    const s = await fetch(`${u}/supported`, { signal: AbortSignal.timeout(10_000) }).then(r => r.json()).catch(() => undefined);
-    for (const k of s?.kinds ?? []) if (k.extra?.feePayer) set.add(k.extra.feePayer);
+    const [cur] = await sql`SELECT wallet_state, hedera_account FROM profiles WHERE id = ${p.id}`;
+    if (cur.wallet_state === "ready") return { account: cur.hedera_account, key: (await loadKey(p.id))! };
+    await sleep(1000);
   }
-  feePayerCache = { at: Date.now(), set };
-  return set;
+  throw new Error("wallet creation still in progress; try again");
 }
 
 // ---------- purchases ----------
+// States: reserved (budget held, nothing signed) -> signed (tx id stored, may land on-chain) -> settled | failed | released.
+// A signed purchase is only released once its tx can no longer land (mirror shows failure, or valid window expired).
 const ajv = new Ajv({ allErrors: true, strict: false });
-const TX_VALID_SECONDS = 180; // Hedera valid duration is <=180s; past that an unseen tx can never land.
+const validators = new Map<string, ValidateFunction>();
+const TX_VALID_SECONDS = 180; // Hedera max valid duration
+const STALE_RESERVED_MS = 120_000;
 
-export const purchaseIdFor = (profileId: string, listingId: string, input: unknown, idempotencyKey?: string) =>
-  sha256(canonical({ p: String(profileId), l: String(listingId), input, k: idempotencyKey ?? `t${Math.floor(Date.now() / 300_000)}` }));
+function validatorFor(l: any) {
+  const key = `${l.id}:${l.version}`;
+  let v = validators.get(key);
+  if (!v) {
+    const { $id: _id, $schema: _s, ...schema } = (l.input_schema ?? {}) as Record<string, unknown>;
+    v = ajv.compile(schema);
+    validators.set(key, v);
+  }
+  return v;
+}
 
-async function release(id: string, state: "failed" | "released") {
+const bucket = (offset = 0) => `t${Math.floor(Date.now() / 300_000) - offset}`;
+/** Durable purchase id. Without a client key, the 5-minute bucket and the previous one are both checked for replays. */
+export const purchaseIdFor = (profileId: string, listingId: string, input: unknown, idempotencyKey?: string, offset = 0) =>
+  sha256(canonical({ p: String(profileId), l: String(listingId), input, k: idempotencyKey ?? bucket(offset) }));
+
+async function release(id: string, to: "failed" | "released", from: string[]) {
   await sql.begin(async tx => {
-    const [u] = await tx`UPDATE purchases SET state = ${state}, updated_at = now() WHERE id = ${id} AND state IN ('reserved','signed') RETURNING profile_id, amount`;
+    const [u] = await tx`UPDATE purchases SET state = ${to}, updated_at = now() WHERE id = ${id} AND state = ANY(${from}) RETURNING profile_id, amount`;
     if (u) await tx`UPDATE budgets SET reserved = reserved - ${u.amount} WHERE profile_id = ${u.profile_id}`;
   });
 }
 
-async function markSettled(id: string, txId: string) {
+async function markSettled(id: string) {
   return sql.begin(async tx => {
     const [u] = await tx`SELECT * FROM purchases WHERE id = ${id} FOR UPDATE`;
     if (u.state === "settled") return u.receipt;
-    const ev = paymentEvent({ listingId: u.listing_id, txId, asset: USDC, amount: String(u.amount) });
+    const ev = paymentEvent({ listingId: u.listing_id, txId: u.tx_id, asset: USDC, amount: String(u.amount) });
     const receipt = {
       purchaseId: id, listingId: String(u.listing_id), amount: String(u.amount), amountUsd: toUsd(u.amount), asset: USDC,
-      transactionId: txId, hashscanUrl: hashscanTx(txId), hcsEventId: ev.eventId,
+      transactionId: u.tx_id, hashscanUrl: hashscanTx(u.tx_id), hcsEventId: ev.eventId,
     };
-    await tx`UPDATE purchases SET state = 'settled', tx_id = ${txId}, receipt = ${tx.json(receipt)}, updated_at = now() WHERE id = ${id}`;
-    await tx`UPDATE budgets SET reserved = reserved - ${u.amount}, spent = spent + ${u.amount} WHERE profile_id = ${u.profile_id}`;
+    if (u.state === "reserved" || u.state === "signed") {
+      await tx`UPDATE budgets SET reserved = reserved - ${u.amount}, spent = spent + ${u.amount} WHERE profile_id = ${u.profile_id}`;
+    } else { // landed after we gave up on it: record the spend, never drop it
+      await tx`UPDATE budgets SET spent = spent + ${u.amount}, limit_atomic = GREATEST(limit_atomic, spent + reserved + ${u.amount})
+        WHERE profile_id = ${u.profile_id}`;
+    }
+    await tx`UPDATE purchases SET state = 'settled', receipt = ${tx.json(receipt)}, updated_at = now() WHERE id = ${id}`;
     await enqueue(tx as any, ev);
     return receipt;
   });
 }
 
-/** Resolve a signed purchase from the mirror node: settled, failed, or still unknown. */
-async function reconcile(p: any): Promise<"settled" | "failed" | "unknown"> {
-  if (!p.tx_id) { await release(p.id, "released"); return "failed"; }
+/** Resolve a purchase that has a tx id: settled, failed, or unknown (may still land). */
+async function reconcile(p: { id: string; tx_id: string | null }): Promise<"settled" | "failed" | "unknown"> {
+  if (!p.tx_id) return "unknown";
   const t = await getTx(p.tx_id).catch(() => undefined);
-  if (t?.result === "SUCCESS") { await markSettled(p.id, p.tx_id); return "settled"; }
-  if (t) { await release(p.id, "failed"); return "failed"; }
-  const validStart = Number(String(p.tx_id).split(/[@-]/)[1]?.split(".")[0]);
-  if (validStart && Date.now() / 1000 > validStart + TX_VALID_SECONDS + 30) { await release(p.id, "released"); return "failed"; }
+  if (t?.result === "SUCCESS") { await markSettled(p.id); return "settled"; }
+  if (t) { await release(p.id, "failed", ["signed"]); return "failed"; }
+  const validStart = Number(p.tx_id.split(/[@-]/)[1]?.split(".")[0]);
+  if (validStart && Date.now() / 1000 > validStart + TX_VALID_SECONDS + 30) { await release(p.id, "released", ["signed"]); return "failed"; }
   return "unknown";
 }
 
+/** Background: settle or release signed purchases; release reservations abandoned before signing. */
+export function startReconciler(intervalMs = 30_000) {
+  const tick = async () => {
+    for (const p of await sql`SELECT id, tx_id FROM purchases WHERE state = 'signed' AND updated_at < now() - interval '20 seconds' LIMIT 50`) {
+      await reconcile(p as any).catch(e => console.error("reconcile", p.id, e.message));
+    }
+    for (const p of await sql`SELECT id FROM purchases WHERE state = 'reserved' AND updated_at < now() - interval '5 minutes'`) {
+      await release(p.id, "released", ["reserved"]);
+    }
+  };
+  const loop = () => tick().catch(e => console.error("reconciler:", e.message)).finally(() => setTimeout(loop, intervalMs));
+  loop();
+}
+
+const done = (row: any, note: string) => ({ receipt: row.receipt, result: row.result, replayed: true, note });
+
 export async function callService(p: Profile, serviceId: string, input: unknown, maxPriceUsd: number, idempotencyKey?: string) {
+  if (!(maxPriceUsd > 0)) throw new PolicyError("bad_input", "max_price must be a positive number");
   const l = await getActiveListing(serviceId);
   if (!l) throw new PolicyError("not_found", `no active listing ${serviceId}`);
-  const validate = ajv.compile(l.input_schema ?? {});
+  const validate = validatorFor(l);
   if (!validate(input)) throw new PolicyError("bad_input", ajv.errorsText(validate.errors));
 
   const id = purchaseIdFor(p.id, l.id, input, idempotencyKey);
-  const [prev] = await sql`SELECT * FROM purchases WHERE id = ${id}`;
-  if (prev?.state === "settled") return { receipt: prev.receipt, replayed: true, result: null, note: "already paid; no second charge" };
-  if (prev && (prev.state === "signed" || prev.state === "reserved")) {
-    const s = prev.state === "reserved" ? (await release(id, "released"), "failed") : await reconcile(prev);
-    if (s === "settled") {
-      const [r] = await sql`SELECT receipt FROM purchases WHERE id = ${id}`;
-      return { receipt: r.receipt, replayed: true, result: null, note: "earlier attempt settled; result was not recovered" };
+  const ids = idempotencyKey ? [id] : [id, purchaseIdFor(p.id, l.id, input, undefined, 1)];
+  for (const prev of await sql`SELECT * FROM purchases WHERE id = ANY(${ids})`) {
+    if (prev.state === "settled") return done(prev, "already paid; no second charge");
+    if (prev.state === "signed") {
+      const s = await reconcile(prev as any);
+      if (s === "settled") return done((await sql`SELECT * FROM purchases WHERE id = ${prev.id}`)[0], "earlier attempt settled");
+      if (s === "unknown") throw new PolicyError("in_progress", `earlier attempt ${prev.tx_id} may still settle; retry after it expires (<=3 min). It will not pay twice.`);
     }
-    if (s === "unknown") throw new PolicyError("in_progress", "an earlier attempt is still pending on-chain; call again shortly with the same idempotency key");
+    if (prev.state === "reserved") {
+      if (Date.now() - new Date(prev.updated_at).getTime() < STALE_RESERVED_MS) throw new PolicyError("in_progress", "same purchase is already in progress");
+      await release(prev.id, "released", ["reserved"]);
+    }
   }
 
   const wallet = await ensureWallet(p);
@@ -183,42 +227,51 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
   const amount = accept.amount;
 
   // Reserve budget and claim the purchase id atomically, before any signing.
+  const attempt = randomBytes(8).toString("hex");
   await sql.begin(async tx => {
     const ok = await tx`UPDATE budgets SET reserved = reserved + ${amount}
       WHERE profile_id = ${p.id} AND spent + reserved + ${amount} <= limit_atomic RETURNING 1`;
     if (!ok.length) throw new PolicyError("over_budget", `purchase of ${toUsd(amount)} USD exceeds remaining budget`);
-    const claimed = await tx`INSERT INTO purchases (id, profile_id, listing_id, amount, state) VALUES (${id}, ${p.id}, ${l.id}, ${amount}, 'reserved')
-      ON CONFLICT (id) DO UPDATE SET state = 'reserved', amount = EXCLUDED.amount, tx_id = NULL, updated_at = now()
+    const claimed = await tx`INSERT INTO purchases (id, profile_id, listing_id, amount, state, attempt) VALUES (${id}, ${p.id}, ${l.id}, ${amount}, 'reserved', ${attempt})
+      ON CONFLICT (id) DO UPDATE SET state = 'reserved', amount = EXCLUDED.amount, attempt = EXCLUDED.attempt, tx_id = NULL, result = NULL, updated_at = now()
       WHERE purchases.state IN ('failed','released') RETURNING 1`;
     if (!claimed.length) throw new PolicyError("in_progress", "same purchase is already in progress");
   });
 
-  let txId: string;
   let signed;
+  let txId: string;
   try {
     signed = await signQuote(http, quote, accept);
     txId = checkSigned(signed, wallet.account, accept);
-  } catch (e) { await release(id, "failed"); throw e; }
-  await sql`UPDATE purchases SET state = 'signed', tx_id = ${txId}, updated_at = now() WHERE id = ${id}`;
+  } catch (e) { await sql.begin(async tx => {
+    const [u] = await tx`UPDATE purchases SET state = 'failed', updated_at = now() WHERE id = ${id} AND state = 'reserved' AND attempt = ${attempt} RETURNING profile_id, amount`;
+    if (u) await tx`UPDATE budgets SET reserved = reserved - ${u.amount} WHERE profile_id = ${u.profile_id}`;
+  }); throw e; }
+  // Only the call that still owns the reservation may send.
+  const owns = await sql`UPDATE purchases SET state = 'signed', tx_id = ${txId}, updated_at = now() WHERE id = ${id} AND state = 'reserved' AND attempt = ${attempt} RETURNING 1`;
+  if (!owns.length) throw new PolicyError("in_progress", "purchase was taken over by another attempt; nothing was sent");
 
   let r;
   try { r = await sendSigned(http, l.url, l.method, input, signed); }
   catch {
-    const s = await reconcile({ id, tx_id: txId });
-    if (s === "settled") return { receipt: (await sql`SELECT receipt FROM purchases WHERE id = ${id}`)[0].receipt, replayed: false, result: null, note: "paid; response lost in transit" };
-    throw new PolicyError("in_progress", "payment outcome unknown; call again with the same idempotency key (it will not pay twice)");
+    if (await reconcile({ id, tx_id: txId }) === "settled") return done((await sql`SELECT * FROM purchases WHERE id = ${id}`)[0], "paid; response lost in transit");
+    throw new PolicyError("in_progress", `payment outcome unknown (tx ${txId}); retry with the same idempotency key, it will not pay twice`);
   }
 
-  if (r.status === 200 && r.settle?.success) {
-    return { receipt: await markSettled(id, r.settle.transaction || txId), replayed: false, result: r.result };
+  if (!delivered(r.status)) {
+    // Not settled by the route, but the signed transfer stays valid until it expires: keep it 'signed' with budget held.
+    throw new PolicyError("not_delivered", `route answered HTTP ${r.status}; not settled by the route. Tx ${txId} expires within 3 min; ` +
+      `budget stays reserved until then and a retry with the same key will not pay twice. ${JSON.stringify(r.result).slice(0, 300)}`);
   }
-  if (r.status === 200) { // delivered but settlement status unclear (e.g. settlement_pending): ask the mirror
-    await new Promise(res => setTimeout(res, 4000));
-    const s = await reconcile({ id, tx_id: txId });
-    if (s === "settled") return { receipt: (await sql`SELECT receipt FROM purchases WHERE id = ${id}`)[0].receipt, replayed: false, result: r.result };
+  await sql`UPDATE purchases SET result = ${sql.json(r.result as any)} WHERE id = ${id}`;
+  // The tx id we signed and checked is the record; the merchant's PAYMENT-RESPONSE is only a hint.
+  if (r.settle?.success) return { receipt: await markSettled(id), result: r.result, replayed: false };
+  await sleep(4000);
+  if (await reconcile({ id, tx_id: txId }) === "settled") {
+    return { receipt: (await sql`SELECT receipt FROM purchases WHERE id = ${id}`)[0].receipt, result: r.result, replayed: false };
   }
-  if ((await sql`SELECT state FROM purchases WHERE id = ${id}`)[0].state === "signed") await release(id, "failed");
-  throw new PolicyError("not_delivered", `route answered HTTP ${r.status}; not charged. ${JSON.stringify(r.result).slice(0, 300)}`);
+  return { receipt: null, result: r.result, replayed: false, status: "settlement_pending", purchaseId: id, transactionId: txId,
+    note: "delivered; settlement not yet visible on the mirror. The reconciler records it when it lands." };
 }
 
 export async function walletStatus(p: Profile) {

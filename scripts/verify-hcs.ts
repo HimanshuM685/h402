@@ -1,5 +1,7 @@
 // Read the marketplace topic from the mirror node and check every payment.settled against the ledger.
 // Usage: pnpm verify:hcs [topicId]   (exit 1 on any mismatch or sequence gap)
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { mirror, getTx } from "../packages/shared/src/mirror.ts";
 import { hashscanTx } from "../packages/shared/src/pins.ts";
 
@@ -35,7 +37,7 @@ export async function checkPayment(e: any, payee?: string): Promise<string[]> {
   return problems;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const topic = process.argv[2] ?? process.env.HCS_TOPIC_ID;
   if (!topic) throw new Error("usage: verify-hcs <topicId>");
   const msgs = await readTopic(topic);

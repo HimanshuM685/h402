@@ -89,7 +89,7 @@ const fail = (res: express.Response, e: unknown) => res.status((e as any).status
 app.post("/search", (req, res) => {
   const { query, k } = req.body ?? {};
   if (typeof query !== "string" || query.length < 2) return void res.status(422).json({ error: "query required" });
-  res.json({ query, passages: search(query, Math.min(Number(k) || 3, 8)) });
+  res.json({ query, passages: search(query.slice(0, 300), Math.max(1, Math.min(Math.trunc(Number(k)) || 3, 8))) });
 });
 
 app.post("/extract", async (req, res) => {

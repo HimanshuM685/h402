@@ -8,7 +8,8 @@ import { sql } from "../packages/shared/src/db.ts";
 import { canonical, sha256 } from "../packages/shared/src/canon.ts";
 import { enqueue, ledgerEvent } from "../packages/shared/src/events.ts";
 import { mirror, mirrorTxId } from "../packages/shared/src/mirror.ts";
-import { FACILITATOR_URL, USDC, USDC_DECIMALS, hashscanTx } from "../packages/shared/src/pins.ts";
+import { USDC, USDC_DECIMALS, hashscanTx } from "../packages/shared/src/pins.ts";
+import { knownFeePayers } from "../packages/shared/src/facilitators.ts";
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const account = process.env.REPORT_ID!;
@@ -19,12 +20,8 @@ const usd = (atomic: number) => atomic / 10 ** USDC_DECIMALS;
 const ts = (d: Date) => (d.getTime() / 1000).toFixed(9);
 
 // Known facilitator fee payers => a transfer they paid for is an x402 settlement.
-const facilitators = new Set<string>();
-for (const u of [FACILITATOR_URL, ...(process.env.EXTRA_FACILITATOR_URLS ?? "").split(",").filter(Boolean)]) {
-  const s: any = await fetch(`${u}/supported`).then(r => r.json()).catch(() => undefined);
-  for (const k of s?.kinds ?? []) if (k.extra?.feePayer) facilitators.add(k.extra.feePayer);
-}
-for (const f of (process.env.KNOWN_FEE_PAYERS ?? "").split(",").filter(Boolean)) facilitators.add(f);
+const facilitators = await knownFeePayers();
+if (!facilitators.size) throw new Error("no facilitator fee payers known (facilitator down?); set KNOWN_FEE_PAYERS");
 
 const labels = new Map<string, string>((await sql`SELECT account_id, label FROM counterparties`).map(r => [r.account_id, r.label]));
 for (const k of ["OPERATOR_ID", "BUYER_ID", "TESTBUYER_ID", "SUPPLIER_ID", "FEEPAYER_ID"]) {
@@ -45,11 +42,11 @@ type Row = { kind: string; counterparty?: string; label?: string; amountUsd: num
 const rows: Row[] = [];
 let feesTinybar = 0;
 for (const t of txs) {
-  if (t.result !== "SUCCESS") continue;
   const payer = t.transaction_id.split("-")[0];
+  if (payer === account) feesTinybar += Number(t.charged_tx_fee ?? 0); // failed transactions still pay fees
+  if (t.result !== "SUCCESS") continue;
   const txId = t.transaction_id;
   const at = new Date(Number(t.consensus_timestamp.split(".")[0]) * 1000).toISOString();
-  if (payer === account) feesTinybar += Number(t.charged_tx_fee ?? 0);
   const moves = (t.token_transfers ?? []).filter((x: any) => x.token_id === USDC);
   const mine = moves.filter((x: any) => x.account === account).reduce((a: number, x: any) => a + x.amount, 0);
   if (!mine) continue;

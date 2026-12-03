@@ -3,7 +3,8 @@ CREATE TABLE IF NOT EXISTS profiles (
   id             bigserial PRIMARY KEY,
   issuer         text NOT NULL,
   subject        text NOT NULL,
-  wallet_state   text NOT NULL DEFAULT 'pending' CHECK (wallet_state IN ('pending','ready')),
+  wallet_state   text NOT NULL DEFAULT 'pending' CHECK (wallet_state IN ('pending','creating','ready')),
+  creating_at    timestamptz,
   hedera_account text,
   memo           text NOT NULL,
   api_token_hash text UNIQUE,
@@ -30,7 +31,7 @@ CREATE TABLE IF NOT EXISTS budgets (
 CREATE TABLE IF NOT EXISTS merchants (
   id          bigserial PRIMARY KEY,
   name        text NOT NULL,
-  base_url    text NOT NULL UNIQUE,
+  base_url    text NOT NULL, -- not unique: registering does not prove ownership; the challenge does
   owner_label text NOT NULL DEFAULT 'ours' CHECK (owner_label IN ('ours','outside')),
   challenge   text NOT NULL,
   token_hash  text NOT NULL UNIQUE,
@@ -49,7 +50,8 @@ CREATE TABLE IF NOT EXISTS listings (
   output_example jsonb,
   metadata_hash  text,
   version        int NOT NULL DEFAULT 0,
-  status         text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','disabled')),
+  status         text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','verifying','active','disabled')),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
   search         tsvector GENERATED ALWAYS AS (to_tsvector('english', url || ' ' || description)) STORED
 );
 CREATE INDEX IF NOT EXISTS listings_search ON listings USING gin(search);
@@ -62,6 +64,8 @@ CREATE TABLE IF NOT EXISTS purchases (
   state       text NOT NULL CHECK (state IN ('reserved','signed','settled','failed','released')),
   tx_id       text,
   receipt     jsonb,
+  result      jsonb, -- delivered route result, returned on idempotent replay
+  attempt     text,  -- owner token of the current attempt; only the owner may move reserved -> signed
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
@@ -73,7 +77,9 @@ CREATE TABLE IF NOT EXISTS outbox (
   published_at timestamptz,
   seq          bigint,
   consensus_ts text,
-  attempts     int NOT NULL DEFAULT 0
+  attempts     int NOT NULL DEFAULT 0,
+  last_attempt_at timestamptz,
+  last_error   text
 );
 
 -- Ledger tagging of counterparties (who paid / who funded).
@@ -94,4 +100,10 @@ CREATE TABLE IF NOT EXISTS agent_costs (
   completion_tokens int,
   cost_usd          numeric(12,6) NOT NULL,
   job_ref           text
+);
+
+-- Report agent: each x402 payment funds at most one job (blocks replaying one payment header across parallel requests).
+CREATE TABLE IF NOT EXISTS report_jobs (
+  payment_key text PRIMARY KEY,
+  created_at  timestamptz NOT NULL DEFAULT now()
 );

@@ -15,13 +15,25 @@ export const httpClientFor = (accountId: string, key: PrivateKey) =>
   new x402HTTPClient(new x402Client()
     .register(NETWORK, new ExactHederaScheme(createClientHederaSigner(accountId, key, { network: NETWORK }))));
 
-const send = (url: string, method: string, body: unknown, headers: Record<string, string> = {}) =>
-  fetch(url, {
+const hasBody = (method: string) => !["GET", "HEAD", "DELETE"].includes(method);
+
+/** Query-style methods carry the input as query params (Bazaar `queryParams`); others as a JSON body. */
+const send = (url: string, method: string, body: unknown, headers: Record<string, string> = {}) => {
+  const u = new URL(url);
+  if (!hasBody(method)) for (const [k, v] of Object.entries((body ?? {}) as Record<string, unknown>)) {
+    u.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
+  }
+  return fetch(u, {
     method,
     headers: { "content-type": "application/json", ...headers },
-    body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
+    body: hasBody(method) ? JSON.stringify(body ?? {}) : undefined,
+    redirect: "manual", // a redirect must not drop PAYMENT-RESPONSE or replay the payment elsewhere
     signal: AbortSignal.timeout(60_000),
   });
+};
+
+/** @x402/express settles for any status < 400, so that is what "delivered" means. */
+export const delivered = (status: number) => status >= 200 && status < 400;
 
 /** Ask the route for its live 402 quote. Throws if the route does not answer 402. */
 export async function fetchQuote(http: x402HTTPClient, url: string, method: string, body: unknown): Promise<Quote> {
