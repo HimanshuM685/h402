@@ -3,26 +3,28 @@
 x-app: &app
   image: h402
   build: .
-  env_file: .env
   restart: unless-stopped
 
 services:
   market:   # api.DOMAIN: catalog API, /mcp, merchant API
     <<: *app
     command: npx tsx apps/market/src/index.ts
+    env_file: .env
     ports: ["127.0.0.1:4000:4000"]
     volumes: ["./.env:/app/.env"]   # bootstrap writes generated values here
   supplier: # supplier.DOMAIN: paid /search, /extract
     <<: *app
     command: npx tsx apps/supplier/src/index.ts
+    env_file: .env
     ports: ["127.0.0.1:4021:4021"]
     environment: { MARKET_CHALLENGE: "${SUPPLIER_CHALLENGE:-}" }
   report-agent: # report.DOMAIN: paid /report
     <<: *app
     command: npx tsx apps/report-agent/src/index.ts
+    env_file: .env
     ports: ["127.0.0.1:4022:4022"]
     environment: { MARKET_URL: "http://market:4000", MARKET_CHALLENGE: "${REPORT_CHALLENGE:-}" }
-  web:      # DOMAIN: frontend
+  web:      # DOMAIN: frontend (public; gets no secrets)
     <<: *app
     command: pnpm --filter @h402/frontend start -p 3000
     ports: ["127.0.0.1:3000:3000"]

@@ -50,11 +50,12 @@ In the agent, run `wallet_status`. It shows the agent's own account; fund it fro
 ## Day to day
 
 ```bash
+set -a; . ./.env; set +a                       # puts $DOMAIN etc. in this shell
 docker compose logs -f market                  # or supplier, report-agent, web
 git pull && docker compose up -d --build       # update
 docker compose run --rm market npx tsx scripts/pay-once.ts https://supplier.$DOMAIN/search   # one paid call, HashScan link
 docker compose run --rm market npx tsx scripts/verify-hcs.ts                                 # HCS vs mirror check
-docker compose run --rm market npx tsx scripts/ledger.ts                                     # report agent ledger
+docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /out/ledger.json   # report agent ledger
 ```
 
 ## If something fails

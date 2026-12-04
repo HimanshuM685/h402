@@ -7,7 +7,7 @@ import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
 import { enqueue, paymentEvent } from "../../../packages/shared/src/events.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { getTx, mirror, tokenBalance } from "../../../packages/shared/src/mirror.ts";
-import { USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
+import { SITE_URL, USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
 import { delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { getActiveListing, toAtomic, toUsd } from "./catalog.ts";
 import { PolicyError, checkQuote, checkSigned } from "./policy.ts";
@@ -283,6 +283,6 @@ export async function walletStatus(p: Profile) {
     budget: { limitUsd: toUsd(b.limit_atomic), spentUsd: toUsd(b.spent), reservedUsd: toUsd(b.reserved) },
     fund: `Send testnet USDC (${USDC}) to ${w.account}; faucet: https://faucet.circle.com (Hedera Testnet)`,
     hashscan: `https://hashscan.io/testnet/account/${w.account}`,
-    dashboard: `https://${process.env.DOMAIN ?? "localhost:3000"}/`,
+    dashboard: `${SITE_URL}/`,
   };
 }

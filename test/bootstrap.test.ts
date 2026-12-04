@@ -1,9 +1,29 @@
 import { describe, it, expect } from "vitest";
-import { parseEnv } from "../scripts/bootstrap.ts";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readEnvFile, upsertEnv } from "../scripts/env-file.ts";
 
-describe("parseEnv", () => {
-  it("reads KEY=value, strips quotes, skips comments and empty values", () => {
-    expect(parseEnv(`# c\nDOMAIN="h402.example.com"\nOPERATOR_ID=0.0.5 \nEMPTY=\n  KEY = 'v=1'\nlower=x`))
-      .toEqual({ DOMAIN: "h402.example.com", OPERATOR_ID: "0.0.5", KEY: "v=1" });
+describe("env-file", () => {
+  const file = () => join(mkdtempSync(join(tmpdir(), "h402-")), ".env");
+
+  it("reads values without inline comments (shipped .env.example)", () => {
+    const env = readEnvFile(new URL("../.env.example", import.meta.url).pathname);
+    expect(env.DOMAIN).toBe("h402.example.com");
+    expect(env.OPERATOR_KEY).toBe("");
+  });
+
+  it("strips inline comments a user might add", () => {
+    const p = file();
+    writeFileSync(p, "DOMAIN=x.com   # mine\nOPERATOR_ID=0.0.5 # portal\n");
+    expect(readEnvFile(p)).toMatchObject({ DOMAIN: "x.com", OPERATOR_ID: "0.0.5" });
+  });
+
+  it("upsert replaces in place and appends new keys, no duplicates", () => {
+    const p = file();
+    writeFileSync(p, "# head\nA=1\nB=old\n");
+    upsertEnv(p, { B: "new", C: "3" });
+    upsertEnv(p, { C: "4" });
+    expect(readFileSync(p, "utf8")).toBe("# head\nA=1\nB=new\nC=4\n");
   });
 });

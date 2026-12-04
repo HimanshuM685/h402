@@ -1,60 +1,55 @@
 // One-shot setup. Needs DOMAIN, OPERATOR_ID, OPERATOR_KEY, DATABASE_URL in .env; writes everything else back to .env.
-// Safe to re-run: anything already in .env is kept.
+// Safe to re-run: existing accounts, topic, wallets and merchants are reused.
 //   docker compose run --rm market npx tsx scripts/bootstrap.ts          # accounts, schema, topic, wallets, merchants
 //   docker compose run --rm market npx tsx scripts/bootstrap.ts verify   # after `up -d`: test-buy + activate the routes
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import "./load-env.ts"; // must stay first: db.ts and pins.ts read env at import time
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { AccountCreateTransaction, Client, Hbar, PrivateKey, TokenAssociateTransaction, TopicCreateTransaction } from "@hiero-ledger/sdk";
 import { sql } from "../packages/shared/src/db.ts";
+import { sha256 } from "../packages/shared/src/canon.ts";
 import { USDC, hashscanTx } from "../packages/shared/src/pins.ts";
-import { addListing, createMerchant, merchantByToken, toAtomic, verifyMerchant } from "../apps/market/src/catalog.ts";
+import { addListing, merchantByToken, toAtomic, verifyMerchant } from "../apps/market/src/catalog.ts";
 import { issueToken, seal } from "../apps/market/src/signer.ts";
+import { readEnvFile, upsertEnv } from "./env-file.ts";
 
 const ENV = ".env";
-
-/** KEY=value lines of .env (comments and blanks ignored). */
-export function parseEnv(text: string) {
-  const out: Record<string, string> = {};
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (m && m[2] !== "") out[m[1]] = m[2].replace(/^["']|["']$/g, "");
-  }
-  return out;
-}
-const fileEnv = () => (existsSync(ENV) ? parseEnv(readFileSync(ENV, "utf8")) : {});
-Object.assign(process.env, fileEnv());
-
-const has = (k: string) => !!fileEnv()[k];
-function save(values: Record<string, string>) {
-  const lines = Object.entries(values).filter(([k]) => !has(k)).map(([k, v]) => `${k}=${v}`);
-  if (lines.length) appendFileSync(ENV, `\n${lines.join("\n")}\n`);
-  Object.assign(process.env, values);
-}
+const has = (k: string) => !!readEnvFile(ENV)[k];
+const save = (values: Record<string, string>) => { upsertEnv(ENV, values); Object.assign(process.env, values); };
 const need = (k: string) => { if (!process.env[k]) throw new Error(`set ${k} in .env first`); return process.env[k]!; };
 
 async function setup() {
   const domain = need("DOMAIN");
   need("DATABASE_URL");
-  const client = Client.forTestnet().setOperator(need("OPERATOR_ID"), PrivateKey.fromStringECDSA(need("OPERATOR_KEY")));
   const operatorKey = PrivateKey.fromStringECDSA(need("OPERATOR_KEY"));
-
-  if (!has("MASTER_KEY")) save({ MASTER_KEY: randomBytes(32).toString("hex") });
-
-  for (const name of ["SUPPLIER", "REPORT", "TESTBUYER"]) {
-    if (has(`${name}_ID`)) continue;
-    const key = PrivateKey.generateECDSA();
-    const rc = await (await new AccountCreateTransaction()
-      .setECDSAKeyWithAlias(key).setInitialBalance(new Hbar(5)).setAccountMemo(`h402:${name.toLowerCase()}`)
-      .execute(client)).getReceipt(client);
-    const id = rc.accountId!.toString();
-    const assoc = await new TokenAssociateTransaction().setAccountId(id).setTokenIds([USDC]).freezeWith(client).sign(key);
-    await (await assoc.execute(client)).getReceipt(client);
-    save({ [`${name}_ID`]: id, [`${name}_KEY`]: key.toStringRaw() });
-    console.log(`account ${name} = ${id}`);
-  }
+  const client = Client.forTestnet().setOperator(need("OPERATOR_ID"), operatorKey);
 
   await sql.unsafe(readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8"));
   console.log("schema applied");
+
+  if (!has("MASTER_KEY")) {
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM wallet_keys`;
+    if (n > 0) throw new Error(`database already holds ${n} wallet keys sealed with an existing MASTER_KEY; restore it into .env (a new one would make them unreadable)`);
+    save({ MASTER_KEY: randomBytes(32).toString("hex") });
+  }
+  if (!has("TEST_PURCHASE_MAX_USD")) save({ TEST_PURCHASE_MAX_USD: "0.10" }); // /report costs $0.05
+
+  for (const name of ["SUPPLIER", "REPORT", "TESTBUYER"]) {
+    if (!has(`${name}_ID`)) {
+      const key = PrivateKey.generateECDSA();
+      const rc = await (await new AccountCreateTransaction()
+        .setECDSAKeyWithAlias(key).setInitialBalance(new Hbar(5)).setAccountMemo(`h402:${name.toLowerCase()}`)
+        .execute(client)).getReceipt(client);
+      save({ [`${name}_ID`]: rc.accountId!.toString(), [`${name}_KEY`]: key.toStringRaw() }); // save before anything else can fail
+      console.log(`account ${name} = ${rc.accountId}`);
+    }
+    // Associate USDC every run: cheap, and it completes an association a crashed run left out.
+    const assoc = await new TokenAssociateTransaction().setAccountId(need(`${name}_ID`)).setTokenIds([USDC])
+      .freezeWith(client).sign(PrivateKey.fromStringECDSA(need(`${name}_KEY`)));
+    await (await assoc.execute(client)).getReceipt(client).catch(e => {
+      if (!String(e).includes("TOKEN_ALREADY_ASSOCIATED")) throw e;
+    });
+  }
 
   if (!has("HCS_TOPIC_ID")) {
     const rc = await (await new TopicCreateTransaction()
@@ -75,16 +70,27 @@ async function setup() {
   }
 
   const merchants = [
-    { env: "SUPPLIER", name: "h402 supplier", host: `https://supplier.${domain}`, routes: ["POST /search", "POST /extract"] },
-    { env: "REPORT", name: "h402 report agent", host: `https://report.${domain}`, routes: ["POST /report"] },
+    { env: "SUPPLIER", name: "h402 supplier", base: `https://supplier.${domain}`, routes: ["POST /search", "POST /extract"] },
+    { env: "REPORT", name: "h402 report agent", base: `https://report.${domain}`, routes: ["POST /report"] },
   ];
   for (const m of merchants) {
-    if (has(`${m.env}_MERCHANT_TOKEN`)) continue;
-    const created = await createMerchant(m.name, m.host);
-    const merchant = await merchantByToken(created.token);
-    for (const r of m.routes) { const [method, path] = r.split(" "); await addListing(merchant, method, path); }
-    save({ [`${m.env}_MERCHANT_TOKEN`]: created.token, [`${m.env}_CHALLENGE`]: created.challenge });
-    console.log(`merchant ${m.name} registered (${m.routes.join(", ")})`);
+    let merchant = has(`${m.env}_MERCHANT_TOKEN`) ? await merchantByToken(need(`${m.env}_MERCHANT_TOKEN`)) : undefined;
+    if (!merchant) {
+      // Reuse our earlier merchant row for this origin (new token + challenge) instead of creating orphans.
+      const token = `mt_${randomBytes(24).toString("hex")}`;
+      const challenge = `h402-${randomBytes(16).toString("hex")}`;
+      const [existing] = await sql`SELECT id FROM merchants WHERE base_url = ${m.base} ORDER BY id LIMIT 1`;
+      if (existing) await sql`UPDATE merchants SET token_hash = ${sha256(token)}, challenge = ${challenge}, name = ${m.name} WHERE id = ${existing.id}`;
+      else await sql`INSERT INTO merchants (name, base_url, challenge, token_hash) VALUES (${m.name}, ${m.base}, ${challenge}, ${sha256(token)})`;
+      save({ [`${m.env}_MERCHANT_TOKEN`]: token, [`${m.env}_CHALLENGE`]: challenge });
+      merchant = await merchantByToken(token);
+    }
+    for (const r of m.routes) {
+      const [method, path] = r.split(" ");
+      const [listed] = await sql`SELECT 1 FROM listings WHERE url = ${new URL(path, m.base).toString()} AND merchant_id = ${merchant!.id}`;
+      if (!listed) await addListing(merchant, method, path); // never reset an already active listing
+    }
+    console.log(`merchant ${m.name}: ${m.routes.join(", ")}`);
   }
   client.close();
 
@@ -99,18 +105,22 @@ Done. Next:
 }
 
 async function verify() {
+  let failed = 0;
   for (const env of ["SUPPLIER", "REPORT"]) {
-    const merchant = await merchantByToken(need(`${env}_MERCHANT_TOKEN`));
-    if (!merchant) throw new Error(`${env}_MERCHANT_TOKEN not found in DB; re-run bootstrap`);
-    for (const r of await verifyMerchant(merchant)) {
-      const tx = (r as any).testPurchaseTx;
-      console.log(`${env} listing ${r.listingId}: ${r.status}${tx ? ` ${hashscanTx(tx)}` : ""}${(r as any).error ? ` (${(r as any).error})` : ""}`);
-    }
+    try {
+      const merchant = await merchantByToken(need(`${env}_MERCHANT_TOKEN`));
+      if (!merchant) throw new Error(`${env}_MERCHANT_TOKEN not in DB; re-run bootstrap`);
+      const results = await verifyMerchant(merchant);
+      if (!results.length) console.log(`${env}: nothing pending (already active?)`);
+      for (const r of results as any[]) {
+        if (r.status !== "active") failed++;
+        console.log(`${env} listing ${r.listingId}: ${r.status}${r.testPurchaseTx ? ` ${hashscanTx(r.testPurchaseTx)}` : ""}${r.error ? ` (${r.error})` : ""}`);
+      }
+    } catch (e) { failed++; console.log(`${env}: ${(e as Error).message}`); }
   }
   console.log(`\ncatalog: https://api.${need("DOMAIN")}/listings`);
+  return failed;
 }
 
-if (process.argv[1]?.endsWith("bootstrap.ts")) {
-  await (process.argv[2] === "verify" ? verify() : setup());
-  await sql.end();
-}
+if (process.argv[2] === "verify") { const failed = await verify(); await sql.end(); process.exit(failed ? 1 : 0); }
+else { await setup(); await sql.end(); }

@@ -24,7 +24,7 @@ const facilitators = await knownFeePayers();
 if (!facilitators.size) throw new Error("no facilitator fee payers known (facilitator down?); set KNOWN_FEE_PAYERS");
 
 const labels = new Map<string, string>((await sql`SELECT account_id, label FROM counterparties`).map(r => [r.account_id, r.label]));
-for (const k of ["OPERATOR_ID", "BUYER_ID", "TESTBUYER_ID", "SUPPLIER_ID", "FEEPAYER_ID"]) {
+for (const k of ["OPERATOR_ID", "TESTBUYER_ID", "SUPPLIER_ID"]) {
   const v = process.env[k];
   if (v && !labels.has(v)) labels.set(v, "ours");
 }
@@ -106,7 +106,7 @@ const ledgerHash = sha256(canonical(ledger));
 
 console.table(rows.map(r => ({ kind: r.kind, label: r.label, usd: r.amountUsd, counterparty: r.counterparty, tx: r.hashscan })));
 console.log(JSON.stringify({ ...ledger, rows: undefined, ledgerHash }, null, 2));
-writeFileSync("ledger.json", JSON.stringify({ ...ledger, ledgerHash }, null, 2));
+writeFileSync(arg("--out") ?? "ledger.json", JSON.stringify({ ...ledger, ledgerHash }, null, 2));
 console.log(unmatched.length ? `\nUNMATCHED: ${unmatched.length}` : "\nreconciliation: zero unmatched rows");
 
 if (process.argv.includes("--publish")) {
