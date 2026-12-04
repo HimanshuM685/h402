@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Usage: sudo ./deploy/nginx.sh you@email.com
-# Installs the h402 Nginx site for DOMAIN (read from .env) and gets TLS certs for all four hosts.
+# Installs the h402 Nginx site for DOMAIN and the *_PORT values (read from .env) and gets TLS certs for all four hosts.
+# Safe to re-run (e.g. after changing a port): certbot keeps the existing certificate and re-installs it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 EMAIL=${1:?usage: sudo ./deploy/nginx.sh you@email.com}
-DOMAIN=$(grep -E '^DOMAIN=' .env | tail -1 | cut -d= -f2- | sed 's/[[:space:]]#.*//' | tr -d "\"' ")
+val() { local v; v=$(grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed 's/[[:space:]]#.*//' | tr -d "\"' " || true); echo "${v:-$2}"; }
+DOMAIN=$(val DOMAIN)
 [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "bad DOMAIN in .env: '$DOMAIN'"; exit 1; }
+# Host ports; same defaults as docker-compose.yml. Override in .env if taken.
+WEB_PORT=$(val WEB_PORT 4433); MARKET_PORT=$(val MARKET_PORT 4400); SUPPLIER_PORT=$(val SUPPLIER_PORT 4421); REPORT_PORT=$(val REPORT_PORT 4422)
+for p in "$WEB_PORT" "$MARKET_PORT" "$SUPPLIER_PORT" "$REPORT_PORT"; do [[ "$p" =~ ^[0-9]+$ ]] || { echo "bad port in .env: '$p'"; exit 1; }; done
 
 cat > /etc/nginx/h402-proxy.conf <<'CONF'
 proxy_http_version 1.1;
@@ -17,7 +22,8 @@ proxy_set_header Connection $h402_connection_upgrade;
 proxy_read_timeout 180s;
 client_max_body_size 1m;
 CONF
-sed "s/__DOMAIN__/$DOMAIN/g" deploy/nginx.conf > /etc/nginx/sites-available/h402
+sed -e "s/__DOMAIN__/$DOMAIN/g" -e "s/__WEB_PORT__/$WEB_PORT/" -e "s/__MARKET_PORT__/$MARKET_PORT/" \
+  -e "s/__SUPPLIER_PORT__/$SUPPLIER_PORT/" -e "s/__REPORT_PORT__/$REPORT_PORT/" deploy/nginx.conf > /etc/nginx/sites-available/h402
 ln -sf /etc/nginx/sites-available/h402 /etc/nginx/sites-enabled/h402
 if ! nginx -t; then rm -f /etc/nginx/sites-enabled/h402; echo "nginx config invalid; h402 site disabled"; exit 1; fi
 systemctl reload nginx

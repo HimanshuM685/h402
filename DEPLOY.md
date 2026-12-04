@@ -4,10 +4,10 @@ This runs on one VM that already has Nginx and certbot, using Docker Compose. Th
 
 | URL | Container (port bound to localhost) |
 |---|---|
-| `https://DOMAIN` | `web`: frontend (:3000) |
-| `https://api.DOMAIN` | `market`: catalog API, `/mcp`, merchant API (:4000) |
-| `https://supplier.DOMAIN` | `supplier`: paid `/search`, `/extract` (:4021) |
-| `https://report.DOMAIN` | `report-agent`: paid `/report` (:4022) |
+| `https://DOMAIN` | `web`: frontend (`WEB_PORT`, default 4433) |
+| `https://api.DOMAIN` | `market`: catalog API, `/mcp`, merchant API (`MARKET_PORT`, default 4400) |
+| `https://supplier.DOMAIN` | `supplier`: paid `/search`, `/extract` (`SUPPLIER_PORT`, default 4421) |
+| `https://report.DOMAIN` | `report-agent`: paid `/report` (`REPORT_PORT`, default 4422) |
 
 ## 1. DNS
 
@@ -23,6 +23,8 @@ cp .env.example .env    # fill the 5 values: DOMAIN, OPERATOR_ID, OPERATOR_KEY, 
 The bootstrap step writes everything else into `.env`. Back up `.env` afterwards: its `MASTER_KEY` decrypts the agents' wallet keys.
 
 ## 3. Run
+
+If `docker compose` says `unknown flag`, your Docker is older: use `docker-compose` wherever this guide says `docker compose`.
 
 ```bash
 docker compose run --rm market npx tsx scripts/bootstrap.ts          # accounts, DB schema, HCS topic, merchants
@@ -86,4 +88,6 @@ docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /o
 | `verify`: `challenge not found` | Run `docker compose up -d` again. The supplier and report agent read their challenge from `.env` at start. |
 | `verify`: `test purchase failed` / `INSUFFICIENT_TOKEN_BALANCE` | Fund TESTBUYER (and REPORT) at the faucet. |
 | `bad_fee_payer` or the facilitator times out | Check `curl https://hedera.007575.xyz/supported`. To use another facilitator, set `FACILITATOR_URL=` in `.env`. |
+| `verify`: `invalid_exact_hedera_payload_preflight_failed` | TESTBUYER has 0 USDC. Fund it at the faucet. |
+| `bind: address already in use` | Another program uses that port. Set a free one in `.env` (e.g. `MARKET_PORT=4500`), then `sudo ./deploy/nginx.sh you@email.com` and `docker compose up -d`. |
 | A container restarts in a loop | Check `docker compose logs <service>`. The usual cause is an empty or wrong value in `.env`. |
