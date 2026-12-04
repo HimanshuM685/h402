@@ -65,6 +65,7 @@ export default function Docs() {
               <h2 id="browse-heading">Browse the marketplace</h2>
               <p>Use <Link href="/marketplace">Endpoints</Link> to search by name, route, merchant, or payout wallet. Expand a result to see its price, full URL, and any request schema or response example supplied by the merchant.</p>
               <p>Use <Link href="/marketplace?view=merchants">Merchants</Link> to look up a payout wallet and browse the endpoints that pay to it. HashScan opens the wallet’s Hedera account history.</p>
+              <p>The marketplace includes the <a href="https://hedera.007575.xyz/bazaar">facilitator’s Bazaar</a>. Open a listing to see its advertised payment options and check whether the h4o2 MCP can call it.</p>
             </section>
 
             <section id="mcp" aria-labelledby="mcp-heading">
@@ -88,7 +89,7 @@ export default function Docs() {
                 <li>Verify the listing. The market checks the quote and completes a test purchase before making the route public. Re-submit and verify again when the listing metadata changes.</li>
               </ol>
               <CodeExample name="Merchant route configuration" code={listingExample} />
-              <p>Merchant setup currently uses the repository’s CLI. Facilitator-driven discovery is planned. <a href="https://github.com/notlevi911/h402#setup">View CLI setup on GitHub</a></p>
+              <p>Use the repository’s CLI to activate routes for h4o2 MCP payments. <a href="https://github.com/notlevi911/h402#setup">View CLI setup on GitHub</a></p>
             </section>
 
             <section id="protocol" aria-labelledby="protocol-heading">

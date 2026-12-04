@@ -1,7 +1,7 @@
 // Wallet signer: the only module that decrypts keys. No HTTP routes of its own; MCP/REST handlers call it.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { Ajv, type ValidateFunction } from "ajv";
-import { AccountCreateTransaction, Client, Hbar, PrivateKey, TokenAssociateTransaction } from "@hiero-ledger/sdk";
+import { AccountCreateTransaction, Client, Hbar, PrivateKey, TokenAssociateTransaction, TransactionId } from "@hiero-ledger/sdk";
 import type { TransactionSql } from "postgres";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
@@ -128,6 +128,17 @@ export async function ensureWallet(p: Profile): Promise<{ account: string; key: 
     await sleep(1000);
   }
   throw new Error("wallet creation still in progress; try again");
+}
+
+// The owner pays the fee and submits this in their wallet. This adds only a token association on the agent account.
+export async function signFundingAssociation(profile: Profile, ownerAccount: string, token: string) {
+  if (profile.issuer !== walletIssuer || !profile.hedera_account) throw new Error("A linked agent wallet is required.");
+  const key = await loadKey(profile.id);
+  if (!key) throw new Error("This agent wallet’s signing key is unavailable.");
+  const tx = new TokenAssociateTransaction().setAccountId(profile.hedera_account).setTokenIds([token])
+    .setTransactionId(TransactionId.generate(ownerAccount)).setTransactionValidDuration(120)
+    .setMaxTransactionFee(new Hbar(2)).freezeWith(op());
+  return tx.sign(key);
 }
 
 // ---------- purchases ----------

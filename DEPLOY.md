@@ -46,7 +46,7 @@ Set `WALLETCONNECT_PROJECT_ID` in the market’s `.env` to enable wallet sign-in
 
 Add `https://api.DOMAIN/mcp` as a remote HTTP MCP URL in your client. Open the browser authorization flow, pair a testnet HashPack account, and approve the sign-in message. Run `wallet_status` to get the spending wallet address and fund it with testnet USDC. Visit `https://api.DOMAIN/agent` to set a budget, approve an endpoint, and manage connections. Run `get_h402_docs` with topic `facilitator` to read the bundled Hedera x402 and HashScan guide.
 
-The public setup guide is at `https://DOMAIN/docs/mcp`. Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API’s public origin or set `DOMAIN` to the site domain.
+The [hosted setup guide](https://h402.007575.xyz/docs/mcp) uses [the public h4o2 MCP](https://api.h402.007575.xyz/mcp). Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API’s HTTPS origin or set `DOMAIN` to the site domain.
 
 For controlled demos or clients using a preconfigured credential, the original operator-issued token is still available:
 
@@ -68,7 +68,7 @@ docker compose up -d
 docker compose run --rm market npx tsx scripts/bootstrap.ts verify
 ```
 
-The services share the built image. The schema update is additive. The final command also re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC. Activation test purchases for the built-in `supplier.DOMAIN` and `report.DOMAIN` routes are capped at $0.10. `TEST_PURCHASE_MAX_USD` (default `0.01`) caps routes from outside merchants. If an earlier bootstrap wrote `TEST_PURCHASE_MAX_USD=0.10` into `.env`, remove that line.
+The services share the built image. The additive schema update installs wallet funding requests before the new server starts. The final command also re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC. Activation test purchases for the built-in `supplier.DOMAIN` and `report.DOMAIN` routes are capped at $0.10. `TEST_PURCHASE_MAX_USD` (default `0.01`) caps routes from outside merchants. If an earlier bootstrap wrote `TEST_PURCHASE_MAX_USD=0.10` into `.env`, remove that line.
 
 ### From the earlier Caddy setup (`deploy/docker-compose.yml`)
 

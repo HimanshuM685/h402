@@ -121,6 +121,21 @@ CREATE TABLE IF NOT EXISTS mcp_owner_sessions (
 );
 CREATE INDEX IF NOT EXISTS mcp_owner_sessions_expiry ON mcp_owner_sessions (expires_at);
 
+CREATE TABLE IF NOT EXISTS wallet_funding_requests (
+  id             uuid PRIMARY KEY,
+  profile_id     bigint NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  source_account text NOT NULL,
+  agent_account  text NOT NULL,
+  token          text NOT NULL,
+  symbol         text NOT NULL,
+  amount         text NOT NULL,
+  amount_atomic  bigint NOT NULL CHECK (amount_atomic > 0),
+  expires_at     timestamptz NOT NULL,
+  association    jsonb,
+  transfer       jsonb
+);
+CREATE INDEX IF NOT EXISTS wallet_funding_requests_profile ON wallet_funding_requests (profile_id, expires_at);
+
 CREATE TABLE IF NOT EXISTS purchases (
   id          text PRIMARY KEY, -- durable purchase id
   profile_id  bigint NOT NULL REFERENCES profiles(id),

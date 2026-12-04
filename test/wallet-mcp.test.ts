@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import { proto } from "@hiero-ledger/proto";
-import { PrivateKey } from "@hiero-ledger/sdk";
+import { PrivateKey, TokenAssociateTransaction, Transaction } from "@hiero-ledger/sdk";
+import { inspectHederaTransaction } from "@x402/hedera";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import express from "express";
@@ -35,6 +36,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
   let base: string;
   let sql: typeof import("../packages/shared/src/db.ts").sql;
   const clientIds: string[] = [];
+  const confirmedTransactions = new Set<string>();
 
   beforeAll(async () => {
     const app = express();
@@ -45,6 +47,8 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     vi.stubEnv("PUBLIC_URL", base);
     vi.stubEnv("WALLETCONNECT_PROJECT_ID", "test-project");
     vi.stubEnv("MASTER_KEY", randomBytes(32).toString("hex"));
+    vi.stubEnv("OPERATOR_ID", "0.0.3001");
+    vi.stubEnv("OPERATOR_KEY", PrivateKey.generateECDSA().toStringRaw());
     vi.stubEnv("FACILITATOR_URL", "https://facilitator.example");
     vi.resetModules();
     vi.stubGlobal("fetch", ((url: RequestInfo | URL, init?: RequestInit) => {
@@ -53,6 +57,14 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       }
       if (String(url).startsWith("https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.8001/tokens?")) {
         return Promise.resolve(Response.json({ tokens: [{ token_id: "0.0.429274", balance: 900000 }] }));
+      }
+      if (String(url) === "https://testnet.mirrornode.hedera.com/api/v1/tokens/0.0.7777") {
+        return Promise.resolve(Response.json({ token_id: "0.0.7777", symbol: "TEST", decimals: "3", type: "FUNGIBLE_COMMON", deleted: false }));
+      }
+      if (String(url).startsWith("https://testnet.mirrornode.hedera.com/api/v1/transactions/")) {
+        const id = String(url).split("/").at(-1)!;
+        return Promise.resolve(confirmedTransactions.has(id)
+          ? Response.json({ transactions: [{ result: "SUCCESS" }] }) : new Response(null, { status: 404 }));
       }
       if (String(url) === "https://facilitator.example/discovery/search?network=hedera%3Atestnet&limit=10&query=hello") {
         const offer = { network: "hedera:testnet", scheme: "exact", asset: "0.0.429274", amount: "10000", payTo: "0.0.9001" };
@@ -80,6 +92,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       if (profile) {
         await sql`DELETE FROM purchases WHERE profile_id = ${profile.profile_id}`;
         await sql`DELETE FROM budgets WHERE profile_id = ${profile.profile_id}`;
+        await sql`DELETE FROM wallet_keys WHERE profile_id = ${profile.profile_id}`;
         await sql`DELETE FROM profiles WHERE id = ${profile.profile_id}`;
       }
       await sql`DELETE FROM listings WHERE url = ${"https://merchant.test/" + account}`;
@@ -215,5 +228,56 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     expect(await toolJson(secondClient, "wallet_status")).toMatchObject({ accountId: "0.0.8001" });
     await firstClient.close();
     await secondClient.close();
+  });
+
+  it("requires owner approval for a deposit and keeps its source, destination and transaction fixed", async () => {
+    const connected = await connect("Funding test", "https://client.example/funding", "none");
+    const client = await mcp(connected.access_token);
+    const [profile] = await sql`SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account}`;
+    await sql`UPDATE profiles SET wallet_state = 'ready', hedera_account = '0.0.8001' WHERE id = ${profile.profile_id}`;
+    const { seal } = await import("../apps/market/src/signer.ts");
+    const { enc, iv, tag } = seal(Buffer.from(PrivateKey.generateECDSA().toBytesRaw()));
+    await sql`INSERT INTO wallet_keys (profile_id, enc_key, iv, tag) VALUES (${profile.profile_id}, ${enc}, ${iv}, ${tag})`;
+    const { mirrorTxId } = await import("../packages/shared/src/mirror.ts");
+    const owner = connected.ownerCookie;
+
+    const draft = await toolJson(client, "request_wallet_funding", { token: "USDC", amount: "1.005" });
+    expect(draft).toMatchObject({ amount: "1.005", token: "0.0.429274", agentAccount: "0.0.8001", status: "awaiting_owner_approval" });
+    expect(draft.approvalUrl).toBe(`${base}/agent?fund=${draft.requestId}#fund-wallet`);
+    const path = `/agent/funding/${draft.requestId}`;
+    expect((await get(path)).status).toBe(401);
+    expect((await post(path + "/prepare", {}, owner, "https://other.example")).status).toBe(403);
+    const [a, b] = await Promise.all([post(path + "/prepare", {}, owner), post(path + "/prepare", {}, owner)]);
+    expect(a.status).toBe(200);
+    const prepared = await a.json();
+    expect(await b.json()).toEqual(prepared);
+    expect(inspectHederaTransaction(prepared.transactionList)).toMatchObject({
+      transactionIdAccountId: account, hbarTransfers: [], tokenTransfers: {
+        "0.0.429274": [{ accountId: "0.0.8001", amount: "1005000" }, { accountId: account, amount: "-1005000" }],
+      },
+    });
+    const status = { request_id: draft.requestId };
+    expect(await toolJson(client, "wallet_funding_status", status)).toMatchObject({ status: "awaiting_wallet_or_network" });
+    confirmedTransactions.add(mirrorTxId(prepared.transactionId));
+    expect(await toolJson(client, "wallet_funding_status", status)).toMatchObject({ status: "confirmed" });
+    expect((await post(path + "/prepare", {}, owner)).status).toBe(409);
+    expect((await post("/agent/funding", { token: "HBAR", amount: "0.000000001" }, owner)).status).toBe(400);
+
+    const custom = await (await post("/agent/funding", { token: "0.0.7777", amount: "0.123" }, owner)).json();
+    const customPath = `/agent/funding/${custom.requestId}/prepare`;
+    const association = await (await post(customPath, {}, owner)).json();
+    expect(association.kind).toBe("association");
+    const tx = Transaction.fromBytes(Buffer.from(association.transactionList, "base64")) as TokenAssociateTransaction;
+    expect(tx).toBeInstanceOf(TokenAssociateTransaction);
+    expect(tx.accountId?.toString()).toBe("0.0.8001");
+    expect(tx.tokenIds.map(id => id.toString())).toEqual(["0.0.7777"]);
+    expect(tx.transactionId?.accountId?.toString()).toBe(account);
+    confirmedTransactions.add(mirrorTxId(association.transactionId));
+    const transfer = await (await post(customPath, {}, owner)).json();
+    expect(transfer.kind).toBe("transfer");
+    expect(inspectHederaTransaction(transfer.transactionList).tokenTransfers["0.0.7777"]).toEqual([
+      { accountId: "0.0.8001", amount: "123" }, { accountId: account, amount: "-123" },
+    ]);
+    await client.close();
   });
 });

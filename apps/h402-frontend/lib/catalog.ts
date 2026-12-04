@@ -1,18 +1,27 @@
 export const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export const pageSize = 24;
 
+export type PaymentOffer = { asset: string; amount: string; symbol?: string; decimals?: number };
+
 export type Listing = {
   serviceId: string;
   name?: string | null;
   merchant: string;
+  merchantAlias?: string;
   method: string;
   url: string;
   description: string;
-  priceUsd: number;
+  priceUsd: number | null;
   network: string;
   payTo: string;
   inputSchema?: unknown;
   outputExample?: unknown;
+  bazaar?: {
+    offers: PaymentOffer[];
+    merchantIcon?: string;
+    merchantWebsite?: string;
+    payments?: number;
+  };
 };
 
 export type Merchant = {
@@ -20,8 +29,9 @@ export type Merchant = {
   name: string;
   aliases: string[];
   endpoints: Listing[];
-  minPrice: number;
+  startingPrice: Listing;
   network: string;
+  bazaar?: Listing["bazaar"];
 };
 
 export type CatalogFilters = {
@@ -29,6 +39,7 @@ export type CatalogFilters = {
   q?: string;
   method?: string;
   wallet?: string;
+  network?: string;
   sort?: string;
   page?: string;
 };
@@ -71,19 +82,41 @@ export async function getCatalog(): Promise<Listing[] | null> {
   }
 }
 
+export function mergeCatalog(bazaar: Listing[], local: Listing[]) {
+  const key = (listing: Listing) => JSON.stringify([listing.network, listing.method, listing.url, listing.payTo]);
+  const merged = new Map(bazaar.map(listing => [key(listing), listing]));
+  for (const listing of local) {
+    const dedupeKey = key(listing);
+    const published = merged.get(dedupeKey);
+    merged.set(dedupeKey, published ? {
+      ...listing,
+      merchant: published.merchant,
+      merchantAlias: published.merchant !== listing.merchant ? listing.merchant : undefined,
+      name: published.name ?? listing.name,
+      description: published.description || listing.description,
+      inputSchema: listing.inputSchema ?? published.inputSchema,
+      outputExample: listing.outputExample ?? published.outputExample,
+      bazaar: published.bazaar,
+    } : listing);
+  }
+  return [...merged.values()];
+}
+
 export function groupMerchants(listings: Listing[]) {
   const merchants = new Map<string, Merchant>();
   for (const listing of listings) {
     const key = `${listing.network}/${listing.payTo}`;
     const current = merchants.get(key);
+    const aliases = [listing.merchant, ...(listing.merchantAlias ? [listing.merchantAlias] : [])];
     if (current) {
       current.endpoints.push(listing);
-      current.minPrice = Math.min(current.minPrice, listing.priceUsd);
-      if (!current.aliases.includes(listing.merchant)) current.aliases.push(listing.merchant);
+      if (comparePrices(listing, current.startingPrice) < 0) current.startingPrice = listing;
+      current.bazaar ??= listing.bazaar;
+      for (const alias of aliases) if (!current.aliases.includes(alias)) current.aliases.push(alias);
     } else {
       merchants.set(key, {
-        address: listing.payTo, name: listing.merchant, aliases: [listing.merchant],
-        endpoints: [listing], minPrice: listing.priceUsd, network: listing.network,
+        address: listing.payTo, name: listing.merchant, aliases,
+        endpoints: [listing], startingPrice: listing, network: listing.network, bazaar: listing.bazaar,
       });
     }
   }
@@ -130,4 +163,30 @@ const priceFormatter = new Intl.NumberFormat("en-US", {
 
 export function priceLabel(price: number) {
   return priceFormatter.format(price);
+}
+
+export function offerLabel(offer: PaymentOffer) {
+  if (offer.decimals === undefined) return `${offer.amount} base units · ${offer.asset}`;
+  const value = offer.amount.padStart(offer.decimals + 1, "0");
+  const fraction = offer.decimals ? value.slice(-offer.decimals).replace(/0+$/, "") : "";
+  const whole = offer.decimals ? value.slice(0, -offer.decimals) : value;
+  return `${whole}${fraction ? `.${fraction}` : ""} ${offer.symbol ?? offer.asset}`;
+}
+
+export function listingPrice(listing: Listing) {
+  if (listing.priceUsd !== null) return `${priceLabel(listing.priceUsd)} USDC`;
+  const offer = listing.bazaar?.offers[0];
+  return offer ? offerLabel(offer) : "Price unavailable";
+}
+
+export function comparePrices(a: Listing, b: Listing, descending = false) {
+  if (a.priceUsd === null || b.priceUsd === null) {
+    if (a.priceUsd !== b.priceUsd) return a.priceUsd === null ? 1 : -1;
+    const first = a.bazaar?.offers[0], second = b.bazaar?.offers[0];
+    if (!first || !second) return 0;
+    if (first.asset !== second.asset || a.network !== b.network) return a.network.localeCompare(b.network) || first.asset.localeCompare(second.asset);
+    const delta = BigInt(first.amount) - BigInt(second.amount);
+    return (delta > 0n ? 1 : delta < 0n ? -1 : 0) * (descending ? -1 : 1);
+  }
+  return (descending ? -1 : 1) * (a.priceUsd - b.priceUsd);
 }

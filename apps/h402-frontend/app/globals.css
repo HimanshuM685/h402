@@ -251,6 +251,9 @@ code, pre { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .method-filter svg { position: absolute; right: 10px; pointer-events: none; }
 .catalog-meta { display: flex; align-items: center; gap: 16px; min-height: 54px; padding: 7px 0 0; color: var(--muted); font-size: 14px; }
 .catalog-meta p { margin: 0; }
+.directory-description a { text-decoration: underline; text-underline-offset: 4px; }
+.catalog-source-note, .bazaar-status { color: var(--muted); font-size: 13px; }
+.bazaar-offers { margin: 0; padding-inline-start: 16px; }
 .wallet-context {
   display: flex;
   align-items: baseline;
@@ -317,13 +320,16 @@ code, pre { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .merchant-mark { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 auto; border: 1px solid #3f5964; border-radius: 7px; background: #25333c; color: #b9dae5; font-size: 12px; font-weight: 500; letter-spacing: .03em; }
 .merchant-mark[data-tone="1"] { background: #303044; color: #c8c6e9; border-color: #535172; }
 .merchant-mark[data-tone="2"] { background: #263831; color: #baddcd; border-color: #3f5a50; }
+.merchant-mark { position: relative; overflow: hidden; }
+.merchant-mark img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
 .merchant-name { display: block; overflow-wrap: anywhere; }
 .merchant-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .merchant-identity code, .merchant-alias { display: block; margin: 4px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .merchant-count, .merchant-price { font-size: 14px; font-variant-numeric: tabular-nums; }
 .merchant-count strong { font-weight: 500; }
+.merchant-payments { display: block; }
 .merchant-count span, .merchant-price span { color: var(--muted); font-size: 12px; }
-.merchant-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.merchant-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
 .merchant-explorer { color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
 .merchant-explorer:hover { color: var(--ink); }
 .merchant-actions .button { min-height: 35px; padding: 6px 10px; font-size: 13px; }

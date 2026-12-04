@@ -10,5 +10,5 @@ export const MIRROR = "https://testnet.mirrornode.hedera.com";
 export const FACILITATOR_URL = process.env.FACILITATOR_URL ?? "https://hedera.007575.xyz";
 const DOMAIN = process.env.DOMAIN || "";
 export const PUBLIC_URL = process.env.PUBLIC_URL || (DOMAIN ? `https://api.${DOMAIN}` : "http://localhost:4000"); // market API
-export const SITE_URL = DOMAIN ? `https://${DOMAIN}` : "http://localhost:3000"; // frontend
+export const SITE_URL = DOMAIN ? `https://${DOMAIN}` : "https://h402.007575.xyz"; // public frontend
 export const hashscanTx = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;

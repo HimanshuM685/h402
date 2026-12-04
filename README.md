@@ -17,16 +17,18 @@ h4o2 (Hedera for You 2) is the public directory for paid Hedera APIs. The browse
 - [x] Add a wallet-centered merchant directory, sorting, and improved catalog navigation.
 - [x] Add a Docs page for the catalog, route metadata, and verification flow.
 - [x] Add a public MCP setup guide with client configuration, testnet funding, spending controls, examples, and a tool reference.
+- [x] Redesign WalletConnect sign-in and the spending dashboard with a budget breakdown and endpoint allowlist.
+- [x] Add funding from HashPack, with a deposit form and owner approval links from the MCP.
 - [x] Verify the updated UI against the local catalog.
 - [x] Publish the hosted Hedera testnet facilitator (@HimanshuM685).
 - [x] Review the facilitator docs and check the live capability, health, and discovery endpoints.
 - [x] Set both built-in supplier routes to the hosted facilitator’s 0.01 USDC minimum.
 - [ ] Verify a real testnet payment through the hosted facilitator.
-- [ ] Connect the facilitator’s Bazaar to the marketplace and finish the MCP integration (@notlevi911).
+- [x] Show the hosted facilitator’s Bazaar merchants and endpoints in the public marketplace.
 
 The production build and browser checks passed against a local catalog with three activated routes. The local run used a simulated facilitator and inference provider. Browser checks covered desktop and mobile layouts, search and filters, wallet copy, and the prism’s 2D fallback.
 
-The updated directory was checked in desktop and narrow browser layouts. Wallet search and drill-down work against the local catalog. A 53-endpoint fixture verified pagination, sorting across catalog pages, and merchant counts. The Docs page records today’s CLI registration flow while facilitator-driven discovery is pending.
+The updated directory was checked in desktop and narrow browser layouts. Wallet search and drill-down work against the local catalog. A 53-endpoint fixture verified pagination, sorting across catalog pages, and merchant counts. The public directory also reads the hosted Bazaar.
 
 ### Run the marketplace frontend
 
@@ -37,7 +39,7 @@ pnpm install --frozen-lockfile
 MARKET_API_URL=http://127.0.0.1:4000 pnpm --filter @h402/frontend dev
 ```
 
-Open `http://localhost:3000` for the landing page, `/marketplace` for the directory, or `/docs` for the public guide. The directory reads active listings from the market’s public `GET /listings` API at request time. Search by endpoint name, merchant name, payout account, or route. Sort the directory and filter by HTTP method. Switch to Merchants to browse by payout wallet and see how many active endpoints use it. Expand an endpoint to see its URL, payout wallet, and any published schema or example.
+Open `http://localhost:3000` for the landing page, `/marketplace` for the directory, or `/docs` for the public guide. The directory reads the [hosted Bazaar](https://hedera.007575.xyz/bazaar) alongside the market’s active `GET /listings` catalog. It merges matching endpoints by network, HTTP method, URL, and payout account. Bazaar-only routes are visible for discovery. A route needs h4o2 verification before the MCP can call it. Search by endpoint name, merchant name, payout account, or route, or switch to Merchants to browse by payout wallet.
 
 ### Name a merchant endpoint
 
@@ -63,7 +65,7 @@ marketRoutes({
 })
 ```
 
-Register the route with `pnpm merchant register <name> <baseUrl> 'POST /search'`, serve the printed challenge as `MARKET_CHALLENGE`, then run `pnpm merchant verify <merchant token>`. The [merchant guide](apps/market/docs/merchant.md) covers the same steps over HTTP. When the route passes verification, the directory uses its verified payment quote for the name and payout wallet. Existing unnamed listings display a title derived from the route. Re-submit and verify an existing listing to pick up a new name. The merchant package adds discovery metadata. Syncing the hosted facilitator’s Bazaar into h4o2 is planned. The example above shows the current supplier’s price, which needs to reach the hosted facilitator’s minimum before switching that route. [Hosted facilitator limits](#hosted-testnet-configuration)
+Register the route with `pnpm merchant register <name> <baseUrl> 'POST /search'`, serve the printed challenge as `MARKET_CHALLENGE`, then run `pnpm merchant verify <merchant token>` to make the route callable through the MCP. The [merchant guide](apps/market/docs/merchant.md) covers the same steps over HTTP. The merchant package adds Bazaar discovery metadata, including the endpoint name and schema. Unnamed listings display a title derived from the route. Resubmit and verify a listing to pick up changed terms. [Hosted facilitator limits](#hosted-testnet-configuration)
 
 ### Deploy the frontend
 
@@ -156,7 +158,7 @@ The hosted service is enough for the first integration. The facilitator’s sepa
 
 @notlevi911 owns the MCP and marketplace integration with Himanshu’s hosted facilitator. h4o2 exposes a remote Streamable HTTP MCP at `/mcp`. The public marketplace has no sign-in. The MCP and the owner-only settings page use wallet authentication.
 
-Open `/docs/mcp` on the frontend for the [MCP setup guide](apps/h402-frontend/app/docs/mcp/page.tsx). The guide uses the frontend’s `PUBLIC_URL` or derives the market origin from `DOMAIN`. Set one of those variables when deploying the frontend separately so the guide shows copy-ready URLs.
+The [hosted MCP setup guide](https://h402.007575.xyz/docs/mcp) uses `https://api.h402.007575.xyz/mcp` and links to [Agent settings](https://api.h402.007575.xyz/agent). The guide defaults to those public URLs. For a separate HTTPS deployment, set the frontend’s `PUBLIC_URL` or `DOMAIN` to use that deployment’s market origin.
 
 ### Connect from a harness and make a paid call
 
@@ -168,6 +170,8 @@ Open `/docs/mcp` on the frontend for the [MCP setup guide](apps/h402-frontend/ap
 
 The plan allows one default agent per verified account in this release. The account-to-profile mapping is separate from the agent ID. Additional agents and wallet recovery are follow-up work. ERC-8004 registration is optional and can start with public merchant or service identity. A buyer can pay without publishing an on-chain agent profile. [HashPack WalletConnect](https://docs.hashpack.app/dapp-developers/walletconnect) · [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) · [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004)
 
+Use **Fund from HashPack** in Agent settings or ask your MCP client to request a deposit. The MCP returns a 15-minute link bound to the agent and wallet owner. Sign the exact transfer in HashPack. HBAR and eligible testnet fungible tokens can be deposited, and a new token may require a separate association approval. Only testnet USDC pays for h4o2 API calls. Deposits leave the existing spending cap in place.
+
 ### Tools and bundled documentation
 
 | Feature | What the agent can do |
@@ -175,6 +179,7 @@ The plan allows one default agent per verified account in this release. The acco
 | `search_services` | Search verified APIs by endpoint, merchant name, or payout account and inspect price, payee, and input schema. |
 | `discover_facilitator_services` | Search the facilitator’s live Bazaar for Hedera testnet USDC candidates. |
 | `wallet_status` and `get_spending_policy` | Find the stable agent ID, receive funding instructions, check the budget and approvals, and get the owner settings link. |
+| `request_wallet_funding` and `wallet_funding_status` | Request a deposit for the owner to approve in HashPack and check Hedera confirmation. |
 | `call_service` and `recent_receipts` | Buy a call within the owner’s policy and read settled purchases from earlier conversations. |
 | `get_h402_docs` | Read the bundled buyer, merchant, and Hedera facilitator guides from the MCP. |
 | `build_h402_endpoint` | Load the merchant and facilitator guides together as a prompt for building and publishing an endpoint. |
@@ -195,7 +200,7 @@ The versioned markdown resources are `h402://docs/v1/buyer`, `h402://docs/v1/mer
 - [x] Add owner-controlled budgets and endpoint approvals, wallet status, receipts, and bundled facilitator and merchant documentation.
 - [x] Expose the facilitator’s Bazaar as a read-only source of discovery candidates in MCP.
 - [ ] Complete the live test from two different harnesses with a real HashPack testnet account, funded agent wallet, and active merchant. Confirm the same agent ID, remaining budget, and HashScan receipt after reconnecting.
-- [ ] Ingest facilitator Bazaar entries as candidates for marketplace verification. Keep automatic discovery separate from activation and owner approval.
+- [x] Display Bazaar entries in the public directory with merchant metadata, payment options, and h4o2 MCP availability.
 - [ ] Evaluate ERC-8004 for public merchant identity and Hedera Agent Accounts for delegated spending.
 
 `EXTRA_FACILITATOR_URLS` extends the list of fee payers h4o2 trusts. Set `FACILITATOR_URL` on the merchant to choose where it verifies and settles. The current code has no automatic failover between facilitator URLs. [Fee-payer lookup](packages/shared/src/facilitators.ts) · [Merchant config](packages/merchant/src/index.ts)

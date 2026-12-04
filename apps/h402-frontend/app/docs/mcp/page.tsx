@@ -22,6 +22,8 @@ const tools = [
   ["search_services", "Find verified marketplace endpoints and inspect their price, payee, and input schema."],
   ["discover_facilitator_services", "Browse the facilitator’s live Bazaar for Hedera testnet USDC endpoints. Use marketplace search to find a payable listing."],
   ["wallet_status", "Get your agent ID, spending account, balance, funding instructions, and budget."],
+  ["request_wallet_funding", "Create a link the owner can open to review and approve a testnet deposit in HashPack."],
+  ["wallet_funding_status", "Check whether Hedera confirmed a requested deposit and get its HashScan link."],
   ["get_spending_policy", "Check which endpoint versions you’ve approved and get the settings link."],
   ["call_service", "Call a verified API with your price cap and payment policy. Returns the API result and, after settlement, a receipt."],
   ["recent_receipts", "Find settled purchases from this session or earlier sessions, with HashScan links."],
@@ -32,22 +34,18 @@ function marketOrigin() {
   const configured = process.env.PUBLIC_URL?.trim() ||
     (process.env.DOMAIN?.trim() ? `https://api.${process.env.DOMAIN.trim()}` : undefined);
   const origin = configured ? URL.parse(configured) : null;
-  if (origin && ["http:", "https:"].includes(origin.protocol) && !origin.username && !origin.password) {
+  if (origin && origin.protocol === "https:" && !origin.username && !origin.password) {
     return origin.origin;
   }
-  return !configured && process.env.NODE_ENV === "development" ? "http://localhost:4000" : undefined;
+  return "https://api.h402.007575.xyz";
 }
 
 export default function McpDocs() {
   const origin = marketOrigin();
-  const example = "https://api.example.com";
-  const endpoint = new URL("/mcp", origin ?? example).href;
-  const settings = origin ? new URL("/agent", origin).href : undefined;
+  const endpoint = new URL("/mcp", origin).href;
+  const settings = new URL("/agent", origin).href;
   const cliEndpoint = "'" + endpoint.replaceAll("'", "'\\''") + "'";
   const cursorConfig = JSON.stringify({ mcpServers: { h402: { url: endpoint } } }, null, 2);
-  const settingsLabel = settings
-    ? <a href={settings}>Agent settings</a>
-    : <>Agent settings at <code>/agent</code> on your market server</>;
 
   return (
     <div className="directory">
@@ -62,7 +60,7 @@ export default function McpDocs() {
             <h1>Connect your agent</h1>
             <p className="directory-description">Use h4o2 from your AI client to find APIs, read the Hedera x402 docs, and pay for calls you’ve approved.</p>
           </div>
-          {settings && <a className="button button-secondary" href={settings}>Open agent settings</a>}
+          <a className="button button-secondary" href={settings}>Open agent settings</a>
         </div>
 
         <div className="docs-layout">
@@ -75,11 +73,9 @@ export default function McpDocs() {
               <h2 id="connect-heading">Connect your client</h2>
               <p>You’ll need a client that supports remote HTTP MCP with OAuth and a Hedera testnet account in HashPack.</p>
               <div className="mcp-endpoint">
-                <div><span>{origin ? "MCP server URL" : "Example MCP server URL"}</span><code>{endpoint}</code></div>
+                <div><span>MCP server URL</span><code>{endpoint}</code></div>
                 <CopyButton value={endpoint} label="Copy MCP server URL" />
               </div>
-              {!origin && <p>Replace <code>api.example.com</code> in the examples with the public host of your h4o2 market server.</p>}
-              {origin?.startsWith("http://localhost:") && <p>This URL is for clients running on the same machine as the local market server. Use a deployed HTTPS URL for cloud clients.</p>}
               <div className="mcp-clients">
                 <details name="mcp-client" open>
                   <summary>Cursor</summary>
@@ -119,9 +115,10 @@ export default function McpDocs() {
               <ol>
                 <li>In the browser, connect HashPack. Scan the WalletConnect QR code in HashPack mobile or copy the pairing link into your wallet. Select your Hedera testnet account and sign the h4o2 sign-in message, then return to your client.</li>
                 <li>Ask your agent to run <code>wallet_status</code>. On first use, h4o2 creates a separate spending account and shows its address and stable h4o2 agent ID. Your HashPack account is the key to signing in. Its private key stays in HashPack.</li>
-                <li>Send testnet USDC (token <code>0.0.429274</code>) to the spending account from HashPack or use the <a href="https://faucet.circle.com/">Circle testnet faucet</a>. Choose Hedera Testnet, then recheck the balance with <code>wallet_status</code>.</li>
-                <li>Open {settingsLabel} and save a total spending cap. Your wallet starts with a cap of zero. You can also manage approved endpoints and revoke individual client connections here.</li>
+                <li>Send testnet USDC (token <code>0.0.429274</code>) directly to the spending account, use the <a href="https://faucet.circle.com/">Circle testnet faucet</a>, or select <strong>Fund from HashPack</strong> in <a href={settings}>Agent settings</a>.</li>
+                <li>Open <a href={settings}>Agent settings</a> and save a total spending cap. Your wallet starts with a cap of zero. You can also manage approved endpoints and revoke individual client connections here.</li>
               </ol>
+              <p>Try <strong>“Send 1 USDC to your agent wallet.”</strong> Open the approval link from the chat and confirm in HashPack. The same flow accepts HBAR and compatible fungible Hedera testnet tokens. New tokens may require a separate association approval. API calls still use testnet USDC.</p>
               <p>Use the same Hedera account when you reconnect from another client. It opens the same agent, spending wallet, budget, and receipts.</p>
             </section>
 
@@ -129,7 +126,7 @@ export default function McpDocs() {
               <h2 id="first-call-heading">Make your first paid call</h2>
               <ol>
                 <li>Ask the agent to find an API with <code>search_services</code>. Check the endpoint, price, and payout account against the <Link href="/marketplace">marketplace</Link>.</li>
-                <li>In {settingsLabel}, approve the current endpoint version. The agent can read approvals but only you can change them.</li>
+                <li>In <a href={settings}>Agent settings</a>, approve the current endpoint version. The agent can read approvals but only you can change them.</li>
                 <li>Ask the agent to call that service with a maximum price and an idempotency key. If settlement is pending, have it reuse the same key when it checks or retries.</li>
                 <li>Ask for the result and HashScan receipt. Use <code>recent_receipts</code> to find it again in a later chat.</li>
               </ol>

@@ -4,8 +4,10 @@ import { z } from "zod";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { renderDashboard } from "./agent-page.ts";
 import { toAtomic, toUsd } from "./catalog.ts";
+import { fundingSchema, fundingStatus, prepareFunding, requestFunding } from "./funding.ts";
 import { browserHeaders, endOwnerSession, ownerProfile, sameOrigin, startWalletLogin, walletProjectId } from "./oauth.ts";
-import { agentReceipts, walletStatus } from "./signer.ts";
+import { PolicyError } from "./policy.ts";
+import { agentReceipts, walletStatus, type Profile } from "./signer.ts";
 
 const budgetInput = z.object({
   limitUsd: z.number().min(0).max(1000).refine(n => toUsd(toAtomic(n)) === n, "Use at most six decimal places."),
@@ -16,14 +18,32 @@ const listingInput = z.object({
   approved: z.boolean(),
 });
 
+function fundingRoute(handler: (req: express.Request, profile: Profile) => Promise<unknown>): express.RequestHandler {
+  return async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in to manage wallet funding." }); return; }
+    try {
+      const result = await handler(req, profile);
+      if (!result) { res.status(404).json({ error: "This funding request is unavailable for your account." }); return; }
+      res.json(result);
+    } catch (error) {
+      if (!(error instanceof PolicyError)) throw error;
+      res.status(error.code === "bad_input" ? 400 : 409).json({ error: error.message, code: error.code });
+    }
+  };
+}
+
+const fundingId = (req: express.Request) => z.uuid().safeParse(req.params.id).data;
+
 export function mountAgentPages(app: express.Express) {
-  if (!walletProjectId) return;
+  const projectId = walletProjectId;
+  if (!projectId) return;
   app.use("/agent", browserHeaders);
   const asset = (file: string) => fileURLToPath(new URL(file, import.meta.url));
   app.get("/agent/assets/agent.js", (_req, res) => res.sendFile(asset("../dist/agent.js")));
   app.get("/agent/assets/agent.css", (_req, res) => res.sendFile(asset("../public/agent.css")));
   app.get("/agent", async (req, res) => {
-    if (await ownerProfile(req)) { res.type("html").send(renderDashboard()); return; }
+    if (await ownerProfile(req)) { res.type("html").send(renderDashboard(projectId)); return; }
     await startWalletLogin(res);
   });
   app.get("/agent/settings", async (req, res) => {
@@ -49,6 +69,19 @@ export function mountAgentPages(app: express.Express) {
     if (!profile) { res.status(401).json({ error: "Sign in again to create your wallet." }); return; }
     res.json(await walletStatus(profile));
   });
+  app.post("/agent/funding", sameOrigin, fundingRoute(async (req, profile) => {
+    const input = fundingSchema.safeParse(req.body);
+    if (!input.success) throw new PolicyError("bad_input", "Enter a decimal amount and USDC, HBAR, or a Hedera token ID.");
+    return requestFunding(profile, input.data.amount, input.data.token);
+  }));
+  app.get("/agent/funding/:id", fundingRoute((req, profile) => {
+    const id = fundingId(req);
+    return id ? fundingStatus(profile, id) : Promise.resolve(undefined);
+  }));
+  app.post("/agent/funding/:id/prepare", sameOrigin, fundingRoute((req, profile) => {
+    const id = fundingId(req);
+    return id ? prepareFunding(profile, id) : Promise.resolve(undefined);
+  }));
   app.post("/agent/budget", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);
     if (!profile) { res.status(401).json({ error: "Sign in again to set the budget." }); return; }

@@ -3,23 +3,39 @@ import QRCode from "qrcode";
 
 const chain = "hedera:testnet";
 const method = "hedera_signMessage";
+const transferMethod = "hedera_signAndExecuteTransaction";
+const requestIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const select = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const statusLine = select("status");
+let walletClient: ReturnType<typeof SignClient.init> | undefined;
+
+function connectWalletClient() {
+  return walletClient ??= withTimeout(SignClient.init({
+    projectId: document.body.dataset.project!,
+    metadata: { name: "h4o2", description: "Connect your Hedera testnet account to h4o2.", url: location.origin, icons: [] },
+  }), 15_000, `Couldn't reach WalletConnect. Check WALLETCONNECT_PROJECT_ID and that ${location.host} is in the Reown project's allowed domains.`)
+    .catch(error => { walletClient = undefined; throw error; });
+}
+
+function feedback(message = "", kind: "info" | "error" | "success" = "info") {
+  statusLine.dataset.kind = kind;
+  statusLine.textContent = message;
+}
 
 async function request<T>(url: string, body?: object): Promise<T> {
   const response = await fetch(url, body === undefined ? undefined : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "The request failed.");
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data === null) throw new Error(data?.error ?? "The request failed. Try again.");
   return data;
 }
 
 async function run(action: () => Promise<void>, button?: HTMLButtonElement) {
   if (button) button.disabled = true;
-  statusLine.textContent = "";
+  feedback();
   try { await action(); }
-  catch (error) { statusLine.textContent = error instanceof Error ? error.message : "Something went wrong. Try again."; }
+  catch (error) { feedback(error instanceof Error ? error.message : "Something went wrong. Try again.", "error"); }
   finally { if (button) button.disabled = false; }
 }
 
@@ -33,34 +49,42 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 // @hashgraph/hedera-wallet-connect shared/extensionController.js. Lets the extension pop up instead of only a QR code.
 let extensionId: string | undefined;
 window.addEventListener("message", event => {
-  if (event.data?.type === "hedera-extension-response" && event.data.metadata?.id) extensionId ??= event.data.metadata.id;
+  if (event.data?.type === "hedera-extension-response" && typeof event.data.metadata?.id === "string") extensionId ??= event.data.metadata.id;
 });
 const queryExtensions = () => window.postMessage({ type: "hedera-extension-query" }, location.origin);
 setTimeout(queryExtensions, 200); // extension content scripts can load after this module
 const openExtension = () => { if (extensionId) window.postMessage({ type: `hedera-extension-open-${extensionId}` }, location.origin); };
+const connectExtension = (uri: string) => {
+  if (extensionId) window.postMessage({ type: `hedera-extension-connect-${extensionId}`, pairingString: uri }, location.origin);
+};
 
 const FIVE_MINUTES = 5 * 60_000;
-const TIMED_OUT = "Timed out waiting for the wallet. Click Connect wallet to try again.";
+const TIMED_OUT = "Timed out waiting for the wallet. Check your wallet before you try again.";
+const startPairing = (client: Awaited<ReturnType<typeof SignClient.init>>, walletMethod: string) =>
+  withTimeout(client.connect({ requiredNamespaces: {
+    hedera: { chains: [chain], methods: [walletMethod], events: [] },
+  } }), 15_000, "WalletConnect didn't return a pairing link. Try again.");
+
+async function copy(value: string, message: string) {
+  await navigator.clipboard.writeText(value);
+  feedback(message, "success");
+}
 
 async function login() {
-  const { project, login: id } = document.body.dataset;
-  statusLine.textContent = "Opening WalletConnect…";
+  const { login: id } = document.body.dataset;
+  feedback("Opening WalletConnect…");
   queryExtensions();
-  const client = await withTimeout(SignClient.init({ projectId: project!, metadata: {
-    name: "h4o2", description: "Connect your Hedera testnet account to your h4o2 agent.", url: location.origin, icons: [],
-  } }), 15_000, `Couldn't reach WalletConnect. Check WALLETCONNECT_PROJECT_ID and that ${location.host} is in the Reown project's allowed domains.`);
-  const { uri, approval } = await withTimeout(client.connect({ requiredNamespaces: {
-    hedera: { chains: [chain], methods: [method], events: [] },
-  } }), 15_000, "WalletConnect didn't return a pairing link. Try again.");
+  const client = await connectWalletClient();
+  const { uri, approval } = await startPairing(client, method);
   if (uri) {
-    select<HTMLImageElement>("pairing-qr").src = await QRCode.toDataURL(uri, { width: 240, margin: 2 });
+    select<HTMLImageElement>("pairing-qr").src = await QRCode.toDataURL(uri, { width: 448, margin: 2 });
+    select("connect-start").hidden = true;
     select("pairing").hidden = false;
-    select<HTMLButtonElement>("copy-link").onclick = () => void run(async () => {
-      await navigator.clipboard.writeText(uri);
-      statusLine.textContent = "Pairing link copied.";
-    });
-    if (extensionId) window.postMessage({ type: `hedera-extension-connect-${extensionId}`, pairingString: uri }, location.origin);
-    statusLine.textContent = extensionId ? "Approve the connection in your wallet extension, or scan the QR code." : "Scan the QR code with HashPack, or copy the pairing link into your wallet.";
+    const copyButton = select<HTMLButtonElement>("copy-link");
+    copyButton.onclick = () => void run(() => copy(uri, "Pairing link copied."));
+    copyButton.focus();
+    connectExtension(uri);
+    feedback(extensionId ? "Approve pairing in your wallet extension, or scan the QR code." : "Approve pairing in your wallet.");
   }
   const session = await withTimeout(approval(), FIVE_MINUTES, TIMED_OUT);
   select("pairing").hidden = true;
@@ -70,14 +94,17 @@ async function login() {
   const accountSelect = select<HTMLSelectElement>("wallet-account");
   accountSelect.replaceChildren(...accounts.map(a => new Option(a.slice(chain.length + 1), a)));
   select("account-label").hidden = false;
-  select<HTMLButtonElement>("connect").hidden = true;
-  statusLine.textContent = "Choose the account that should own this agent.";
+  select("connect-start").hidden = true;
+  select("step-pair").removeAttribute("aria-current");
+  select("step-sign").setAttribute("aria-current", "step");
+  accountSelect.focus();
+  feedback();
   const confirm = select<HTMLButtonElement>("confirm-account");
   confirm.onclick = () => void run(async () => {
     const signerAccountId = accountSelect.value;
     const body = { id, account: signerAccountId.slice(chain.length + 1) };
     const { message } = await request<{ message: string }>("/agent/login/challenge", body);
-    statusLine.textContent = "Approve the sign-in message in your wallet.";
+    feedback("Approve the sign-in message in your wallet.");
     openExtension();
     const { signatureMap } = await withTimeout(client.request<{ signatureMap: string }>({
       topic: session.topic, chainId: chain, request: { method, params: { signerAccountId, message } },
@@ -85,12 +112,19 @@ async function login() {
     const { redirectTo } = await request<{ redirectTo: string }>("/agent/login/complete", { ...body, signatureMap });
     void client.disconnect({ topic: session.topic, reason: { code: 6000, message: "Sign-in complete" } }).catch(() => {});
     const target = new URL(redirectTo, location.origin);
+    const fundingId = new URL(location.href).searchParams.get("fund");
+    if (target.origin === location.origin && location.pathname === "/agent" && target.pathname === "/agent" &&
+        fundingId && requestIdPattern.test(fundingId)) {
+      target.searchParams.set("fund", fundingId);
+      target.hash = "fund-wallet";
+    }
     if (target.protocol === "cursor:") {
       const link = select<HTMLAnchorElement>("return-client");
       link.href = target.href;
       link.hidden = false;
       select("account-label").hidden = true;
-      statusLine.textContent = "Wallet confirmed.";
+      feedback("Wallet confirmed.", "success");
+      link.focus();
       return;
     }
     location.assign(target.href);
@@ -99,54 +133,90 @@ async function login() {
 
 type Listing = { serviceId: string; name: string | null; merchant: string; url: string; method: string; priceUsd: number; payTo: string; version: number };
 type Settings = {
-  wallet: { agentId: string; accountId: string | null; balanceUsd: number | null; fund: string | null; budget: { limitUsd: number; remainingUsd: number } };
+  wallet: { agentId: string; accountId: string | null; balanceUsd: number | null; hashscan: string | null;
+    budget: { limitUsd: number; remainingUsd: number; spentUsd: number; reservedUsd: number } };
   approved: { id: string; version: number; name: string | null; url: string; method: string; current: boolean }[];
   receipts: { serviceId: string; receipt: { amountUsd: number; transactionId: string } }[];
   connections: { id: string; name: string | null; callback: string; connectedAt: string }[];
 };
 let settings: Settings;
-let listingQuery = "";
-const money = (amount: number) => `${amount} USDC`;
+let listings: Listing[] | undefined;
+const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
+const money = (amount: number) => `${format.format(amount)} USDC`;
 
 function setList(id: string, items: HTMLLIElement[], empty: string) {
   const placeholder = document.createElement("li");
+  placeholder.className = "empty";
   placeholder.textContent = empty;
   select(id).replaceChildren(...(items.length ? items : [placeholder]));
 }
 
-function listItem(text: string, action?: string, onClick?: () => Promise<void>) {
+function record(title: string, detail: string, route?: string) {
   const item = document.createElement("li");
-  item.append(text);
-  if (action && onClick) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = action;
-    button.onclick = () => void run(onClick, button);
-    item.append(" ", button);
+  const info = document.createElement("div");
+  const actions = document.createElement("div");
+  actions.className = "record-actions";
+  const fields = [["record-title", title], ["record-detail", detail], ["record-route", route]] as const;
+  for (const [className, value] of fields) {
+    if (!value) continue;
+    const line = document.createElement("p");
+    line.className = className;
+    line.textContent = value;
+    info.append(line);
   }
-  return item;
+  item.append(info, actions);
+  return { item, actions };
 }
 
-async function showServices() {
-  const listings = await request<Listing[]>(`/listings?q=${encodeURIComponent(listingQuery)}&limit=20`);
-  setList("services", listings.map(l => {
-    const approved = settings.approved.some(a => a.id === l.serviceId && a.current);
-    const text = `${l.merchant} · ${l.name ?? l.url} · ${l.method} ${l.url} · ${money(l.priceUsd)} · pays ${l.payTo}`;
-    return listItem(approved ? `${text} · Approved` : text, approved ? undefined : "Approve", async () => {
-      await request("/agent/approval", { id: l.serviceId, version: l.version, approved: true });
-      await showSettings();
-    });
-  }), "No listings found.");
+function action(label: string, title: string, onClick: () => Promise<void>) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.setAttribute("aria-label", `${label} ${title}`);
+  button.onclick = () => void run(onClick, button);
+  return button;
 }
 
-async function showSettings() {
+function markApproval(current: boolean) {
+  const label = document.createElement("span");
+  label.className = current ? "approved" : "stale";
+  label.textContent = current ? "Approved" : "Needs review";
+  return label;
+}
+
+function renderServices() {
+  if (!listings) { setList("services", [], "Loading marketplace endpoints…"); return; }
+  setList("services", listings.map(listing => {
+    const title = listing.name ?? `Endpoint ${listing.serviceId}`;
+    const approval = settings.approved.find(entry => entry.id === listing.serviceId);
+    const { item, actions } = record(title,
+      `${listing.merchant} · ${money(listing.priceUsd)} per call · Pays ${listing.payTo}`,
+      `${listing.method} ${listing.url}`);
+    if (approval?.current && approval.version === listing.version) {
+      actions.append(markApproval(true));
+    } else {
+      actions.append(action(approval ? "Reapprove" : "Approve", title, async () => {
+        await request("/agent/approval", { id: listing.serviceId, version: listing.version, approved: true });
+        await showSettings();
+        feedback(`${title} approved.`, "success");
+      }));
+    }
+    return item;
+  }), "No listings found. Try a different search.");
+}
+
+async function showServices(query: string) {
+  listings = await request<Listing[]>(`/listings?q=${encodeURIComponent(query)}&limit=20`);
+  renderServices();
+}
+
+const budgetForm = () => select<HTMLFormElement>("budget");
+const budgetField = () => budgetForm().elements.namedItem("limit") as HTMLInputElement;
+
+async function showSettings(resetBudget = false) {
   settings = await request<Settings>("/agent/settings");
   const { wallet, approved, receipts, connections } = settings;
-  const details = Object.entries({
-    "Agent ID": wallet.agentId, "Wallet": wallet.accountId ?? "Pending",
-    "Balance": wallet.balanceUsd === null ? "Unavailable" : money(wallet.balanceUsd),
-    "Budget remaining": money(wallet.budget.remainingUsd),
-  }).flatMap(([key, value]) => {
+  const details = Object.entries({ "Agent ID": wallet.agentId, "Account": wallet.accountId ?? "Pending" }).flatMap(([key, value]) => {
     const dt = document.createElement("dt");
     const dd = document.createElement("dd");
     dt.textContent = key;
@@ -154,50 +224,226 @@ async function showSettings() {
     return [dt, dd];
   });
   select("wallet").replaceChildren(...details);
-  select("fund").textContent = wallet.fund;
+  select("balance").textContent = wallet.balanceUsd === null ? "—" : format.format(wallet.balanceUsd);
+  select("wallet-actions").hidden = !wallet.accountId;
+  select("wallet-funding").hidden = !wallet.accountId;
   select("provision").hidden = !!wallet.accountId;
-  select<HTMLFormElement>("budget").querySelector<HTMLInputElement>("input")!.value = String(wallet.budget.limitUsd);
-  setList("approved", approved.map(a => listItem(`${a.name ?? a.url} · ${a.method} · ${a.current ? "Approved" : "Approval expired"}`, "Remove", async () => {
-    await request("/agent/approval", { id: a.id, version: a.version, approved: false });
-    await showSettings();
-  })), "No endpoints approved.");
-  setList("clients", connections.map(c => listItem(`${c.name ?? "MCP client"} · ${new URL(c.callback).host} · ${new Date(c.connectedAt).toLocaleDateString()}`, "Revoke", async () => {
-    await request("/agent/revoke", { id: c.id });
-    await showSettings();
-  })), "No active connections.");
+  const explorer = select<HTMLAnchorElement>("wallet-explorer");
+  explorer.hidden = !wallet.hashscan;
+  if (wallet.hashscan) explorer.href = wallet.hashscan;
+  const { budget } = wallet;
+  select("remaining").textContent = format.format(budget.remainingUsd);
+  select("spent").textContent = money(budget.spentUsd);
+  select("reserved").textContent = money(budget.reservedUsd);
+  select("total-cap").textContent = money(budget.limitUsd);
+  const meter = select<HTMLMeterElement>("budget-usage");
+  meter.max = budget.limitUsd || 1;
+  meter.value = budget.spentUsd + budget.reservedUsd;
+  meter.setAttribute("aria-valuetext", `${money(meter.value)} used or reserved out of ${money(budget.limitUsd)}`);
+  const field = budgetField();
+  field.min = String(Math.round(meter.value * 1_000_000) / 1_000_000);
+  if (resetBudget) field.value = String(budget.limitUsd);
+  select("approval-count").textContent = `${approved.filter(entry => entry.current).length} approved`;
+  setList("approved", approved.map(entry => {
+    const title = entry.name ?? `Endpoint ${entry.id}`;
+    const { item, actions } = record(title, `Version ${entry.version}`, `${entry.method} ${entry.url}`);
+    actions.append(markApproval(entry.current), action("Remove", title, async () => {
+      await request("/agent/approval", { id: entry.id, version: entry.version, approved: false });
+      await showSettings();
+      feedback(`Approval removed for ${title}.`, "success");
+    }));
+    return item;
+  }), "No endpoint approvals yet. Search the marketplace below to add one.");
+  setList("clients", connections.map(connection => {
+    const title = connection.name ?? "MCP client";
+    const { item, actions } = record(title, `${new URL(connection.callback).host} · Connected ${new Date(connection.connectedAt).toLocaleDateString()}`);
+    actions.append(action("Revoke", title, async () => {
+      await request("/agent/revoke", { id: connection.id });
+      await showSettings();
+      feedback(`${title} access revoked.`, "success");
+    }));
+    return item;
+  }), "No active connections.");
   setList("receipts", receipts.map(({ receipt, serviceId }) => {
-    const item = listItem(`Endpoint ${serviceId} · ${money(receipt.amountUsd)} · `);
+    const { item, actions } = record(`Endpoint ${serviceId}`, money(receipt.amountUsd));
     const link = document.createElement("a");
     link.href = `https://hashscan.io/testnet/transaction/${encodeURIComponent(receipt.transactionId)}`;
     link.textContent = "View transaction";
     link.rel = "noreferrer";
-    item.append(link);
+    actions.append(link);
     return item;
   }), "No settled purchases yet.");
-  await showServices();
+  renderServices();
+}
+
+type FundingReview = {
+  requestId: string; amount: string; symbol: string; token: string; sourceAccount: string; agentAccount: string;
+  status: "awaiting_owner_approval" | "awaiting_wallet_or_network" | "confirmed" | "failed" | "expired";
+  hashscanUrl: string | null;
+};
+let funding: FundingReview;
+let submittedFundingStep: string | undefined;
+
+async function loadFunding(id: string) {
+  funding = await request<FundingReview>(`/agent/funding/${id}`);
+  const fields = [
+    ["Amount", `${funding.amount} ${funding.symbol}`],
+    ["Asset", funding.token], ["From", funding.sourceAccount], ["To your agent", funding.agentAccount],
+  ];
+  select("fund-details").replaceChildren(...fields.flatMap(([label, value]) => {
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = label;
+    description.textContent = value;
+    return [term, description];
+  }));
+  select("fund-wallet").hidden = false;
+  select("fund-review").hidden = false;
+  const explorer = select<HTMLAnchorElement>("fund-explorer");
+  explorer.hidden = !funding.hashscanUrl;
+  if (funding.hashscanUrl) explorer.href = funding.hashscanUrl;
+  select("fund-approve").hidden = ["confirmed", "failed", "expired"].includes(funding.status);
+  if (funding.status === "confirmed") feedback("Hedera confirmed the deposit.", "success");
+  if (funding.status === "failed") feedback("Hedera rejected the transfer. Check the transaction before trying again.", "error");
+  if (funding.status === "expired") feedback("This funding request expired. Check HashScan before preparing a new transfer.", "error");
+  if (funding.status === "awaiting_wallet_or_network") feedback("Waiting for wallet approval or Hedera confirmation.");
+}
+
+async function approveFunding() {
+  const { sourceAccount, requestId } = funding;
+  const signerAccountId = `${chain}:${sourceAccount}`;
+  queryExtensions();
+  const client = await connectWalletClient();
+  const matches = (session: ReturnType<typeof client.session.getAll>[number]) => {
+    const namespace = session.namespaces.hedera ?? session.namespaces[chain];
+    return session.expiry > Date.now() / 1000 && namespace?.methods.includes(transferMethod)
+      && namespace.accounts.includes(signerAccountId);
+  };
+  let session = client.session.getAll().find(matches);
+  if (!session) {
+    const { uri, approval } = await startPairing(client, transferMethod);
+    if (uri) {
+      select<HTMLImageElement>("fund-qr").src = await QRCode.toDataURL(uri, { width: 448, margin: 2 });
+      select("fund-pairing").hidden = false;
+      const copyButton = select<HTMLButtonElement>("fund-copy");
+      copyButton.onclick = () => void run(() => copy(uri, "Pairing link copied."));
+      copyButton.focus();
+      connectExtension(uri);
+      feedback(`Pair your Hedera testnet account ${sourceAccount} in HashPack.`);
+    }
+    session = await withTimeout(approval(), FIVE_MINUTES, TIMED_OUT).finally(() => { select("fund-pairing").hidden = true; });
+    if (!matches(session)) {
+      await client.disconnect({ topic: session.topic, reason: { code: 6000, message: "Different funding account" } }).catch(() => {});
+      throw new Error(`Pair the same testnet account you used to sign in (${sourceAccount}).`);
+    }
+  }
+  const tx = await request<{ kind: "association" | "transfer"; transactionId: string; transactionList: string }>(
+    `/agent/funding/${requestId}/prepare`, {},
+  );
+  if (tx.transactionId === submittedFundingStep) {
+    feedback("HashPack already submitted this transaction. Check its status before sending it again.");
+    return;
+  }
+  feedback(tx.kind === "association" ? "Approve the token association in HashPack." : "Review and approve the transfer in HashPack.");
+  openExtension();
+  const result = await withTimeout(client.request<{ transactionId: string }>({
+    topic: session.topic, chainId: chain,
+    request: { method: transferMethod, params: { signerAccountId, transactionList: tx.transactionList } },
+  }), FIVE_MINUTES, TIMED_OUT);
+  if (result.transactionId !== tx.transactionId) throw new Error("HashPack reported a different transaction ID. Check the wallet activity before retrying.");
+  submittedFundingStep = tx.transactionId;
+  if (tx.kind === "association") {
+    feedback("Token association submitted. Once Hedera confirms it, select Approve in HashPack again to send the deposit.");
+  } else {
+    await loadFunding(requestId);
+    if (funding.status === "confirmed") await showSettings();
+  }
+}
+
+function bindFunding() {
+  const open = select<HTMLButtonElement>("open-funding");
+  const panel = select("fund-wallet");
+  const form = select<HTMLFormElement>("fund-form");
+  open.onclick = () => {
+    panel.hidden = false;
+    form.querySelector("input")!.focus();
+  };
+  select<HTMLButtonElement>("close-funding").onclick = () => { panel.hidden = true; open.focus(); };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = new FormData(form);
+    void run(async () => {
+      const { requestId } = await request<{ requestId: string }>("/agent/funding", {
+        token: String(data.get("token")).trim(), amount: String(data.get("amount")).trim(),
+      });
+      const url = new URL(location.href);
+      url.searchParams.set("fund", requestId);
+      url.hash = "fund-wallet";
+      history.replaceState(null, "", url);
+      await loadFunding(requestId);
+      select<HTMLButtonElement>("fund-approve").focus();
+    }, form.querySelector("button")!);
+  };
+  const approve = select<HTMLButtonElement>("fund-approve");
+  approve.onclick = () => void run(approveFunding, approve);
+  const check = select<HTMLButtonElement>("fund-check");
+  check.onclick = () => void run(async () => {
+    await loadFunding(funding.requestId);
+    if (funding.status === "confirmed") await showSettings();
+    if (funding.status === "awaiting_owner_approval") feedback("Waiting for the owner to complete the request in HashPack.");
+  }, check);
+  const fromHarness = new URL(location.href).searchParams.get("fund");
+  if (fromHarness && requestIdPattern.test(fromHarness)) {
+    panel.hidden = false;
+    void run(async () => { await loadFunding(fromHarness); panel.scrollIntoView(); });
+  }
 }
 
 if (document.body.dataset.login) {
   const button = select<HTMLButtonElement>("connect");
-  button.onclick = () => void run(login, button);
+  button.onclick = () => void run(async () => {
+    try { await login(); }
+    catch (error) {
+      select("pairing").hidden = true;
+      select("connect-start").hidden = false;
+      throw error;
+    }
+  }, button);
 }
 if ("dashboard" in document.body.dataset) {
-  void run(showSettings);
+  bindFunding();
+  void run(async () => {
+    feedback("Loading your agent…");
+    await showSettings(true);
+    for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement>(".controls :disabled")) {
+      control.disabled = false;
+    }
+    feedback();
+    await showServices("");
+  });
   const provision = select<HTMLButtonElement>("provision");
-  provision.onclick = () => void run(async () => { await request("/agent/wallet", {}); await showSettings(); }, provision);
-  select<HTMLFormElement>("budget").onsubmit = event => {
+  provision.onclick = () => void run(async () => {
+    await request("/agent/wallet", {});
+    await showSettings();
+    feedback("Spending wallet created.", "success");
+  }, provision);
+  select<HTMLButtonElement>("copy-account").onclick = () => void run(async () => {
+    if (settings.wallet.accountId) await copy(settings.wallet.accountId, "Spending address copied.");
+  });
+  budgetForm().onsubmit = event => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     void run(async () => {
       await request("/agent/budget", { limitUsd: Number(new FormData(form).get("limit")) });
-      await showSettings();
-      statusLine.textContent = "Budget saved.";
+      await showSettings(true);
+      feedback("Budget saved.", "success");
     }, form.querySelector("button")!);
   };
   select<HTMLFormElement>("service-search").onsubmit = event => {
     event.preventDefault();
-    listingQuery = String(new FormData(event.currentTarget as HTMLFormElement).get("query") ?? "");
-    void run(showServices);
+    const form = event.currentTarget as HTMLFormElement;
+    const query = String(new FormData(form).get("query") ?? "");
+    void run(() => showServices(query), form.querySelector("button")!);
   };
   const signOut = select<HTMLButtonElement>("sign-out");
   signOut.onclick = () => void run(async () => { await request("/agent/logout", {}); location.reload(); }, signOut);

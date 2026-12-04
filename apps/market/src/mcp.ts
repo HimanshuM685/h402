@@ -8,6 +8,7 @@ import { searchListings } from "./catalog.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { PUBLIC_URL } from "../../../packages/shared/src/pins.ts";
 import { discoverFacilitatorServices } from "./discovery.ts";
+import { fundingInput, fundingStatus, requestFunding } from "./funding.ts";
 import { agentUrl, oauthProfile, resourceMetadataUrl, walletProjectId } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
 import { agentReceipts, callService, profileByToken, walletIssuer, walletStatus, type Profile } from "./signer.ts";
@@ -32,7 +33,8 @@ function buildServer(profile: Profile) {
   const s = new McpServer({ name: "h402", version: "0.2.0" }, {
     instructions: "h4o2 finds and buys verified x402 APIs on Hedera testnet. Ask get_h402_docs for the buyer, merchant, "
       + "or facilitator guide. Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
-      + "spending controls. Never ask for a private key or seed phrase.",
+      + "spending controls. For a deposit, use request_wallet_funding and show the approval URL to the owner. "
+      + "Never ask for a private key or seed phrase.",
   });
 
   s.registerTool("search_services", {
@@ -62,6 +64,26 @@ function buildServer(profile: Profile) {
     description: "Your agent wallet: Hedera account id, USDC balance, budget (limit/spent/reserved), funding instructions.",
     inputSchema: {},
   }, safe(async () => walletStatus(profile)));
+
+  s.registerTool("request_wallet_funding", {
+    description: "Create a 15-minute browser approval link to fund this agent from the owner’s linked wallet on Hedera testnet. It does not move funds. The owner must review and approve in HashPack.",
+    inputSchema: {
+      amount: fundingInput.amount.describe("Exact amount in decimal, such as '1' for one USDC."),
+      token: fundingInput.token.describe("USDC, HBAR, or a fungible Hedera testnet token ID."),
+    },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, safe(async ({ amount, token }) => requestFunding(profile, amount, token)));
+
+  s.registerTool("wallet_funding_status", {
+    description: "Check a funding request created for this agent. A HashPack prompt or a submitted transfer does not mean Hedera has confirmed it yet.",
+    inputSchema: { request_id: z.uuid() },
+    annotations: { readOnlyHint: true },
+  }, safe(async ({ request_id }) => {
+    const result = await fundingStatus(profile, request_id);
+    if (!result) throw new PolicyError("not_found", "Funding request not found.");
+    const { sourceAccount: _source, ...status } = result;
+    return status;
+  }));
 
   s.registerTool("get_spending_policy", {
     description: "Read approved endpoint versions and the owner settings link. The owner can change approvals and the cap in the browser.",
