@@ -1,0 +1,96 @@
+import type express from "express";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { sql } from "../../../packages/shared/src/db.ts";
+import { renderDashboard } from "./agent-page.ts";
+import { toAtomic, toUsd } from "./catalog.ts";
+import { browserHeaders, endOwnerSession, ownerProfile, sameOrigin, startWalletLogin, walletProjectId } from "./oauth.ts";
+import { agentReceipts, walletStatus } from "./signer.ts";
+
+const budgetInput = z.object({
+  limitUsd: z.number().min(0).max(1000).refine(n => toUsd(toAtomic(n)) === n, "Use at most six decimal places."),
+});
+const listingInput = z.object({
+  id: z.string().regex(/^[1-9]\d{0,18}$/).refine(id => BigInt(id) <= 9223372036854775807n),
+  version: z.number().int().min(0).max(2147483647),
+  approved: z.boolean(),
+});
+
+export function mountAgentPages(app: express.Express) {
+  if (!walletProjectId) return;
+  app.use("/agent", browserHeaders);
+  const asset = (file: string) => fileURLToPath(new URL(file, import.meta.url));
+  app.get("/agent/assets/agent.js", (_req, res) => res.sendFile(asset("../dist/agent.js")));
+  app.get("/agent/assets/agent.css", (_req, res) => res.sendFile(asset("../public/agent.css")));
+  app.get("/agent", async (req, res) => {
+    if (await ownerProfile(req)) { res.type("html").send(renderDashboard()); return; }
+    await startWalletLogin(res);
+  });
+  app.get("/agent/settings", async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in again to open agent settings." }); return; }
+    const [wallet, approved, connections, receipts] = await Promise.all([
+      walletStatus(profile, false),
+      sql`SELECT l.id::text, a.version, l.display_name AS name, l.url, l.method,
+        l.status = 'active' AND a.version = l.version AS current
+        FROM approved_listings a JOIN listings l ON l.id = a.listing_id
+        WHERE a.profile_id = ${profile.id} ORDER BY l.id`,
+      sql`SELECT g.id, c.metadata->>'client_name' AS name, g.created_at AS "connectedAt",
+        c.metadata->'redirect_uris'->>0 AS callback
+        FROM mcp_oauth_grants g JOIN mcp_oauth_clients c ON c.id = g.client_id
+        WHERE g.profile_id = ${profile.id} AND g.revoked_at IS NULL AND g.grant_expires_at > now()
+        ORDER BY g.created_at DESC`,
+      agentReceipts(profile, 10),
+    ]);
+    res.json({ wallet, approved, connections, receipts });
+  });
+  app.post("/agent/wallet", sameOrigin, async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in again to create your wallet." }); return; }
+    res.json(await walletStatus(profile));
+  });
+  app.post("/agent/budget", sameOrigin, async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in again to set the budget." }); return; }
+    const input = budgetInput.safeParse(req.body);
+    if (!input.success) { res.status(400).json({ error: "Enter a budget from 0 to 1000 USDC with up to six decimals." }); return; }
+    const limit = toAtomic(input.data.limitUsd).toString();
+    const [row] = await sql`UPDATE budgets SET limit_atomic = ${limit}
+      WHERE profile_id = ${profile.id} AND spent + reserved <= ${limit}
+      RETURNING limit_atomic`;
+    if (!row) { res.status(409).json({ error: "The cap cannot be below the amount already spent or reserved." }); return; }
+    res.json({ limitUsd: toUsd(row.limit_atomic) });
+  });
+  app.post("/agent/approval", sameOrigin, async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in again to manage approved endpoints." }); return; }
+    const input = listingInput.safeParse(req.body);
+    if (!input.success) { res.status(400).json({ error: "Choose a marketplace endpoint." }); return; }
+    const { id, version, approved } = input.data;
+    const saved = await sql.begin(async tx => {
+      // The signer takes the same lock before reserving or sending a payment.
+      await tx`SELECT 1 FROM budgets WHERE profile_id = ${profile.id} FOR UPDATE`;
+      if (!approved) {
+        await tx`DELETE FROM approved_listings WHERE profile_id = ${profile.id} AND listing_id = ${id}`;
+        return true;
+      }
+      const [row] = await tx`SELECT id FROM listings WHERE id = ${id} AND version = ${version} AND status = 'active' FOR SHARE`;
+      if (!row) return false;
+      await tx`INSERT INTO approved_listings (profile_id, listing_id, version) VALUES (${profile.id}, ${id}, ${version})
+        ON CONFLICT (profile_id, listing_id) DO UPDATE SET version = excluded.version`;
+      return true;
+    });
+    if (!saved) { res.status(409).json({ error: "This listing changed. Search for it again before approving." }); return; }
+    res.json({ approved });
+  });
+  app.post("/agent/revoke", sameOrigin, async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in again to revoke access." }); return; }
+    const grant = z.uuid().safeParse(req.body?.id);
+    if (!grant.success) { res.status(400).json({ error: "Choose a connection." }); return; }
+    await sql`UPDATE mcp_oauth_grants SET revoked_at = now()
+      WHERE id = ${grant.data} AND profile_id = ${profile.id} AND revoked_at IS NULL`;
+    res.json({ ok: true });
+  });
+  app.post("/agent/logout", sameOrigin, endOwnerSession);
+}

@@ -1,5 +1,6 @@
 // Supplier merchant: /search (docs retrieval with citations) and /extract (structured fields via LLM).
 import express from "express";
+import { SUPPLIER_PRICE_USD } from "../../../packages/shared/src/pins.ts";
 import { readFileSync } from "node:fs";
 import { marketRoutes } from "../../../packages/merchant/src/index.ts";
 import { chat } from "../../../packages/shared/src/llm.ts";
@@ -70,7 +71,7 @@ app.use(marketRoutes({
   routes: {
     "POST /search": {
       name: "Knowledge Search",
-      price: "$0.002",
+      price: `$${SUPPLIER_PRICE_USD.toFixed(2)}`,
       description: "Knowledge search over Hedera and x402 docs: ranked passages with source citations",
       input: { query: "how does the hedera exact scheme fee payer work", k: 3 },
       inputSchema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 300 }, k: { type: "integer", minimum: 1, maximum: 8 } }, required: ["query"] },
@@ -78,7 +79,7 @@ app.use(marketRoutes({
     },
     "POST /extract": {
       name: "Document Extract",
-      price: "$0.005",
+      price: `$${SUPPLIER_PRICE_USD.toFixed(2)}`,
       description: "Document extraction: structured JSON fields (summary | requirements) from a docs passage or allowlisted URL",
       input: { documentRef: "corpus:0", schemaId: "summary" },
       inputSchema: { type: "object", properties: { documentRef: { type: "string" }, schemaId: { type: "string", enum: Object.keys(SCHEMAS) } }, required: ["documentRef", "schemaId"] },

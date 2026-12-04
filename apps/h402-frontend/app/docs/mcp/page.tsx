@@ -1,0 +1,163 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CodeExample } from "../../../components/code-example";
+import { CopyButton } from "../../../components/copy-button";
+import { Header } from "../../../components/header";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  title: "MCP setup",
+  description: "Connect h4o2 to Cursor, Claude Code, or Codex. Set up a testnet wallet and let your agent find and pay for approved APIs on Hedera.",
+};
+
+const toc = [
+  ["connect", "Connect your client"],
+  ["wallet", "Set up your spending wallet"],
+  ["first-call", "Make your first paid call"],
+  ["tools", "Tools and resources"],
+  ["troubleshoot", "Troubleshooting"],
+];
+
+const tools = [
+  ["search_services", "Find verified marketplace endpoints and inspect their price, payee, and input schema."],
+  ["discover_facilitator_services", "Browse the facilitator’s live Bazaar for Hedera testnet USDC endpoints. Use marketplace search to find a payable listing."],
+  ["wallet_status", "Get your agent ID, spending account, balance, funding instructions, and budget."],
+  ["get_spending_policy", "Check which endpoint versions you’ve approved and get the settings link."],
+  ["call_service", "Call a verified API with your price cap and payment policy. Returns the API result and, after settlement, a receipt."],
+  ["recent_receipts", "Find settled purchases from this session or earlier sessions, with HashScan links."],
+  ["get_h402_docs", "Read the bundled buyer, merchant, or facilitator guide inside your client."],
+];
+
+function marketOrigin() {
+  const configured = process.env.PUBLIC_URL?.trim() ||
+    (process.env.DOMAIN?.trim() ? `https://api.${process.env.DOMAIN.trim()}` : undefined);
+  const origin = configured ? URL.parse(configured) : null;
+  if (origin && ["http:", "https:"].includes(origin.protocol) && !origin.username && !origin.password) {
+    return origin.origin;
+  }
+  return !configured && process.env.NODE_ENV === "development" ? "http://localhost:4000" : undefined;
+}
+
+export default function McpDocs() {
+  const origin = marketOrigin();
+  const example = "https://api.example.com";
+  const endpoint = new URL("/mcp", origin ?? example).href;
+  const settings = origin ? new URL("/agent", origin).href : undefined;
+  const cliEndpoint = "'" + endpoint.replaceAll("'", "'\\''") + "'";
+  const cursorConfig = JSON.stringify({ mcpServers: { h402: { url: endpoint } } }, null, 2);
+  const settingsLabel = settings
+    ? <a href={settings}>Agent settings</a>
+    : <>Agent settings at <code>/agent</code> on your market server</>;
+
+  return (
+    <div className="directory">
+      <Header page="docs" />
+      <main className="directory-main docs-main" id="main">
+        <nav className="docs-breadcrumb" aria-label="Breadcrumb">
+          <Link href="/docs">Docs</Link><span aria-hidden="true">/</span><span aria-current="page">MCP setup</span>
+        </nav>
+        <div className="directory-intro">
+          <div>
+            <p className="network-label"><span />Hedera testnet</p>
+            <h1>Connect your agent</h1>
+            <p className="directory-description">Use h4o2 from your AI client to find APIs, read the Hedera x402 docs, and pay for calls you’ve approved.</p>
+          </div>
+          {settings && <a className="button button-secondary" href={settings}>Open agent settings</a>}
+        </div>
+
+        <div className="docs-layout">
+          <nav className="docs-toc" aria-label="On this page">
+            <p>On this page</p>
+            {toc.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+          </nav>
+          <article className="docs-content mcp-guide">
+            <section id="connect" aria-labelledby="connect-heading">
+              <h2 id="connect-heading">Connect your client</h2>
+              <p>You’ll need a client that supports remote HTTP MCP with OAuth and a Hedera testnet account in HashPack.</p>
+              <div className="mcp-endpoint">
+                <div><span>{origin ? "MCP server URL" : "Example MCP server URL"}</span><code>{endpoint}</code></div>
+                <CopyButton value={endpoint} label="Copy MCP server URL" />
+              </div>
+              {!origin && <p>Replace <code>api.example.com</code> in the examples with the public host of your h4o2 market server.</p>}
+              {origin?.startsWith("http://localhost:") && <p>This URL is for clients running on the same machine as the local market server. Use a deployed HTTPS URL for cloud clients.</p>}
+              <div className="mcp-clients">
+                <details name="mcp-client" open>
+                  <summary>Cursor</summary>
+                  <ol>
+                    <li>Open Cursor’s MCP settings and add a custom MCP server. You can also edit <code>~/.cursor/mcp.json</code> directly.</li>
+                    <li>Add the <code>h402</code> entry under <code>mcpServers</code>. Keep any entries already there.</li>
+                    <li>Save the configuration and select <strong>Connect</strong> or <strong>Sign in</strong> next to h402 to open the browser.</li>
+                  </ol>
+                  <CodeExample name="Cursor MCP configuration" code={cursorConfig} />
+                </details>
+                <details name="mcp-client">
+                  <summary>Claude Code</summary>
+                  <ol>
+                    <li>Run the command below in your terminal. User scope makes h402 available across your projects.</li>
+                    <li>Open Claude Code and run <code>/mcp</code>. Select <strong>h402</strong> and authenticate in the browser.</li>
+                  </ol>
+                  <CodeExample name="Claude Code command" code={`claude mcp add --transport http --scope user h402 ${cliEndpoint}`} />
+                </details>
+                <details name="mcp-client">
+                  <summary>Codex</summary>
+                  <ol>
+                    <li>Run the add command. If a browser opens, continue there. If Codex asks you to authenticate later, run the sign-in command.</li>
+                    <li>Use <code>/mcp</code> in Codex to confirm h402 is connected.</li>
+                  </ol>
+                  <CodeExample name="Codex add command" code={`codex mcp add h402 --url ${cliEndpoint}`} />
+                  <CodeExample name="Codex sign-in command" code="codex mcp login h402" />
+                </details>
+                <details name="mcp-client">
+                  <summary>Other MCP clients</summary>
+                  <p>Add a remote server named <strong>h402</strong>. Select <strong>Streamable HTTP</strong>, paste the server URL above, and start the browser authorization flow.</p>
+                </details>
+              </div>
+            </section>
+
+            <section id="wallet" aria-labelledby="wallet-heading">
+              <h2 id="wallet-heading">Set up your spending wallet</h2>
+              <ol>
+                <li>In the browser, connect HashPack. Scan the WalletConnect QR code in HashPack mobile or copy the pairing link into your wallet. Select your Hedera testnet account and sign the h4o2 sign-in message, then return to your client.</li>
+                <li>Ask your agent to run <code>wallet_status</code>. On first use, h4o2 creates a separate spending account and shows its address and stable h4o2 agent ID. Your HashPack account is the key to signing in. Its private key stays in HashPack.</li>
+                <li>Send testnet USDC (token <code>0.0.429274</code>) to the spending account from HashPack or use the <a href="https://faucet.circle.com/">Circle testnet faucet</a>. Choose Hedera Testnet, then recheck the balance with <code>wallet_status</code>.</li>
+                <li>Open {settingsLabel} and save a total spending cap. Your wallet starts with a cap of zero. You can also manage approved endpoints and revoke individual client connections here.</li>
+              </ol>
+              <p>Use the same Hedera account when you reconnect from another client. It opens the same agent, spending wallet, budget, and receipts.</p>
+            </section>
+
+            <section id="first-call" aria-labelledby="first-call-heading">
+              <h2 id="first-call-heading">Make your first paid call</h2>
+              <ol>
+                <li>Ask the agent to find an API with <code>search_services</code>. Check the endpoint, price, and payout account against the <Link href="/marketplace">marketplace</Link>.</li>
+                <li>In {settingsLabel}, approve the current endpoint version. The agent can read approvals but only you can change them.</li>
+                <li>Ask the agent to call that service with a maximum price and an idempotency key. If settlement is pending, have it reuse the same key when it checks or retries.</li>
+                <li>Ask for the result and HashScan receipt. Use <code>recent_receipts</code> to find it again in a later chat.</li>
+              </ol>
+              <CodeExample name="Example prompt" code="Find a knowledge-search API under 0.02 USDC. Show me the service ID, price, and payee so I can approve it in Agent settings. Wait for me before making the paid call." wrap />
+            </section>
+
+            <section id="tools" aria-labelledby="tools-heading">
+              <h2 id="tools-heading">Tools and resources</h2>
+              <dl className="mcp-tools">
+                {tools.map(([tool, description]) => <div key={tool}><dt><code>{tool}</code></dt><dd>{description}</dd></div>)}
+              </dl>
+              <p>The agent can read the buyer, merchant, and facilitator guides as MCP resources or through <code>get_h402_docs</code>. Try <strong>“Read the facilitator guide and explain how I can verify a receipt in HashScan.”</strong></p>
+              <p>Building an API? Ask for the <code>build_h402_endpoint</code> prompt. It loads the merchant and facilitator guides together, including payment quotes, Bazaar metadata, and listing activation.</p>
+            </section>
+
+            <section id="troubleshoot" aria-labelledby="troubleshoot-heading">
+              <h2 id="troubleshoot-heading">Troubleshooting</h2>
+              <dl className="mcp-tools">
+                <div><dt>Sign-in doesn’t open</dt><dd>Check the server URL ends in <code>/mcp</code> and use your client’s authenticate action. If this is a self-hosted market, ask the operator to enable WalletConnect OAuth.</dd></div>
+                <div><dt>The wallet won’t pair</dt><dd>Check that you selected a Hedera testnet account. Start a fresh browser connection if the QR code or sign-in request expired.</dd></div>
+                <div><dt>Payment is blocked</dt><dd>Check the testnet USDC balance, remaining budget, and current endpoint approval. An updated endpoint needs a fresh approval.</dd></div>
+                <div><dt>A payment is pending</dt><dd>Keep the original idempotency key and check again. Creating a new key may start a new purchase.</dd></div>
+              </dl>
+            </section>
+          </article>
+        </div>
+      </main>
+      <footer className="directory-footer"><Link href="/">h4o2</Link><span>Hedera for You 2</span></footer>
+    </div>
+  );
+}

@@ -1,9 +1,8 @@
 // Needs DATABASE_URL (use a Neon branch or a throwaway Postgres) and MASTER_KEY. Rows it creates are deleted afterwards.
 // Wallet-creation test also needs RUN_TESTNET=1 + OPERATOR_*.
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import express from "express";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { PrivateKey } from "@hiero-ledger/sdk";
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -53,10 +52,11 @@ describe.skipIf(!hasDb)("signer + catalog (db)", () => {
     m.get("/get", (q, r) => { r.json({ got: q.query.q }); });
     base = await listen(m);
 
-    ({ sql } = await import("../packages/shared/src/db.ts"));
+    const db = await import("../packages/shared/src/db.ts");
+    sql = db.sql;
     S = await import("../apps/market/src/signer.ts");
     C = await import("../apps/market/src/catalog.ts");
-    await sql.unsafe(readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8"));
+    await db.applySchema();
   });
 
   afterAll(async () => {
@@ -99,6 +99,31 @@ describe.skipIf(!hasDb)("signer + catalog (db)", () => {
     await expect(S.callService(t.profile, t.ok, { q: "a" }, 0.01)).rejects.toMatchObject({ code: "over_budget" });
     expect(calls.verify).toBe(v);
     expect(await budget(t.profile.id)).toEqual([0, 0]);
+  });
+
+  it("pays from a wallet-linked profile only for an approved endpoint version", async () => {
+    const t = await setup(0.01);
+    const profile = { ...t.profile, issuer: S.walletIssuer };
+    const mirror = await import("../packages/shared/src/mirror.ts");
+    const balance = vi.spyOn(mirror, "tokenBalance").mockResolvedValue(0n);
+    const call = (q: string) => S.callService(profile, t.ok, { q }, 0.01, q);
+    try {
+      const settled = calls.settle;
+      await expect(call("first")).rejects.toMatchObject({ code: "approval_required" });
+      await sql`INSERT INTO approved_listings (profile_id, listing_id, version) VALUES (${profile.id}, ${t.ok}, 0)`;
+      await expect(call("first")).rejects.toMatchObject({ code: "insufficient_funds" });
+      expect(calls.settle).toBe(settled);
+      balance.mockResolvedValue(10000n);
+      const paid = await call("first");
+      expect(paid).toMatchObject({ receipt: { amountUsd: 0.002 }, result: { echo: "first" } });
+      expect(await budget(profile.id)).toEqual([2000, 0]);
+      await sql`UPDATE listings SET version = 1 WHERE id = ${t.ok}`;
+      await expect(call("second")).rejects.toMatchObject({ code: "approval_required" });
+      expect(await call("first")).toMatchObject({ replayed: true });
+      expect(calls.settle).toBe(settled + 1);
+    } finally {
+      balance.mockRestore();
+    }
   });
 
   it("rejects bad input, bad max_price and price above max_price", async () => {

@@ -57,6 +57,70 @@ CREATE TABLE IF NOT EXISTS listings (
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS display_name text;
 CREATE INDEX IF NOT EXISTS listings_search ON listings USING gin(search);
 
+-- Wallet login credentials point to a durable h402 profile. One default agent is
+-- provisioned per verified account during testnet onboarding.
+CREATE TABLE IF NOT EXISTS wallet_identities (
+  account    text PRIMARY KEY,
+  profile_id bigint NOT NULL REFERENCES profiles(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS approved_listings (
+  profile_id bigint NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  listing_id bigint NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  version    int NOT NULL,
+  PRIMARY KEY (profile_id, listing_id)
+);
+
+CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
+  id       text PRIMARY KEY,
+  metadata jsonb NOT NULL
+);
+ALTER TABLE mcp_oauth_clients ADD COLUMN IF NOT EXISTS secret_enc bytea;
+ALTER TABLE mcp_oauth_clients ADD COLUMN IF NOT EXISTS secret_iv bytea;
+ALTER TABLE mcp_oauth_clients ADD COLUMN IF NOT EXISTS secret_tag bytea;
+
+CREATE TABLE IF NOT EXISTS mcp_wallet_logins (
+  id           uuid PRIMARY KEY,
+  browser_hash text NOT NULL,
+  expires_at   timestamptz NOT NULL,
+  client_id    text REFERENCES mcp_oauth_clients(id) ON DELETE CASCADE,
+  redirect_uri text,
+  pkce         text,
+  state        text
+);
+CREATE INDEX IF NOT EXISTS mcp_wallet_logins_expiry ON mcp_wallet_logins (expires_at);
+
+CREATE TABLE IF NOT EXISTS mcp_oauth_codes (
+  code_hash    text PRIMARY KEY,
+  client_id    text NOT NULL REFERENCES mcp_oauth_clients(id) ON DELETE CASCADE,
+  profile_id   bigint NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  redirect_uri text NOT NULL,
+  pkce         text NOT NULL,
+  expires_at   timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mcp_oauth_codes_expiry ON mcp_oauth_codes (expires_at);
+
+CREATE TABLE IF NOT EXISTS mcp_oauth_grants (
+  id                 uuid PRIMARY KEY,
+  client_id          text NOT NULL REFERENCES mcp_oauth_clients(id) ON DELETE CASCADE,
+  profile_id         bigint NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  access_hash        text NOT NULL UNIQUE,
+  refresh_hash       text NOT NULL UNIQUE,
+  access_expires_at  timestamptz NOT NULL,
+  grant_expires_at   timestamptz NOT NULL,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  revoked_at         timestamptz
+);
+CREATE INDEX IF NOT EXISTS mcp_oauth_grants_profile ON mcp_oauth_grants (profile_id);
+CREATE INDEX IF NOT EXISTS mcp_oauth_grants_expiry ON mcp_oauth_grants (grant_expires_at);
+
+CREATE TABLE IF NOT EXISTS mcp_owner_sessions (
+  session_hash text PRIMARY KEY,
+  profile_id   bigint NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  expires_at   timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mcp_owner_sessions_expiry ON mcp_owner_sessions (expires_at);
+
 CREATE TABLE IF NOT EXISTS purchases (
   id          text PRIMARY KEY, -- durable purchase id
   profile_id  bigint NOT NULL REFERENCES profiles(id),

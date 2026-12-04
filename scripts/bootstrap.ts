@@ -4,11 +4,10 @@
 //   docker compose run --rm market npx tsx scripts/bootstrap.ts verify   # after `up -d`: test-buy + activate the routes
 import "./load-env.ts"; // must stay first: db.ts and pins.ts read env at import time
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { AccountCreateTransaction, Client, Hbar, PrivateKey, TokenAssociateTransaction, TopicCreateTransaction } from "@hiero-ledger/sdk";
-import { sql } from "../packages/shared/src/db.ts";
+import { applySchema, sql } from "../packages/shared/src/db.ts";
 import { sha256 } from "../packages/shared/src/canon.ts";
-import { USDC, hashscanTx } from "../packages/shared/src/pins.ts";
+import { SUPPLIER_PRICE_USD, USDC, hashscanTx } from "../packages/shared/src/pins.ts";
 import { addListing, merchantByToken, toAtomic, verifyMerchant } from "../apps/market/src/catalog.ts";
 import { issueToken, seal } from "../apps/market/src/signer.ts";
 import { readEnvFile, upsertEnv } from "./env-file.ts";
@@ -24,7 +23,7 @@ async function setup() {
   const operatorKey = PrivateKey.fromStringECDSA(need("OPERATOR_KEY"));
   const client = Client.forTestnet().setOperator(need("OPERATOR_ID"), operatorKey);
 
-  await sql.unsafe(readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8"));
+  await applySchema();
   console.log("schema applied");
 
   if (!has("MASTER_KEY")) {
@@ -110,6 +109,13 @@ async function verify() {
     try {
       const merchant = await merchantByToken(need(`${env}_MERCHANT_TOKEN`));
       if (!merchant) throw new Error(`${env}_MERCHANT_TOKEN not in DB; re-run bootstrap`);
+      if (env === "SUPPLIER") {
+        const outdated = await sql`SELECT method, url FROM listings
+          WHERE merchant_id = ${merchant.id} AND status = 'active'
+          AND method = 'POST' AND url IN (${new URL("/search", merchant.base_url).href}, ${new URL("/extract", merchant.base_url).href})
+          AND price_atomic < ${toAtomic(SUPPLIER_PRICE_USD).toString()}`;
+        for (const listing of outdated) await addListing(merchant, listing.method, listing.url);
+      }
       const results = await verifyMerchant(merchant);
       if (!results.length) console.log(`${env}: nothing pending (already active?)`);
       for (const r of results as any[]) {

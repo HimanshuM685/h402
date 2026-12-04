@@ -5,6 +5,7 @@ export const NETWORK = "hedera:testnet";
 export const USDC = "0.0.429274"; // HTS testnet USDC, 6 decimals
 export const USDC_DECIMALS = 6;
 export const TRANSFER_METHOD = "cryptoTransfer";
+export const SUPPLIER_PRICE_USD = 0.01; // Built-in demo routes meet the hosted facilitator's minimum.
 export const MIRROR = "https://testnet.mirrornode.hedera.com";
 export const FACILITATOR_URL = process.env.FACILITATOR_URL ?? "https://hedera.007575.xyz";
 const DOMAIN = process.env.DOMAIN || "";

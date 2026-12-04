@@ -8,7 +8,8 @@
     "pay:once": "tsx --env-file=.env scripts/pay-once.ts",
     "test": "vitest run",
     "migrate": "tsx --env-file=.env scripts/migrate.ts",
-    "market": "tsx --env-file=.env apps/market/src/index.ts",
+    "market": "pnpm build:agent && tsx --env-file=.env apps/market/src/index.ts",
+    "build:agent": "esbuild apps/market/public/agent.ts --bundle --minify --format=esm --outfile=apps/market/dist/agent.js",
     "token": "tsx --env-file=.env scripts/issue-token.ts",
     "verify:hcs": "tsx --env-file=.env scripts/verify-hcs.ts",
     "report": "tsx --env-file=.env apps/report-agent/src/index.ts",
@@ -19,8 +20,10 @@
     "bootstrap": "tsx --env-file=.env scripts/bootstrap.ts"
   },
   "dependencies": {
+    "@hiero-ledger/proto": "2.32.0",
     "@hiero-ledger/sdk": "2.90.1",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@walletconnect/sign-client": "2.26.1",
     "@x402/core": "2.33.0",
     "@x402/express": "2.33.0",
     "@x402/extensions": "2.33.0",
@@ -28,11 +31,14 @@
     "ajv": "8",
     "express": "^5.1.0",
     "postgres": "3",
+    "qrcode": "1.5.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.3",
     "@types/node": "^22.13.4",
+    "@types/qrcode": "1.5.6",
+    "esbuild": "0.28.2",
     "tsx": "^4.21.0",
     "typescript": "^5.7.3",
     "vitest": "^4.1.12"

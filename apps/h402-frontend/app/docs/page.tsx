@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "../../components/header";
-import { CopyButton } from "../../components/copy-button";
+import { CodeExample } from "../../components/code-example";
 
 export const metadata: Metadata = {
   title: "Docs",
@@ -10,6 +10,7 @@ export const metadata: Metadata = {
 
 const toc = [
   ["browse", "Browse the marketplace"],
+  ["mcp", "Connect an agent"],
   ["quote", "Read a payment quote"],
   ["publish", "Publish an endpoint"],
   ["protocol", "Protocol reference"],
@@ -25,7 +26,7 @@ const listingExample = `marketRoutes({
     "POST /search": {
       name: "Knowledge Search",
       description: "Search Hedera documentation",
-      price: "$0.002",
+      price: "$0.01",
       input: { query: "Hedera consensus" },
       inputSchema: {
         type: "object",
@@ -36,15 +37,6 @@ const listingExample = `marketRoutes({
     },
   },
 })`;
-
-function CodeExample({ name, code }: { name: string; code: string }) {
-  return (
-    <div className="docs-code">
-      <div className="docs-code-head"><span>{name}</span><CopyButton value={code} label={`Copy ${name}`} /></div>
-      <pre tabIndex={0}><code>{code}</code></pre>
-    </div>
-  );
-}
 
 export default function Docs() {
   return (
@@ -57,7 +49,10 @@ export default function Docs() {
             <h1>Docs</h1>
             <p className="directory-description">Find paid APIs, understand their quotes, and list an endpoint on h4o2.</p>
           </div>
-          <Link className="button button-secondary" href="/marketplace">Open marketplace</Link>
+          <div className="docs-intro-actions">
+            <Link className="button button-secondary" href="/marketplace">Open marketplace</Link>
+            <Link className="button button-secondary" href="/docs/mcp">MCP quickstart</Link>
+          </div>
         </div>
 
         <div className="docs-layout">
@@ -70,6 +65,12 @@ export default function Docs() {
               <h2 id="browse-heading">Browse the marketplace</h2>
               <p>Use <Link href="/marketplace">Endpoints</Link> to search by name, route, merchant, or payout wallet. Expand a result to see its price, full URL, and any request schema or response example supplied by the merchant.</p>
               <p>Use <Link href="/marketplace?view=merchants">Merchants</Link> to look up a payout wallet and browse the endpoints that pay to it. HashScan opens the wallet’s Hedera account history.</p>
+            </section>
+
+            <section id="mcp" aria-labelledby="mcp-heading">
+              <h2 id="mcp-heading">Connect an agent</h2>
+              <p>Connect h4o2 to Cursor, Claude Code, or Codex. Your agent can find APIs, read the Hedera x402 docs, and pay for approved calls with testnet USDC.</p>
+              <p><Link href="/docs/mcp">Read the MCP setup guide</Link></p>
             </section>
 
             <section id="quote" aria-labelledby="quote-heading">

@@ -1,0 +1,219 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { Server } from "node:http";
+import { proto } from "@hiero-ledger/proto";
+import { PrivateKey } from "@hiero-ledger/sdk";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import express from "express";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { verifyWalletMessage, walletChallenge } from "../apps/market/src/wallet-proof.ts";
+
+const mirrorKey = (key: PrivateKey, type: "ED25519" | "ECDSA_SECP256K1") => ({ _type: type, key: key.publicKey.toStringRaw() });
+function proof(key: PrivateKey, message: string, type: "ED25519" | "ECDSA_SECP256K1") {
+  const signature = key.sign(Buffer.from(`\x19Hedera Signed Message:\n${Buffer.byteLength(message)}${message}`));
+  return Buffer.from(proto.SignatureMap.encode({
+    sigPair: [type === "ED25519" ? { ed25519: signature } : { ECDSASecp256k1: signature }],
+  }).finish()).toString("base64");
+}
+
+it.each(["ED25519", "ECDSA_SECP256K1"] as const)("verifies a Hedera %s message only for the signed challenge and key", type => {
+  const key = type === "ED25519" ? PrivateKey.generateED25519() : PrivateKey.generateECDSA();
+  const other = type === "ED25519" ? PrivateKey.generateED25519() : PrivateKey.generateECDSA();
+  const message = walletChallenge("https://h402.example", "test-nonce", "0.0.1234", new Date(), "https://client.example/callback");
+  const signatureMap = proof(key, message, type);
+  expect(verifyWalletMessage(mirrorKey(key, type), message, signatureMap)).toBe(true);
+  expect(verifyWalletMessage(mirrorKey(key, type), message + "another origin", signatureMap)).toBe(false);
+  expect(verifyWalletMessage(mirrorKey(other, type), message, signatureMap)).toBe(false);
+  expect(verifyWalletMessage({ _type: "ProtobufEncoded", key: "00" }, message, signatureMap)).toBe(false);
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP (db)", () => {
+  const wallet = PrivateKey.generateED25519();
+  const account = `0.0.${Date.now()}`;
+  const nativeFetch = globalThis.fetch;
+  let server: Server;
+  let base: string;
+  let sql: typeof import("../packages/shared/src/db.ts").sql;
+  const clientIds: string[] = [];
+
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    server = app.listen(0, "127.0.0.1");
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    vi.stubEnv("PUBLIC_URL", base);
+    vi.stubEnv("WALLETCONNECT_PROJECT_ID", "test-project");
+    vi.stubEnv("MASTER_KEY", randomBytes(32).toString("hex"));
+    vi.stubEnv("FACILITATOR_URL", "https://facilitator.example");
+    vi.resetModules();
+    vi.stubGlobal("fetch", ((url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === `https://testnet.mirrornode.hedera.com/api/v1/accounts/${account}`) {
+        return Promise.resolve(Response.json({ account, deleted: false, key: mirrorKey(wallet, "ED25519") }));
+      }
+      if (String(url).startsWith("https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.8001/tokens?")) {
+        return Promise.resolve(Response.json({ tokens: [{ token_id: "0.0.429274", balance: 900000 }] }));
+      }
+      if (String(url) === "https://facilitator.example/discovery/search?network=hedera%3Atestnet&limit=10&query=hello") {
+        const offer = { network: "hedera:testnet", scheme: "exact", asset: "0.0.429274", amount: "10000", payTo: "0.0.9001" };
+        return Promise.resolve(Response.json({ resources: [{
+          resource: "https://example.com/hello", method: "GET", accepts: [offer, { ...offer, network: "hedera:mainnet" }],
+        }] }));
+      }
+      return nativeFetch(url, init);
+    }) as typeof fetch);
+    const db = await import("../packages/shared/src/db.ts");
+    sql = db.sql;
+    await db.applySchema();
+    (await import("../apps/market/src/agent.ts")).mountAgentPages(app);
+    (await import("../apps/market/src/oauth.ts")).mountOAuth(app);
+    (await import("../apps/market/src/mcp.ts")).mountMcp(app);
+  });
+
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    server?.close();
+    if (!sql) return;
+    try {
+      const [profile] = await sql`SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account}`;
+      if (profile) {
+        await sql`DELETE FROM purchases WHERE profile_id = ${profile.profile_id}`;
+        await sql`DELETE FROM budgets WHERE profile_id = ${profile.profile_id}`;
+        await sql`DELETE FROM profiles WHERE id = ${profile.profile_id}`;
+      }
+      await sql`DELETE FROM listings WHERE url = ${"https://merchant.test/" + account}`;
+      await sql`DELETE FROM merchants WHERE token_hash = ${account}`;
+      if (clientIds.length) await sql`DELETE FROM mcp_oauth_clients WHERE id = ANY(${clientIds})`;
+    } finally {
+      await sql.end();
+    }
+  });
+
+  const get = (path: string, init?: RequestInit) => fetch(base + path, init);
+  const post = (path: string, body: object, cookie?: string, origin = base) =>
+    get(path, { method: "POST", headers: { "Content-Type": "application/json", Origin: origin, ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body) });
+
+  async function connect(name: string, callback: string, clientMethod: "none" | "client_secret_post") {
+    const redirectUris = name === "Cursor test" ? [callback, "cursor://anysphere.cursor-mcp/oauth/callback"] : [callback];
+    const registration = await post("/register", { client_name: name, redirect_uris: redirectUris,
+      grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: clientMethod });
+    expect(registration.status).toBe(201);
+    const client = await registration.json();
+    clientIds.push(client.client_id);
+    const verifier = randomBytes(32).toString("base64url");
+    const parameters = new URLSearchParams({
+      client_id: client.client_id, response_type: "code", redirect_uri: callback, state: name,
+      code_challenge_method: "S256", code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      resource: base + "/mcp",
+    });
+    const login = await get(`/authorize?${parameters}`, { redirect: "manual" });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.getSetCookie()[0].split(";")[0];
+    const html = await login.text();
+    const id = html.match(/data-login="([^"]+)"/)![1];
+    expect((await post("/agent/login/challenge", { id, account }, cookie, "https://other.example")).status).toBe(403);
+    const { message } = await (await post("/agent/login/challenge", { id, account }, cookie)).json();
+    const body = { id, account, signatureMap: proof(wallet, message, "ED25519") };
+    expect((await post("/agent/login/complete", body)).status).toBe(400);
+    expect((await post("/agent/login/complete", { ...body, signatureMap: proof(wallet, "other challenge", "ED25519") }, cookie)).status).toBe(401);
+    const completed = await post("/agent/login/complete", body, cookie);
+    expect(completed.status).toBe(200);
+    expect((await post("/agent/login/complete", body, cookie)).status).toBe(400);
+    const ownerCookie = completed.headers.getSetCookie().find(c => c.startsWith("h402_owner="))!.split(";")[0];
+    const redirect = new URL((await completed.json()).redirectTo);
+    expect(redirect.searchParams.get("state")).toBe(name);
+    const trade = (codeVerifier: string, resource = base + "/mcp") => get("/token", {
+      method: "POST", body: new URLSearchParams({
+        grant_type: "authorization_code", client_id: client.client_id,
+        ...(client.client_secret ? { client_secret: client.client_secret } : {}),
+        code: redirect.searchParams.get("code")!, code_verifier: codeVerifier, redirect_uri: callback, resource,
+      }),
+    });
+    expect((await trade(randomBytes(32).toString("base64url"))).status).toBe(400);
+    expect((await trade(verifier, "https://unrelated.example/mcp")).status).toBe(400);
+    const exchanged = await trade(verifier);
+    expect(exchanged.status).toBe(200);
+    expect((await trade(verifier)).status).toBe(400);
+    return { ...await exchanged.json(), ownerCookie, client };
+  }
+
+  async function mcp(token: string) {
+    const client = new Client({ name: "h4o2 integration test", version: "1" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp"), {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    }));
+    return client;
+  }
+
+  const toolJson = async (client: Client, name: string, args = {}) => {
+    const value = await client.callTool({ name, arguments: args });
+    return JSON.parse((value.content as { text: string }[])[0].text);
+  };
+
+  it("reconnects a wallet across clients, keeps policy owner-only, and serves bundled docs", async () => {
+    const unauthorized = await get("/mcp", { method: "POST" });
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.headers.get("www-authenticate")).toContain("/.well-known/oauth-protected-resource/mcp");
+    const discovery = await (await get("/.well-known/oauth-protected-resource/mcp")).json();
+    expect(discovery.resource).toBe(base + "/mcp");
+
+    const first = await connect("Cursor test", "http://localhost:8787/callback", "none");
+    const firstClient = await mcp(first.access_token);
+    const [profile] = await sql`SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account}`;
+    await sql`UPDATE profiles SET wallet_state = 'ready', hedera_account = '0.0.8001' WHERE id = ${profile.profile_id}`;
+
+    expect(await toolJson(firstClient, "wallet_status")).toMatchObject({ accountId: "0.0.8001", balanceUsd: 0.9, budget: { limitUsd: 0 } });
+    expect((await post("/agent/budget", { limitUsd: 2 })).status).toBe(401);
+    expect((await post("/agent/budget", { limitUsd: 1.25 }, first.ownerCookie)).status).toBe(200);
+    const [merchant] = await sql`INSERT INTO merchants (name, base_url, challenge, token_hash)
+      VALUES ('Wallet test', 'https://merchant.test', 'test', ${account}) RETURNING id`;
+    const [listing] = await sql`INSERT INTO listings (merchant_id, method, url, price_atomic, pay_to, status)
+      VALUES (${merchant.id}, 'POST', ${"https://merchant.test/" + account}, 10000, '0.0.9001', 'active') RETURNING id`;
+    const serviceId = String(listing.id);
+    const call = () => toolJson(firstClient, "call_service", { service_id: serviceId, input: {}, max_price: 0.01 });
+    expect(await call()).toMatchObject({ error: "approval_required" });
+    expect((await post("/agent/approval", { id: serviceId, version: 0, approved: true }, first.ownerCookie)).status).toBe(200);
+    expect(await toolJson(firstClient, "get_spending_policy")).toMatchObject({ approved: [{ serviceId, current: true }] });
+    await sql`UPDATE listings SET version = 1 WHERE id = ${listing.id}`;
+    expect(await call()).toMatchObject({ error: "approval_required" });
+
+    await sql`INSERT INTO purchases (id, profile_id, listing_id, amount, state, receipt)
+      VALUES (${"receipt-" + account}, ${profile.profile_id}, ${listing.id}, 10000, 'settled',
+        ${sql.json({ amountUsd: 0.01, transactionId: "0.0.8001@100.123", hashscanUrl: "https://hashscan.io/testnet/transaction/0.0.8001@100.123" })})`;
+    await sql`UPDATE budgets SET spent = 10000 WHERE profile_id = ${profile.profile_id}`;
+
+    const second = await connect("Claude Code test", "https://client.example/return", "client_secret_post");
+    const secondClient = await mcp(second.access_token);
+    expect(await toolJson(secondClient, "wallet_status")).toEqual(await toolJson(firstClient, "wallet_status"));
+    expect(await toolJson(secondClient, "wallet_status")).toMatchObject({ budget: { remainingUsd: 1.24 } });
+    expect(await toolJson(secondClient, "recent_receipts", { limit: 1 })).toMatchObject([{ serviceId, receipt: { amountUsd: 0.01 } }]);
+    expect(await toolJson(secondClient, "discover_facilitator_services", { query: "hello" })).toMatchObject({
+      candidates: [{ url: "https://example.com/hello", priceUsd: 0.01, merchantAccount: "0.0.9001" }],
+    });
+    const resources = await secondClient.listResources();
+    expect(resources.resources.map(r => r.uri)).toContain("h402://docs/v1/facilitator");
+    const guide = await secondClient.readResource({ uri: "h402://docs/v1/facilitator" });
+    expect(guide.contents[0].text).toContain("PAYMENT-SIGNATURE");
+    const toolGuide = await secondClient.callTool({ name: "get_h402_docs", arguments: { topic: "facilitator" } });
+    expect(toolGuide.content).toEqual([{ type: "text", text: guide.contents[0].text }]);
+    const prompt = await secondClient.getPrompt({ name: "build_h402_endpoint" });
+    expect(prompt.messages[0].content).toMatchObject({ type: "text", text: expect.stringContaining("/merchant/listings") });
+
+    const refresh = (token: string) => get("/token", { method: "POST", body: new URLSearchParams({
+      grant_type: "refresh_token", refresh_token: token, client_id: first.client.client_id,
+    }) });
+    const rotated = await refresh(first.refresh_token);
+    expect(rotated.status).toBe(200);
+    expect((await refresh(first.refresh_token)).status).toBe(400);
+    const renewed = await rotated.json();
+    const settings = await (await get("/agent/settings", { headers: { Cookie: second.ownerCookie } })).json();
+    expect(settings.connections).toHaveLength(2);
+    const old = settings.connections.find((c: { name: string }) => c.name === "Cursor test");
+    expect((await post("/agent/revoke", { id: old.id }, second.ownerCookie)).status).toBe(200);
+    expect((await get("/mcp", { headers: { Authorization: `Bearer ${renewed.access_token}` } })).status).toBe(401);
+    expect(await toolJson(secondClient, "wallet_status")).toMatchObject({ accountId: "0.0.8001" });
+    await firstClient.close();
+    await secondClient.close();
+  });
+});

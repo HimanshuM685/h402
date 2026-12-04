@@ -5,13 +5,14 @@ import { randomUUID } from "node:crypto";
 import { marketRoutes } from "../../../packages/merchant/src/index.ts";
 import { chat } from "../../../packages/shared/src/llm.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
+import { SUPPLIER_PRICE_USD } from "../../../packages/shared/src/pins.ts";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/hedera";
 
 const MARKET = process.env.MARKET_URL ?? "http://localhost:4000";
 const TOKEN = process.env.REPORT_AGENT_TOKEN!;
 const ACCOUNT = process.env.REPORT_ID!;
-const SUPPLY_BUDGET_USD = Number(process.env.REPORT_SUPPLY_MAX_USD ?? 0.01); // per job, keeps margin positive
+const SUPPLY_BUDGET_USD = Number(process.env.REPORT_SUPPLY_MAX_USD ?? SUPPLIER_PRICE_USD);
 
 async function market(path: string, body?: unknown) {
   const r = await fetch(`${MARKET}${path}`, {

@@ -6,6 +6,7 @@ COPY packages/merchant/package.json packages/merchant/package.json
 COPY apps/h402-frontend/package.json apps/h402-frontend/package.json
 RUN pnpm install --frozen-lockfile
 COPY . .
+RUN pnpm build:agent
 RUN pnpm --filter @h402/frontend build
 ENV NODE_ENV=production
 # one image, command set per service in docker-compose.yml

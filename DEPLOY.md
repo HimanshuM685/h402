@@ -40,6 +40,14 @@ Check with `curl https://api.$DOMAIN/listings`, which should list 3 routes, or o
 
 ## 4. Connect an agent
 
+Set `WALLETCONNECT_PROJECT_ID` in the market’s `.env` to enable wallet sign-in. Allow `https://api.DOMAIN` in the project's WalletConnect origin settings. If the stack is already running, use the upgrade steps below to apply the schema and recreate the containers with the new configuration.
+
+Add `https://api.DOMAIN/mcp` as a remote HTTP MCP URL in your client. Open the browser authorization flow, pair a testnet HashPack account, and approve the sign-in message. Run `wallet_status` to get the spending wallet address and fund it with testnet USDC. Visit `https://api.DOMAIN/agent` to set a budget, approve an endpoint, and manage connections. Run `get_h402_docs` with topic `facilitator` to read the bundled Hedera x402 and HashScan guide.
+
+The public setup guide is at `https://DOMAIN/docs/mcp`. Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API’s public origin or set `DOMAIN` to the site domain.
+
+For controlled demos or clients using a preconfigured credential, the original operator-issued token is still available:
+
 ```bash
 docker compose run --rm market npx tsx scripts/issue-token.ts my-agent    # -> {"token":"h402_..."}
 claude mcp add --transport http h402 https://api.DOMAIN/mcp --header "Authorization: Bearer h402_..."
@@ -47,12 +55,24 @@ claude mcp add --transport http h402 https://api.DOMAIN/mcp --header "Authorizat
 
 In the agent, run `wallet_status`. It shows the agent's own account; fund it from the faucet, then use `search_services` and `call_service`.
 
+## Upgrade an existing deployment
+
+Keep the existing `.env` and its `MASTER_KEY`. Pull fast-forward updates from the deployment branch or check out the release commit, then run:
+
+```bash
+docker compose build market
+docker compose run --rm market npx tsx scripts/migrate.ts
+docker compose up -d
+docker compose run --rm market npx tsx scripts/bootstrap.ts verify
+```
+
+The services share the built image. The schema update is additive. The final command also re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC and set `TEST_PURCHASE_MAX_USD` to at least `0.05` if the report route needs activation.
+
 ## Day to day
 
 ```bash
 set -a; . ./.env; set +a                       # puts $DOMAIN etc. in this shell
 docker compose logs -f market                  # or supplier, report-agent, web
-git pull && docker compose up -d --build       # update
 docker compose run --rm market npx tsx scripts/pay-once.ts https://supplier.$DOMAIN/search   # one paid call, HashScan link
 docker compose run --rm market npx tsx scripts/verify-hcs.ts                                 # HCS vs mirror check
 docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /out/ledger.json   # report agent ledger

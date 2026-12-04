@@ -2,13 +2,14 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { readEnvFile, upsertEnv } from "../scripts/env-file.ts";
 
 describe("env-file", () => {
   const file = () => join(mkdtempSync(join(tmpdir(), "h402-")), ".env");
 
   it("reads values without inline comments (shipped .env.example)", () => {
-    const env = readEnvFile(new URL("../.env.example", import.meta.url).pathname);
+    const env = readEnvFile(fileURLToPath(new URL("../.env.example", import.meta.url)));
     expect(env.DOMAIN).toBe("h402.example.com");
     expect(env.OPERATOR_KEY).toBe("");
   });

@@ -2,18 +2,20 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { Ajv, type ValidateFunction } from "ajv";
 import { AccountCreateTransaction, Client, Hbar, PrivateKey, TokenAssociateTransaction } from "@hiero-ledger/sdk";
+import type { TransactionSql } from "postgres";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
 import { enqueue, paymentEvent } from "../../../packages/shared/src/events.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { getTx, mirror, tokenBalance } from "../../../packages/shared/src/mirror.ts";
-import { SITE_URL, USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
+import { PUBLIC_URL, SITE_URL, USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
 import { delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { getActiveListing, toAtomic, toUsd } from "./catalog.ts";
 import { PolicyError, checkQuote, checkSigned } from "./policy.ts";
 
 export { knownFeePayers };
 export type Profile = { id: string; issuer: string; subject: string; wallet_state: string; hedera_account: string | null; memo: string };
+export const walletIssuer = "h402-wallet-owner";
 
 // ---------- key encryption (AES-256-GCM, master key from env; no KMS in a hackathon) ----------
 const master = () => {
@@ -198,8 +200,21 @@ export function startReconciler(intervalMs = 30_000) {
 
 const done = (row: any, note: string) => ({ receipt: row.receipt, result: row.result, replayed: true, note });
 
+function requireApproved(approved: unknown) {
+  if (!approved) throw new PolicyError("approval_required", `Ask the wallet owner to approve the current endpoint in ${new URL("/agent", PUBLIC_URL)}.`);
+}
+
+async function lockApproval(tx: TransactionSql, profile: Profile, listing: { id: string; version: number }) {
+  if (profile.issuer !== walletIssuer) return;
+  await tx`SELECT 1 FROM budgets WHERE profile_id = ${profile.id} FOR UPDATE`;
+  const [approved] = await tx`SELECT 1 FROM approved_listings a JOIN listings l ON l.id = a.listing_id
+    WHERE a.profile_id = ${profile.id} AND l.id = ${listing.id} AND l.status = 'active'
+      AND a.version = ${listing.version} AND l.version = a.version FOR SHARE OF l`;
+  requireApproved(approved);
+}
+
 export async function callService(p: Profile, serviceId: string, input: unknown, maxPriceUsd: number, idempotencyKey?: string) {
-  if (!(maxPriceUsd > 0)) throw new PolicyError("bad_input", "max_price must be a positive number");
+  if (!Number.isFinite(maxPriceUsd) || !(maxPriceUsd > 0)) throw new PolicyError("bad_input", "max_price must be a finite positive number");
   const l = await getActiveListing(serviceId);
   if (!l) throw new PolicyError("not_found", `no active listing ${serviceId}`);
   const validate = validatorFor(l);
@@ -220,15 +235,27 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
     }
   }
 
+  if (p.issuer === walletIssuer) {
+    const [approval] = await sql`SELECT 1 FROM approved_listings
+      WHERE profile_id = ${p.id} AND listing_id = ${l.id} AND version = ${l.version}`;
+    requireApproved(approval);
+    const [budget] = await sql`SELECT limit_atomic - spent - reserved AS remaining FROM budgets WHERE profile_id = ${p.id}`;
+    if (BigInt(budget.remaining) <= 0n) throw new PolicyError("over_budget", "The agent has no remaining budget.");
+  }
+
   const wallet = await ensureWallet(p);
   const http = httpClientFor(wallet.account, wallet.key);
   const quote = await fetchQuote(http, l.url, l.method, input);
   const accept = checkQuote(quote, { payTo: l.pay_to, priceAtomic: BigInt(l.price_atomic) }, toAtomic(maxPriceUsd), await knownFeePayers());
   const amount = accept.amount;
+  if (p.issuer === walletIssuer && await tokenBalance(wallet.account, USDC) < BigInt(amount)) {
+    throw new PolicyError("insufficient_funds", `Send testnet USDC (${USDC}) to ${wallet.account} and retry after it appears in wallet_status.`);
+  }
 
   // Reserve budget and claim the purchase id atomically, before any signing.
   const attempt = randomBytes(8).toString("hex");
   await sql.begin(async tx => {
+    await lockApproval(tx, p, l as unknown as { id: string; version: number });
     const ok = await tx`UPDATE budgets SET reserved = reserved + ${amount}
       WHERE profile_id = ${p.id} AND spent + reserved + ${amount} <= limit_atomic RETURNING 1`;
     if (!ok.length) throw new PolicyError("over_budget", `purchase of ${toUsd(amount)} USD exceeds remaining budget`);
@@ -243,13 +270,17 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
   try {
     signed = await signQuote(http, quote, accept);
     txId = checkSigned(signed, wallet.account, accept);
+    // Recheck after signing. The bytes remain private until the signed state is committed.
+    await sql.begin(async tx => {
+      await lockApproval(tx, p, l as unknown as { id: string; version: number });
+      const [owns] = await tx`UPDATE purchases SET state = 'signed', tx_id = ${txId}, updated_at = now()
+        WHERE id = ${id} AND state = 'reserved' AND attempt = ${attempt} RETURNING 1`;
+      if (!owns) throw new PolicyError("in_progress", "purchase was taken over by another attempt; nothing was sent");
+    });
   } catch (e) { await sql.begin(async tx => {
     const [u] = await tx`UPDATE purchases SET state = 'failed', updated_at = now() WHERE id = ${id} AND state = 'reserved' AND attempt = ${attempt} RETURNING profile_id, amount`;
     if (u) await tx`UPDATE budgets SET reserved = reserved - ${u.amount} WHERE profile_id = ${u.profile_id}`;
   }); throw e; }
-  // Only the call that still owns the reservation may send.
-  const owns = await sql`UPDATE purchases SET state = 'signed', tx_id = ${txId}, updated_at = now() WHERE id = ${id} AND state = 'reserved' AND attempt = ${attempt} RETURNING 1`;
-  if (!owns.length) throw new PolicyError("in_progress", "purchase was taken over by another attempt; nothing was sent");
 
   let r;
   try { r = await sendSigned(http, l.url, l.method, input, signed); }
@@ -274,15 +305,23 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
     note: "delivered; settlement not yet visible on the mirror. The reconciler records it when it lands." };
 }
 
-export async function walletStatus(p: Profile) {
-  const w = await ensureWallet(p);
+export async function walletStatus(p: Profile, provision = true) {
+  const account = p.hedera_account ?? (provision ? (await ensureWallet(p)).account : null);
   const [b] = await sql`SELECT * FROM budgets WHERE profile_id = ${p.id}`;
   return {
-    agentId: `h402:profile:${p.id}`, accountId: w.account, network: "hedera:testnet", asset: USDC,
-    balanceUsd: toUsd(await tokenBalance(w.account, USDC).catch(() => 0n)),
-    budget: { limitUsd: toUsd(b.limit_atomic), spentUsd: toUsd(b.spent), reservedUsd: toUsd(b.reserved) },
-    fund: `Send testnet USDC (${USDC}) to ${w.account}; faucet: https://faucet.circle.com (Hedera Testnet)`,
-    hashscan: `https://hashscan.io/testnet/account/${w.account}`,
-    dashboard: `${SITE_URL}/`,
+    agentId: `h402:profile:${p.id}`, accountId: account, network: "hedera:testnet", asset: USDC,
+    balanceUsd: account ? await tokenBalance(account, USDC).then(toUsd).catch(() => null) : null,
+    budget: { limitUsd: toUsd(b.limit_atomic), spentUsd: toUsd(b.spent), reservedUsd: toUsd(b.reserved),
+      remainingUsd: toUsd(BigInt(b.limit_atomic) - BigInt(b.spent) - BigInt(b.reserved)) },
+    fund: account ? `Send testnet USDC (${USDC}) to ${account}; faucet: https://faucet.circle.com (Hedera Testnet)` : null,
+    hashscan: account ? `https://hashscan.io/testnet/account/${account}` : null,
+    dashboard: p.issuer === walletIssuer ? new URL("/agent", PUBLIC_URL).href : SITE_URL,
   };
+}
+
+export async function agentReceipts(profile: Profile, limit: number) {
+  const rows = await sql`SELECT id AS "purchaseId", listing_id::text AS "serviceId", receipt
+    FROM purchases WHERE profile_id = ${profile.id} AND state = 'settled' AND receipt IS NOT NULL
+    ORDER BY updated_at DESC, id DESC LIMIT ${limit}`;
+  return rows;
 }

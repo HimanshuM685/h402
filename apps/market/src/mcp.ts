@@ -1,13 +1,25 @@
-// Remote MCP (Streamable HTTP, stateless): search_services, call_service, wallet_status.
-// Auth v1: per-account bearer token. The profile is resolved per request; keys never leave the signer.
+// Remote MCP is stateless. Each request resolves its bearer to a durable profile.
+import { readFile } from "node:fs/promises";
 import type express from "express";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { searchListings } from "./catalog.ts";
+import { sql } from "../../../packages/shared/src/db.ts";
 import { PUBLIC_URL } from "../../../packages/shared/src/pins.ts";
+import { discoverFacilitatorServices } from "./discovery.ts";
+import { agentUrl, oauthProfile, resourceMetadataUrl, walletProjectId } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
-import { callService, profileByToken, walletStatus, type Profile } from "./signer.ts";
+import { agentReceipts, callService, profileByToken, walletIssuer, walletStatus, type Profile } from "./signer.ts";
+
+const topics = ["buyer", "merchant", "facilitator"] as const;
+const docs = {
+  buyer: "Connect, fund an agent, approve an endpoint, make a paid call, and read the receipt.",
+  merchant: "Build a Hedera x402 endpoint and activate its listing in h4o2.",
+  facilitator: "Hedera x402 protocol values, facilitator API routes, Bazaar, mirror node, and HashScan.",
+};
+const docsUri = (topic: typeof topics[number]) => `h402://docs/v1/${topic}`;
+const docsContent = (topic: typeof topics[number]) => readFile(new URL(`../docs/${topic}.md`, import.meta.url), "utf8");
 
 const ok = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
 const err = (e: unknown) => ({
@@ -17,12 +29,23 @@ const err = (e: unknown) => ({
 const safe = <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) => async (...a: A) => { try { return ok(await fn(...a)); } catch (e) { return err(e); } };
 
 function buildServer(profile: Profile) {
-  const s = new McpServer({ name: "h402", version: "0.1.0" });
+  const s = new McpServer({ name: "h402", version: "0.2.0" }, {
+    instructions: "h4o2 finds and buys verified x402 APIs on Hedera testnet. Ask get_h402_docs for the buyer, merchant, "
+      + "or facilitator guide. Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
+      + "spending controls. Never ask for a private key or seed phrase.",
+  });
 
   s.registerTool("search_services", {
-    description: "Search paid HTTP services (x402 on Hedera testnet, priced in USDC). Returns serviceId, price, input JSON schema.",
-    inputSchema: { query: z.string().describe("keywords, e.g. 'knowledge search'"), max_price: z.number().positive().optional().describe("max price per call in USD") },
+    description: "Search paid HTTP services by keyword, endpoint, merchant name, or payout account. Returns serviceId, current price, payee, and input JSON schema.",
+    inputSchema: { query: z.string().max(200).describe("Keywords, merchant, or payout account"), max_price: z.number().positive().optional().describe("max price per call in USD") },
+    annotations: { readOnlyHint: true },
   }, safe(async ({ query, max_price }) => searchListings(query || undefined, max_price)));
+
+  s.registerTool("discover_facilitator_services", {
+    description: "Browse the configured facilitator’s live Bazaar for Hedera testnet USDC candidates. These are discovery results; use search_services to find endpoints available for payment in h4o2.",
+    inputSchema: { query: z.string().trim().max(200).default(""), limit: z.number().int().min(1).max(25).default(10) },
+    annotations: { readOnlyHint: true },
+  }, safe(async ({ query, limit }) => discoverFacilitatorServices(query, limit)));
 
   s.registerTool("call_service", {
     description: "Call a paid service and pay from your wallet. Policy checks run before signing; budget is reserved atomically. " +
@@ -40,26 +63,65 @@ function buildServer(profile: Profile) {
     inputSchema: {},
   }, safe(async () => walletStatus(profile)));
 
+  s.registerTool("get_spending_policy", {
+    description: "Read approved endpoint versions and the owner settings link. The owner can change approvals and the cap in the browser.",
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, safe(async () => {
+    if (profile.issuer !== walletIssuer) return { approvalMode: "operator-managed demo profile" };
+    const approved = await sql`SELECT l.id::text AS "serviceId", l.display_name AS name, l.url, l.method, l.pay_to AS "payTo",
+      a.version, l.status = 'active' AND l.version = a.version AS current
+      FROM approved_listings a JOIN listings l ON l.id = a.listing_id WHERE profile_id = ${profile.id} ORDER BY l.id`;
+    return { approvalMode: "owner-verified endpoint version", approved, settingsUrl: agentUrl };
+  }));
+
+  s.registerTool("recent_receipts", {
+    description: "Read this agent’s latest settled purchases and HashScan receipt links, including those from earlier chats.",
+    inputSchema: { limit: z.number().int().min(1).max(50).default(10) },
+    annotations: { readOnlyHint: true },
+  }, safe(async ({ limit }) => agentReceipts(profile, limit)));
+
+  for (const topic of topics) {
+    s.registerResource(topic, docsUri(topic), { description: docs[topic], mimeType: "text/markdown" }, async uri => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: await docsContent(topic) }],
+    }));
+  }
+  s.registerTool("get_h402_docs", {
+    description: "Read bundled Hedera x402 facilitator, merchant, or buyer documentation. Omit topic to list the guides.",
+    inputSchema: { topic: z.enum(topics).optional() },
+    annotations: { readOnlyHint: true },
+  }, async ({ topic }) => {
+    if (!topic) return ok(topics.map(name => ({ topic: name, uri: docsUri(name), description: docs[name] })));
+    return { content: [{ type: "text", text: await docsContent(topic) }] };
+  });
+
+  s.registerPrompt("build_h402_endpoint", { description: "Use the bundled facilitator specification and marketplace publishing guide to build a Hedera x402 endpoint." }, async () => ({
+    messages: [{ role: "user", content: { type: "text", text:
+      "Help me build and publish a Hedera testnet x402 endpoint using these h4o2 references.\n\n"
+      + await docsContent("facilitator") + "\n\n" + await docsContent("merchant") } }],
+  }));
+
   return s;
 }
 
 export const bearer = (req: express.Request) => req.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
 
 export function mountMcp(app: express.Express) {
-  app.post("/mcp", async (req, res) => {
-    const profile = await profileByToken(bearer(req));
+  app.all("/mcp", async (req, res) => {
+    const origin = req.get("origin");
+    if (origin && origin !== new URL(PUBLIC_URL).origin) { res.status(403).json({ error: "Invalid origin." }); return; }
+    const token = bearer(req);
+    const profile = token?.startsWith("h4a_") ? await oauthProfile(token) : await profileByToken(token);
     if (!profile) {
-      res.status(401).set("WWW-Authenticate", `Bearer resource_metadata="${PUBLIC_URL}/.well-known/oauth-protected-resource"`)
+      res.status(401).set("WWW-Authenticate", walletProjectId ? `Bearer resource_metadata="${resourceMetadataUrl}"` : "Bearer")
         .json({ error: "unauthorized" });
       return;
     }
+    if (req.method !== "POST") { res.status(405).set("Allow", "POST").end(); return; }
     const server = buildServer(profile);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { transport.close(); server.close(); });
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
   });
-  const notAllowed = (_req: express.Request, res: express.Response) => { res.status(405).set("Allow", "POST").end(); };
-  app.get("/mcp", notAllowed);
-  app.delete("/mcp", notAllowed);
 }

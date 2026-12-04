@@ -337,6 +337,9 @@ code, pre { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .directory-footer a { color: var(--ink); }
 
 .docs-main .directory-intro { margin-bottom: 34px; }
+.docs-intro-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.docs-breadcrumb { display: flex; gap: 10px; margin-bottom: 20px; color: var(--muted); font-size: 14px; }
+.docs-breadcrumb a:hover, .docs-breadcrumb [aria-current] { color: var(--ink); }
 .docs-layout { display: grid; grid-template-columns: 190px minmax(0, 670px); gap: clamp(26px, 5vw, 64px); align-items: start; }
 .docs-toc { position: sticky; top: 22px; display: grid; gap: 2px; }
 .docs-toc p { margin: 0 0 10px; font-weight: 500; }
@@ -355,6 +358,22 @@ code, pre { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .docs-code-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 12px; background: var(--bg-2); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .docs-code pre { margin: 0; padding: 13px; overflow: auto; color: #d9dce5; font-size: 13px; }
 .docs-code pre:focus-visible { outline-offset: -3px; }
+.docs-code .docs-code-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-endpoint { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 18px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }
+.mcp-endpoint > div { display: grid; min-width: 0; gap: 3px; }
+.mcp-endpoint span { color: var(--muted); font-size: 13px; }
+.mcp-endpoint code { color: #c5d6f1; font-size: 14px; overflow-wrap: anywhere; }
+.mcp-endpoint button { flex-shrink: 0; }
+.mcp-clients { margin-top: 20px; border-bottom: 1px solid var(--line); }
+.mcp-clients details { border-top: 1px solid var(--line); }
+.mcp-clients summary { cursor: pointer; padding: 11px 2px; font-weight: 550; }
+.mcp-clients summary::marker { color: var(--muted); }
+.mcp-clients details[open] { padding-bottom: 8px; }
+.mcp-tools { margin: 16px 0; border-top: 1px solid var(--line); }
+.mcp-tools > div { display: grid; grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.mcp-tools dt { overflow-wrap: anywhere; }
+.mcp-tools dt code { color: #c5d6f1; font-size: 13px; }
+.mcp-tools dd { margin: 0; color: #c2c2c7; }
 .protocol-table { margin: 15px 0 0; border: 1px solid var(--line); border-radius: 8px; }
 .protocol-table > div { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr; gap: 11px; padding: 9px 12px; }
 .protocol-table > div + div { border-top: 1px solid var(--line); }
@@ -393,6 +412,7 @@ code, pre { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
   .docs-layout { grid-template-columns: minmax(0, 1fr); }
   .docs-toc { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 10px; }
   .docs-toc p { grid-column: 1/-1; margin-bottom: 3px; }
+  .mcp-tools > div { grid-template-columns: 1fr; gap: 2px; }
   .search-field { grid-column: 1/-1; }
   .catalog-head, .endpoint-route { display: none; }
   .endpoint:first-of-type { border-top: 0; }

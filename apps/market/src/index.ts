@@ -1,7 +1,9 @@
 import express from "express";
+import { mountAgentPages } from "./agent.ts";
 import { addListing, createMerchant, disableListing, merchantByToken, searchListings, verifyMerchant } from "./catalog.ts";
 import { startHcsWorker } from "./hcs.ts";
 import { bearer, mountMcp } from "./mcp.ts";
+import { mountOAuth } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
 import { callService, profileByToken, startReconciler, walletStatus } from "./signer.ts";
 
@@ -38,6 +40,8 @@ const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
 }));
 app.post("/api/call_service", agent(async req => callService(await agentAuth(req), String(req.body.service_id), req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key)));
 app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(req))));
+mountAgentPages(app);
+mountOAuth(app);
 mountMcp(app);
 
 // Public catalog
@@ -67,6 +71,15 @@ app.get("/", wrap(async (_req, res) => {
 }));
 
 const port = Number(process.env.MARKET_PORT ?? 4000);
+app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) { next(error); return; }
+  if (error instanceof SyntaxError && "status" in error && error.status === 400) {
+    res.status(400).json({ error: "Invalid JSON." });
+    return;
+  }
+  console.error("Market request failed", error instanceof Error ? error.name : "UnknownError");
+  res.status(500).json({ error: "h4o2 could not complete the request. Try again." });
+});
 app.listen(port, () => console.log(`market on :${port}`));
 startHcsWorker();
 startReconciler();
