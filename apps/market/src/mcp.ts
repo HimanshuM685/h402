@@ -5,6 +5,7 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { searchListings } from "./catalog.ts";
+import { PUBLIC_URL } from "../../../packages/shared/src/pins.ts";
 import { PolicyError } from "./policy.ts";
 import { callService, profileByToken, walletStatus, type Profile } from "./signer.ts";
 
@@ -48,7 +49,7 @@ export function mountMcp(app: express.Express) {
   app.post("/mcp", async (req, res) => {
     const profile = await profileByToken(bearer(req));
     if (!profile) {
-      res.status(401).set("WWW-Authenticate", `Bearer resource_metadata="${process.env.PUBLIC_URL ?? ""}/.well-known/oauth-protected-resource"`)
+      res.status(401).set("WWW-Authenticate", `Bearer resource_metadata="${PUBLIC_URL}/.well-known/oauth-protected-resource"`)
         .json({ error: "unauthorized" });
       return;
     }

@@ -283,6 +283,6 @@ export async function walletStatus(p: Profile) {
     budget: { limitUsd: toUsd(b.limit_atomic), spentUsd: toUsd(b.spent), reservedUsd: toUsd(b.reserved) },
     fund: `Send testnet USDC (${USDC}) to ${w.account}; faucet: https://faucet.circle.com (Hedera Testnet)`,
     hashscan: `https://hashscan.io/testnet/account/${w.account}`,
-    dashboard: `${process.env.PUBLIC_URL ?? "http://localhost:4000"}/`,
+    dashboard: `https://${process.env.DOMAIN ?? "localhost:3000"}/`,
   };
 }

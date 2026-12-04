@@ -62,6 +62,7 @@ export async function runJob(topic: string) {
 }
 
 const app = express();
+app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "10kb" }));
 app.use(marketRoutes({
   payTo: ACCOUNT,

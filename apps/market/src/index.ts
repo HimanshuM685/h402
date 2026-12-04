@@ -6,6 +6,7 @@ import { PolicyError } from "./policy.ts";
 import { callService, profileByToken, startReconciler, walletStatus } from "./signer.ts";
 
 const app = express();
+app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "100kb" }));
 
 type Handler = (req: express.Request, res: express.Response) => Promise<unknown>;

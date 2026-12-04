@@ -4,21 +4,19 @@
   "type": "module",
   "packageManager": "pnpm@9.15.0",
   "scripts": {
-    "setup:accounts": "tsx --env-file=.env scripts/setup-accounts.ts",
     "supplier": "tsx --env-file=.env apps/supplier/src/index.ts",
     "pay:once": "tsx --env-file=.env scripts/pay-once.ts",
     "test": "vitest run",
     "migrate": "tsx --env-file=.env scripts/migrate.ts",
     "market": "tsx --env-file=.env apps/market/src/index.ts",
     "token": "tsx --env-file=.env scripts/issue-token.ts",
-    "topic:create": "tsx --env-file=.env scripts/create-topic.ts",
     "verify:hcs": "tsx --env-file=.env scripts/verify-hcs.ts",
     "report": "tsx --env-file=.env apps/report-agent/src/index.ts",
-    "import:wallet": "tsx --env-file=.env scripts/import-wallet.ts",
     "ledger": "tsx --env-file=.env scripts/ledger.ts",
     "corpus": "tsx scripts/build-corpus.ts",
     "merchant": "tsx --env-file=.env scripts/merchant.ts",
-    "buyer:example": "tsx scripts/buyer-example.ts"
+    "buyer:example": "tsx scripts/buyer-example.ts",
+    "bootstrap": "tsx --env-file=.env scripts/bootstrap.ts"
   },
   "dependencies": {
     "@hiero-ledger/sdk": "2.90.1",

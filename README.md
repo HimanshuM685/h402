@@ -97,7 +97,7 @@ These values are set in one place: `packages/shared/src/pins.ts`.
  merchant routes use @market/merchant (x402 middleware + Bazaar metadata + /.well-known/market-challenge)
    ├─ apps/supplier       POST /search ($0.002), POST /extract ($0.005)
    └─ apps/report-agent   POST /report ($0.05): buys /search with the same account it earns into, writes a cited report
- facilitator (Amnt, self-hosted or hosted) ── /verify /settle on Hedera, pays settlement fees
+ facilitator (ours, https://hedera.007575.xyz) ── /verify /settle on Hedera, pays settlement fees
  scripts/verify-hcs.ts, scripts/ledger.ts ── read the mirror node and reconcile
 ```
 
@@ -160,46 +160,26 @@ Keep MCP inside the existing market service for the first testnet release. The `
 - **Custody and hashing.** Encrypt private keys because the signer needs them to sign. For a hosted service, use AES-256-GCM with a unique nonce for each encryption and a per-wallet data key protected by a managed KMS. Store the ciphertext, nonce, authentication tag, and wrapped data key in Postgres. Give only the signer permission to decrypt, keep plaintext keys out of responses and logs, and plan key rotation and restore checks. If the demo’s random bearer tokens are retained, store only their hashes. [OWASP cryptographic storage](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
 - **Payments and merchant traffic.** Start with testnet credentials and explicit per-call and per-wallet limits. Before sending a transaction, check the route’s approved payee, asset, network, facilitator, and total debit. Retry with the same purchase ID and reconcile ambiguous settlements before releasing the reservation. Restrict outbound merchant requests to approved public HTTPS routes and block private-network destinations and redirects. Treat merchant responses as data and keep them outside the authorization and budget decisions.
 
-**Deployment.** Run the market container behind Caddy or a managed HTTPS proxy and expose `https://<market-host>/mcp`. Deploy the marketplace frontend separately with `MARKET_API_URL` pointing to the market. Use managed Postgres over TLS with backups, apply versioned migrations before rollout, and inject database and operator credentials from a secret manager. For the hosted rollout, run the signer as a private worker with its own runtime identity so its KMS permissions are separate from the public market service. Keep the first rollout to a single market instance until reconciliation and HCS publishing can safely coordinate across replicas. Monitor wallet provisioning, payment failures, and outbox backlog without logging credentials or private account data. [Current deployment configuration](deploy/docker-compose.yml)
+**Deployment.** Run the market container behind Nginx (see DEPLOY.md) and expose `https://api.<DOMAIN>/mcp`. Deploy the marketplace frontend separately with `MARKET_API_URL` pointing to the market. Use managed Postgres over TLS with backups, apply versioned migrations before rollout, and inject database and operator credentials from a secret manager. For the hosted rollout, run the signer as a private worker with its own runtime identity so its KMS permissions are separate from the public market service. Keep the first rollout to a single market instance until reconciliation and HCS publishing can safely coordinate across replicas. Monitor wallet provisioning, payment failures, and outbox backlog without logging credentials or private account data. [Current deployment configuration](docker-compose.yml)
 
 **Build order.** After the facilitator is ready, verify the supported Claude and Cursor identity paths first. Then wire wallet provisioning, agent registration, and documentation resources. Connect the paid-call path to the facilitator and test reconnects, concurrent first use, funding, repeated purchase IDs, and ambiguous settlement. Deploy on Hedera testnet and verify a real paid call and its receipt before widening access.
 
 ## Setup
 
-Requirements: Node 22, pnpm 9, a Neon (or any Postgres) `DATABASE_URL`, a testnet account from portal.hedera.com, and an OpenRouter key.
-
-```bash
-pnpm install
-cp .env.example .env            # fill OPERATOR_ID/KEY, DATABASE_URL, MASTER_KEY (openssl rand -hex 32), OPENROUTER_API_KEY
-pnpm setup:accounts             # creates BUYER, SUPPLIER, REPORT, FEEPAYER, TESTBUYER and associates USDC; paste output into .env
-# fund BUYER, TESTBUYER, REPORT with testnet USDC: https://faucet.circle.com (Hedera Testnet)
-pnpm migrate
-pnpm topic:create               # paste HCS_TOPIC_ID into .env
-
-pnpm supplier &                 # :4021
-pnpm pay:once                   # step 1: one paid call, prints HashScan link
-pnpm market &                   # :4000
-pnpm merchant register supplier http://localhost:4021 'POST /search' 'POST /extract'
-#   set MARKET_CHALLENGE=<printed> for the supplier, restart it, then:
-pnpm merchant verify <merchant token>
-
-pnpm import:wallet report-agent $REPORT_ID $REPORT_KEY 5     # → REPORT_AGENT_TOKEN
-pnpm report &                   # :4022, register + verify it the same way ('POST /report')
-pnpm token my-agent             # bearer token for your MCP client
-```
+Deploy: follow [DEPLOY.md](DEPLOY.md). It takes 5 values in `.env`, one bootstrap script, host Nginx and `docker compose up`.
 
 Connect an agent:
 
 ```bash
-claude mcp add --transport http h402 https://<market-host>/mcp --header "Authorization: Bearer <token>"
-codex mcp add h402 --url https://<market-host>/mcp --bearer-token-env-var H402_TOKEN
+claude mcp add --transport http h402 https://api.<DOMAIN>/mcp --header "Authorization: Bearer <token>"
+codex mcp add h402 --url https://api.<DOMAIN>/mcp --bearer-token-env-var H402_TOKEN
 ```
 
 Tools: `search_services(query, max_price?)`, `call_service(service_id, input, max_price, idempotency_key?)`, `wallet_status()`.
 
 For buyers that don't use MCP, see `scripts/buyer-example.ts` (about 20 lines, uses only the x402 packages).
 
-Deploy: `deploy/docker-compose.yml` runs market, supplier, report-agent, the Amnt facilitator and Caddy for TLS on one VM.
+Deploy: `docker-compose.yml` runs market, supplier, report-agent and the frontend on one VM behind host Nginx (`deploy/nginx.sh`).
 
 ## Verification
 
@@ -227,7 +207,6 @@ Net margin = revenue − supplier − inference − fees, reported both with and
 ## Third-party code
 
 - The landing page’s rounded prism geometry is adapted from [Vercel’s vgpu](https://github.com/vercel-labs/vgpu) under the [MIT license](apps/h402-frontend/lib/prism/VGPU-LICENSE).
-- Amnt x402 facilitator (MIT), github.com/BelgacemElbar/amnt-x402-facilitator @ `80d0f78`. Built unmodified in docker-compose.
 - x402 packages (Apache-2.0), Hiero SDK (Apache-2.0), MCP TypeScript SDK (MIT), Express, postgres.js, Ajv, zod.
 - `apps/supplier/corpus.json`: chunks of public x402 specs (x402-foundation/x402) and docs.hedera.com pages, fetched by `scripts/build-corpus.ts`.
 

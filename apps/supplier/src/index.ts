@@ -63,6 +63,7 @@ async function loadDocument(ref: string) {
 }
 
 const app = express();
+app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "50kb" }));
 app.use(marketRoutes({
   payTo: process.env.SUPPLIER_ID!,

@@ -5,7 +5,7 @@ import { hashscanTx } from "../packages/shared/src/pins.ts";
 
 const url = process.argv[2] ?? `http://localhost:${process.env.SUPPLIER_PORT ?? 4021}/search`;
 const body = { query: "what is HCS", k: 3 };
-const http = httpClientFor(process.env.BUYER_ID!, PrivateKey.fromStringECDSA(process.env.BUYER_KEY!));
+const http = httpClientFor(process.env.TESTBUYER_ID!, PrivateKey.fromStringECDSA(process.env.TESTBUYER_KEY!));
 
 const quote = await fetchQuote(http, url, "POST", body);
 console.log("quote:", JSON.stringify(quote.accepts[0]));
