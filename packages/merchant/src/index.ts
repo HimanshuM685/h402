@@ -8,6 +8,7 @@ import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/
 import { FACILITATOR_URL, NETWORK } from "../../shared/src/pins.ts";
 
 export type PaidRoute = {
+  name?: string; // Display name in the public marketplace
   price: string; // "$0.002" (USD, settles in pinned testnet USDC)
   description: string;
   input: Record<string, unknown>; // example input
@@ -29,6 +30,7 @@ export function marketRoutes(cfg: MarketRoutesConfig): Router {
 
   const routes = Object.fromEntries(Object.entries(cfg.routes).map(([key, r]) => [key, {
     accepts: [{ scheme: "exact", price: r.price, network: NETWORK, payTo: cfg.payTo }],
+    serviceName: r.name?.trim().slice(0, 120) || undefined,
     description: r.description,
     mimeType: "application/json",
     extensions: declareDiscoveryExtension({

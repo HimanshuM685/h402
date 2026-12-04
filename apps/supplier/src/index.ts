@@ -68,6 +68,7 @@ app.use(marketRoutes({
   payTo: process.env.SUPPLIER_ID!,
   routes: {
     "POST /search": {
+      name: "Knowledge Search",
       price: "$0.002",
       description: "Knowledge search over Hedera and x402 docs: ranked passages with source citations",
       input: { query: "how does the hedera exact scheme fee payer work", k: 3 },
@@ -75,6 +76,7 @@ app.use(marketRoutes({
       outputExample: { passages: [{ id: "corpus:12", text: "...", source: "https://...", heading: "...", score: 7.1 }] },
     },
     "POST /extract": {
+      name: "Document Extract",
       price: "$0.005",
       description: "Document extraction: structured JSON fields (summary | requirements) from a docs passage or allowlisted URL",
       input: { documentRef: "corpus:0", schemaId: "summary" },

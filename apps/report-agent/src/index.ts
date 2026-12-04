@@ -67,6 +67,7 @@ app.use(marketRoutes({
   payTo: ACCOUNT,
   routes: {
     "POST /report": {
+      name: "Cited Report",
       price: "$0.05",
       description: "Paid report agent: cited technical brief on a Hedera/x402 topic; buys evidence from catalog suppliers",
       input: { topic: "How does x402 settlement work on Hedera?" },

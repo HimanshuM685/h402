@@ -98,10 +98,12 @@ async function activate(l: any) {
     amount: accept.amount, asset: accept.asset, network: accept.network, payTo: accept.payTo,
     inputSchema: b.inputSchema, outputExample: b.outputExample ?? null,
   };
-  const metadataHash = sha256(canonical(metadata));
+  const serviceName = quote.resource?.serviceName;
+  const name = typeof serviceName === "string" ? serviceName.trim().slice(0, 120) || null : null;
+  const metadataHash = sha256(canonical(name ? { ...metadata, name } : metadata));
   return sql.begin(async tx => {
     const [u] = await tx`UPDATE listings SET status = 'active', price_atomic = ${accept.amount}, pay_to = ${accept.payTo},
-      description = ${metadata.description}, input_schema = ${tx.json(b.inputSchema)}, output_example = ${tx.json(metadata.outputExample)},
+      display_name = ${name}, description = ${metadata.description}, input_schema = ${tx.json(b.inputSchema)}, output_example = ${tx.json(metadata.outputExample)},
       metadata_hash = ${metadataHash}, version = version + 1, updated_at = now()
       WHERE id = ${l.id} AND status = 'verifying' RETURNING id, merchant_id, version`;
     if (!u) throw new Error("listing changed during verification");
@@ -125,18 +127,26 @@ export const toUsd = (atomic: bigint | number | string) => Number(atomic) / 10 *
 export const toAtomic = (usd: number) => BigInt(Math.round(usd * 10 ** USDC_DECIMALS));
 
 export const listingView = (l: any) => ({
-  serviceId: String(l.id), merchant: l.merchant_name, method: l.method, url: l.url, description: l.description,
+  serviceId: String(l.id), merchant: l.merchant_name, name: l.display_name ?? null, method: l.method, url: l.url, description: l.description,
   priceUsd: toUsd(l.price_atomic), priceAtomic: String(l.price_atomic), asset: USDC, network: NETWORK, payTo: l.pay_to,
   inputSchema: l.input_schema, outputExample: l.output_example, version: l.version, metadataHash: l.metadata_hash,
 });
 
 /** Active listings, optional full-text query and USD price cap. */
-export async function searchListings(q?: string, maxPriceUsd?: number) {
+export async function searchListings(
+  q?: string,
+  maxPriceUsd?: number,
+  { after, method, limit = 50 }: { after?: string; method?: string; limit?: number } = {},
+) {
   const rows = await sql`SELECT l.*, m.name AS merchant_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
     WHERE l.status = 'active'
-    ${q ? sql`AND (l.search @@ websearch_to_tsquery('english', ${q}) OR l.url ILIKE ${"%" + q + "%"} OR l.description ILIKE ${"%" + q + "%"})` : sql``}
+    ${q ? sql`AND (l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
+      OR strpos(lower(l.description), lower(${q})) > 0 OR strpos(lower(l.display_name), lower(${q})) > 0
+      OR strpos(lower(m.name), lower(${q})) > 0 OR strpos(l.pay_to, ${q}) > 0)` : sql``}
+    ${after ? sql`AND l.id > ${after}` : sql``}
+    ${method ? sql`AND l.method = ${method}` : sql``}
     ${maxPriceUsd !== undefined ? sql`AND l.price_atomic <= ${toAtomic(maxPriceUsd).toString()}` : sql``}
-    ORDER BY l.id LIMIT 50`;
+    ORDER BY l.id LIMIT ${limit}`;
   return rows.map(listingView);
 }
 

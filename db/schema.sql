@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS listings (
   updated_at     timestamptz NOT NULL DEFAULT now(),
   search         tsvector GENERATED ALWAYS AS (to_tsvector('english', url || ' ' || description)) STORED
 );
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS display_name text;
 CREATE INDEX IF NOT EXISTS listings_search ON listings USING gin(search);
 
 CREATE TABLE IF NOT EXISTS purchases (

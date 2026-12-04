@@ -25,7 +25,7 @@ async function start(fail: boolean) {
     payTo: "0.0.2002",
     facilitator: fac as any,
     challenges: () => ["abc123"],
-    routes: { "POST /r": { price: "$0.002", description: "t", input: { q: "x" }, inputSchema: { type: "object", properties: { q: { type: "string" } } }, outputExample: { ok: true } } },
+    routes: { "POST /r": { name: "Public Search", price: "$0.002", description: "t", input: { q: "x" }, inputSchema: { type: "object", properties: { q: { type: "string" } } }, outputExample: { ok: true } } },
   });
   app.use(router);
   app.post("/r", (_req, res) => { fail ? res.status(500).json({ err: 1 }) : res.json({ ok: true }); });
@@ -50,6 +50,7 @@ describe("@market/merchant", () => {
     const { srv, url } = await start(false);
     const { req } = await buy(url);
     expect(req.accepts[0]).toMatchObject({ asset: USDC, amount: "2000", payTo: "0.0.2002", network: NETWORK });
+    expect(req.resource.serviceName).toBe("Public Search");
     expect((req.extensions as any)?.bazaar).toBeDefined();
     expect(await (await fetch(`${url}/.well-known/market-challenge`)).text()).toBe("abc123");
     srv.close();

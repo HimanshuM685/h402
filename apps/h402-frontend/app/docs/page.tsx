@@ -1,0 +1,108 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Header } from "../../components/header";
+import { CopyButton } from "../../components/copy-button";
+
+export const metadata: Metadata = {
+  title: "Docs",
+  description: "Learn how to browse h4o2, read payment quotes, and publish paid API listings on Hedera.",
+};
+
+const toc = [
+  ["browse", "Browse the marketplace"],
+  ["quote", "Read a payment quote"],
+  ["publish", "Publish an endpoint"],
+  ["protocol", "Protocol reference"],
+];
+
+const quoteExample = `curl -i -X POST "$ENDPOINT_URL" \\
+  -H 'Content-Type: application/json' \\
+  -d '{}'`;
+
+const listingExample = `marketRoutes({
+  payTo: "0.0.1234",
+  routes: {
+    "POST /search": {
+      name: "Knowledge Search",
+      description: "Search Hedera documentation",
+      price: "$0.002",
+      input: { query: "Hedera consensus" },
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+      outputExample: { passages: [] },
+    },
+  },
+})`;
+
+function CodeExample({ name, code }: { name: string; code: string }) {
+  return (
+    <div className="docs-code">
+      <div className="docs-code-head"><span>{name}</span><CopyButton value={code} label={`Copy ${name}`} /></div>
+      <pre tabIndex={0}><code>{code}</code></pre>
+    </div>
+  );
+}
+
+export default function Docs() {
+  return (
+    <div className="directory">
+      <Header page="docs" />
+      <main className="directory-main docs-main" id="main">
+        <div className="directory-intro">
+          <div>
+            <p className="network-label"><span />Hedera testnet</p>
+            <h1>Docs</h1>
+            <p className="directory-description">Find paid APIs, understand their quotes, and list an endpoint on h4o2.</p>
+          </div>
+          <Link className="button button-secondary" href="/marketplace">Open marketplace</Link>
+        </div>
+
+        <div className="docs-layout">
+          <nav className="docs-toc" aria-label="On this page">
+            <p>On this page</p>
+            {toc.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+          </nav>
+          <article className="docs-content">
+            <section id="browse" aria-labelledby="browse-heading">
+              <h2 id="browse-heading">Browse the marketplace</h2>
+              <p>Use <Link href="/marketplace">Endpoints</Link> to search by name, route, merchant, or payout wallet. Expand a result to see its price, full URL, and any request schema or response example supplied by the merchant.</p>
+              <p>Use <Link href="/marketplace?view=merchants">Merchants</Link> to look up a payout wallet and browse the endpoints that pay to it. HashScan opens the wallet’s Hedera account history.</p>
+            </section>
+
+            <section id="quote" aria-labelledby="quote-heading">
+              <h2 id="quote-heading">Read a payment quote</h2>
+              <p>A paid endpoint returns HTTP <code>402 Payment Required</code> when called without a payment. Its <code>PAYMENT-REQUIRED</code> header contains the x402 quote, including the asset, amount, and payout address. Use the HTTP method shown in the marketplace.</p>
+              <CodeExample name="Quote request" code={quoteExample} />
+              <p>Set <code>ENDPOINT_URL</code> to the URL of a listed POST endpoint. The request above asks for a quote. A compatible x402 client can then sign and retry with a <code>PAYMENT-SIGNATURE</code> header to make the paid call.</p>
+            </section>
+
+            <section id="publish" aria-labelledby="publish-heading">
+              <h2 id="publish-heading">Publish an endpoint</h2>
+              <ol>
+                <li>Configure the route with <code>marketRoutes()</code> from <code>@market/merchant</code>. Set <code>name</code> to the title you want on the marketplace and <code>payTo</code> to the Hedera account that should receive USDC.</li>
+                <li>Use the current merchant registration flow to add the route and serve the ownership challenge at <code>/.well-known/market-challenge</code>.</li>
+                <li>Verify the listing. The market checks the quote and completes a test purchase before making the route public. Re-submit and verify again when the listing metadata changes.</li>
+              </ol>
+              <CodeExample name="Merchant route configuration" code={listingExample} />
+              <p>Merchant setup currently uses the repository’s CLI. Facilitator-driven discovery is planned. <a href="https://github.com/notlevi911/h402#setup">View CLI setup on GitHub</a></p>
+            </section>
+
+            <section id="protocol" aria-labelledby="protocol-heading">
+              <h2 id="protocol-heading">Protocol reference</h2>
+              <dl className="protocol-table">
+                <div><dt>Network</dt><dd><code>hedera:testnet</code></dd></div>
+                <div><dt>Protocol</dt><dd>x402 v2 · <code>exact</code></dd></div>
+                <div><dt>Payment token</dt><dd>Testnet USDC · <code>0.0.429274</code></dd></div>
+                <div><dt>Catalog API</dt><dd><code>GET /listings</code> on the market service</dd></div>
+              </dl>
+            </section>
+          </article>
+        </div>
+      </main>
+      <footer className="directory-footer"><Link href="/">h4o2</Link><span>Hedera for You 2</span></footer>
+    </div>
+  );
+}

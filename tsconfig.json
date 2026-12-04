@@ -9,5 +9,6 @@
     "allowImportingTsExtensions": true,
     "esModuleInterop": true
   },
-  "include": ["packages", "apps", "scripts"]
+  "include": ["packages", "apps", "scripts"],
+  "exclude": ["node_modules", "apps/h402-frontend"]
 }

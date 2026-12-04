@@ -40,8 +40,17 @@ app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(re
 mountMcp(app);
 
 // Public catalog
-app.get("/listings", wrap(async req =>
-  searchListings(req.query.q as string | undefined, req.query.max_price ? Number(req.query.max_price) : undefined)));
+app.get("/listings", wrap(async req => {
+  const { q, max_price: maxPrice, after, method, limit } = req.query;
+  const cursor = typeof after === "string" && /^[1-9]\d{0,18}$/.test(after) && BigInt(after) <= 9223372036854775807n
+    ? after : undefined;
+  const pageSize = typeof limit === "string" ? Number(limit) : NaN;
+  return searchListings(typeof q === "string" ? q.trim().slice(0, 200) : undefined, maxPrice ? Number(maxPrice) : undefined, {
+    after: cursor,
+    method: typeof method === "string" ? method : undefined,
+    limit: Number.isInteger(pageSize) ? Math.min(50, Math.max(1, pageSize)) : 50,
+  });
+}));
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 app.get("/", wrap(async (_req, res) => {

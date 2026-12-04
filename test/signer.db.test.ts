@@ -41,7 +41,7 @@ describe.skipIf(!hasDb)("signer + catalog (db)", () => {
       verify: async () => { calls.verify++; return { isValid: true }; },
       settle: async () => { calls.settle++; return { success: true, transaction: "0.0.666@1.1", network: "hedera:testnet" }; },
     };
-    const route = (description: string) => ({ price, description, input: { q: "x" }, inputSchema: schema, outputExample: {} });
+    const route = (description: string) => ({ name: description === "ok" ? "Public Search" : undefined, price, description, input: { q: "x" }, inputSchema: schema, outputExample: {} });
     const m = express();
     m.use(express.json());
     m.use(marketRoutes({ payTo: "0.0.2002", facilitator: fake as any, challenges: () => [challenge], routes: {
@@ -160,7 +160,7 @@ describe.skipIf(!hasDb)("signer + catalog (db)", () => {
     let m: any;
     let listingId: number;
     beforeAll(async () => {
-      const created = await C.createMerchant("act", base);
+      const created = await C.createMerchant("Hedera Demo Merchant", base);
       challenge = created.challenge;
       m = await C.merchantByToken(created.token);
       listingId = (await C.addListing(m, "POST", "/ok")).listingId;
@@ -169,6 +169,13 @@ describe.skipIf(!hasDb)("signer + catalog (db)", () => {
     it("activates after a settled, policy-checked test purchase and publishes once", async () => {
       const [r] = await C.verifyMerchant(m);
       expect(r).toMatchObject({ status: "active", version: 1 });
+      for (const q of ["public search", "hedera demo", "0.0.2002"]) {
+        expect(await C.searchListings(q)).toContainEqual(expect.objectContaining({
+          serviceId: String(listingId), name: "Public Search", merchant: "Hedera Demo Merchant", payTo: "0.0.2002",
+        }));
+      }
+      expect(await C.searchListings("public search", undefined, { after: String(listingId) })).toEqual([]);
+      expect(await C.searchListings("public search", undefined, { method: "GET" })).toEqual([]);
       expect((await C.verifyMerchant(m)).length).toBe(0); // nothing pending: no second test purchase
       const ev = await sql`SELECT payload->>'type' AS t FROM outbox WHERE payload->>'listingId' = ${String(listingId)} ORDER BY created_at`;
       expect(ev.map(e => e.t)).toEqual(["listing.published", "payment.settled"]);

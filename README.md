@@ -4,6 +4,73 @@ A marketplace for paid HTTP routes on Hedera. Merchants list routes that charge 
 
 Agents are the users. A human only signs up, funds the wallet and reviews the results.
 
+## h4o2 marketplace plan
+
+h4o2 (Hedera for You 2) is the public directory for paid Hedera APIs. The browser app lives in `apps/h402-frontend`. It uses the market’s active catalog and is available without a user account.
+
+- [x] Create a dedicated Next.js frontend workspace.
+- [x] Connect endpoint names and merchant wallet search to the existing catalog interface.
+- [x] Build the landing page and interactive prism.
+- [x] Build the searchable endpoint directory and details.
+- [x] Verify the frontend against a local catalog and document deployment.
+- [x] Review GoPlausible and x402scan merchant discovery and adopt lowercase h4o2 branding.
+- [x] Add a wallet-centered merchant directory, sorting, and improved catalog navigation.
+- [x] Add a Docs page for the catalog, route metadata, and verification flow.
+- [x] Verify the updated UI against the local catalog.
+- [ ] Add automatic discovery from the future facilitator.
+
+The production build and browser checks passed against a local catalog with three activated routes. The local run used a simulated facilitator and inference provider. Browser checks covered desktop and mobile layouts, search and filters, wallet copy, and the prism’s 2D fallback.
+
+The updated directory was checked in desktop and narrow browser layouts. Wallet search and drill-down work against the local catalog. A 53-endpoint fixture verified pagination, sorting across catalog pages, and merchant counts. The Docs page records today’s CLI registration flow while facilitator-driven discovery is pending.
+
+### Run the marketplace frontend
+
+Start the market with the testnet setup below, including `pnpm migrate`, then start Next.js from the repository root.
+
+```bash
+pnpm install --frozen-lockfile
+MARKET_API_URL=http://127.0.0.1:4000 pnpm --filter @h402/frontend dev
+```
+
+Open `http://localhost:3000` for the landing page, `/marketplace` for the directory, or `/docs` for the public guide. The directory reads active listings from the market’s public `GET /listings` API at request time. Search by endpoint name, merchant name, payout account, or route. Sort the directory and filter by HTTP method. Switch to Merchants to browse by payout wallet and see how many active endpoints use it. Expand an endpoint to see its URL, payout wallet, and any published schema or example.
+
+### Name a merchant endpoint
+
+Set `name` alongside `price` and `description` in a route passed to `marketRoutes()` from `@market/merchant`. The merchant sets its payout account with `payTo`.
+
+```ts
+marketRoutes({
+  payTo: "0.0.1234",
+  routes: {
+    "POST /search": {
+      name: "Knowledge Search",
+      price: "$0.002",
+      description: "Search Hedera documentation",
+      input: { query: "Hedera consensus" },
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+      outputExample: { passages: [] },
+    },
+  },
+})
+```
+
+Register and verify the route using the existing merchant commands below. When the route passes verification, the directory uses its verified payment quote for the name and payout wallet. Existing unnamed listings display a title derived from the route. Re-submit and verify an existing listing to pick up a new name. Installing the merchant package adds the discovery metadata. Automatic facilitator discovery is a later milestone.
+
+### Deploy the frontend
+
+Deploy `apps/h402-frontend` as a Next.js app on a host that supports server rendering. Set the project root to that directory, keep the pnpm workspace and root lockfile available to the host, and set `MARKET_API_URL` to the reachable URL of the market service. The variable is read on the server. The frontend only needs the public catalog URL.
+
+To build and serve the production bundle yourself, install from the repository root first.
+
+```bash
+pnpm --filter @h402/frontend build
+MARKET_API_URL=https://your-market-host pnpm --filter @h402/frontend start
+```
+
 ## Pinned protocol values
 
 | | |
@@ -106,6 +173,7 @@ Net margin = revenue − supplier − inference − fees, reported both with and
 
 ## Third-party code
 
+- The landing page’s rounded prism geometry is adapted from [Vercel’s vgpu](https://github.com/vercel-labs/vgpu) under the [MIT license](apps/h402-frontend/lib/prism/VGPU-LICENSE).
 - Amnt x402 facilitator (MIT), github.com/BelgacemElbar/amnt-x402-facilitator @ `80d0f78`. Built unmodified in docker-compose.
 - x402 packages (Apache-2.0), Hiero SDK (Apache-2.0), MCP TypeScript SDK (MIT), Express, postgres.js, Ajv, zod.
 - `apps/supplier/corpus.json`: chunks of public x402 specs (x402-foundation/x402) and docs.hedera.com pages, fetched by `scripts/build-corpus.ts`.
