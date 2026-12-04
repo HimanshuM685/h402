@@ -94,6 +94,15 @@ async function createAccount(key: PrivateKey, memo: string) {
  */
 export async function ensureWallet(p: Profile): Promise<{ account: string; key: PrivateKey }> {
   if (p.wallet_state === "ready" && p.hedera_account) return { account: p.hedera_account, key: (await loadKey(p.id))! };
+  if (p.issuer === walletIssuer) {
+    // Anyone with a testnet wallet can sign in, and each new account costs the operator HBAR.
+    // ponytail: one global hourly cap; per-IP or per-owner limits if sign-ups grow.
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM profiles
+      WHERE issuer = ${walletIssuer} AND creating_at > now() - interval '1 hour' AND id <> ${p.id}`;
+    if (n >= Number(process.env.MAX_NEW_WALLETS_PER_HOUR ?? 20)) {
+      throw new PolicyError("rate_limited", "Too many new spending wallets this hour. Try again later.");
+    }
+  }
 
   const fresh = seal(Buffer.from(PrivateKey.generateECDSA().toBytesRaw()));
   await sql`INSERT INTO wallet_keys (profile_id, enc_key, iv, tag) VALUES (${p.id}, ${fresh.enc}, ${fresh.iv}, ${fresh.tag})
@@ -176,7 +185,8 @@ async function markSettled(id: string) {
 /** Resolve a purchase that has a tx id: settled, failed, or unknown (may still land). */
 async function reconcile(p: { id: string; tx_id: string | null }): Promise<"settled" | "failed" | "unknown"> {
   if (!p.tx_id) return "unknown";
-  const t = await getTx(p.tx_id).catch(() => undefined);
+  let t;
+  try { t = await getTx(p.tx_id); } catch { return "unknown"; } // mirror error is not "not found": never release on it
   if (t?.result === "SUCCESS") { await markSettled(p.id); return "settled"; }
   if (t) { await release(p.id, "failed", ["signed"]); return "failed"; }
   const validStart = Number(p.tx_id.split(/[@-]/)[1]?.split(".")[0]);

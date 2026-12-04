@@ -181,6 +181,7 @@ const provider: OAuthServerProvider = {
       if (!row) return;
       const client = row.metadata as OAuthClientInformationFull;
       if (row.secret_enc) client.client_secret = open(row.secret_enc, row.secret_iv, row.secret_tag).toString();
+      client.client_secret_expires_at = 0; // secrets do not expire; grants and wallet sign-in carry the expiry
       return client;
     },
     async registerClient(client) {
@@ -256,7 +257,16 @@ export function mountOAuth(app: express.Express) {
   app.use(mcpAuthRouter({
     provider, issuerUrl: issuer, resourceServerUrl: resourceUrl,
     scopesSupported: [scope], resourceName: "h4o2 testnet",
-    clientRegistrationOptions: { clientIdGeneration: false },
+    clientRegistrationOptions: { clientIdGeneration: false, clientSecretExpirySeconds: 0 },
   }));
   oauthLoginRoutes(app);
+  setInterval(() => void purgeExpired().catch(e => console.error("oauth purge:", e.message)), 600_000).unref();
+}
+
+/** Delete expired logins, codes, owner sessions and dead grants, so unauthenticated page loads cannot grow the DB. */
+export async function purgeExpired() {
+  await sql`DELETE FROM mcp_wallet_logins WHERE expires_at < now()`;
+  await sql`DELETE FROM mcp_oauth_codes WHERE expires_at < now()`;
+  await sql`DELETE FROM mcp_owner_sessions WHERE expires_at < now()`;
+  await sql`DELETE FROM mcp_oauth_grants WHERE grant_expires_at < now() OR revoked_at < now() - interval '1 day'`;
 }

@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 EMAIL=${1:?usage: sudo ./deploy/nginx.sh you@email.com}
-val() { local v; v=$(grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed 's/[[:space:]]#.*//' | tr -d "\"' " || true); echo "${v:-$2}"; }
+val() { local v; v=$(grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed 's/[[:space:]]#.*//' | tr -d "\"' " || true); echo "${v:-${2-}}"; }
 DOMAIN=$(val DOMAIN)
 [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "bad DOMAIN in .env: '$DOMAIN'"; exit 1; }
 # Host ports; same defaults as docker-compose.yml. Override in .env if taken.
@@ -22,11 +22,20 @@ proxy_set_header Connection $h402_connection_upgrade;
 proxy_read_timeout 180s;
 client_max_body_size 1m;
 CONF
+SITE=/etc/nginx/sites-available/h402
+BACKUP=/etc/nginx/h402-site.bak   # on a re-run, the certbot-edited site (with TLS) to restore if anything fails
+if [[ -f "$SITE" ]]; then cp "$SITE" "$BACKUP"; else rm -f "$BACKUP"; fi
+restore() {
+  if [[ -f "$BACKUP" ]]; then cp "$BACKUP" "$SITE"; nginx -t && systemctl reload nginx; echo "$1; previous h402 site restored"
+  else rm -f /etc/nginx/sites-enabled/h402; echo "$1; h402 site disabled"; fi
+  exit 1
+}
 sed -e "s/__DOMAIN__/$DOMAIN/g" -e "s/__WEB_PORT__/$WEB_PORT/" -e "s/__MARKET_PORT__/$MARKET_PORT/" \
-  -e "s/__SUPPLIER_PORT__/$SUPPLIER_PORT/" -e "s/__REPORT_PORT__/$REPORT_PORT/" deploy/nginx.conf > /etc/nginx/sites-available/h402
-ln -sf /etc/nginx/sites-available/h402 /etc/nginx/sites-enabled/h402
-if ! nginx -t; then rm -f /etc/nginx/sites-enabled/h402; echo "nginx config invalid; h402 site disabled"; exit 1; fi
+  -e "s/__SUPPLIER_PORT__/$SUPPLIER_PORT/" -e "s/__REPORT_PORT__/$REPORT_PORT/" deploy/nginx.conf > "$SITE"
+ln -sf "$SITE" /etc/nginx/sites-enabled/h402
+nginx -t || restore "nginx config invalid"
 systemctl reload nginx
 certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" \
-  -d "$DOMAIN" -d "api.$DOMAIN" -d "supplier.$DOMAIN" -d "report.$DOMAIN"
+  -d "$DOMAIN" -d "api.$DOMAIN" -d "supplier.$DOMAIN" -d "report.$DOMAIN" || restore "certbot failed"
+rm -f "$BACKUP"
 echo "done: https://$DOMAIN  https://api.$DOMAIN/mcp  https://supplier.$DOMAIN  https://report.$DOMAIN"

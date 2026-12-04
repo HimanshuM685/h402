@@ -9,7 +9,14 @@ import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote }
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { checkSigned } from "./policy.ts";
 
-const TEST_PURCHASE_MAX = () => toAtomic(Number(process.env.TEST_PURCHASE_MAX_USD ?? 0.01));
+// Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
+// by our test buyer, keep TEST_PURCHASE_MAX_USD.
+const BUILT_IN_TEST_PURCHASE_MAX_USD = 0.10;
+const TEST_PURCHASE_MAX = (url: string) => {
+  const domain = process.env.DOMAIN;
+  const builtIn = !!domain && [`https://supplier.${domain}`, `https://report.${domain}`].includes(new URL(url).origin);
+  return toAtomic(builtIn ? BUILT_IN_TEST_PURCHASE_MAX_USD : Number(process.env.TEST_PURCHASE_MAX_USD ?? 0.01));
+};
 const MAX_LISTINGS = () => Number(process.env.MAX_LISTINGS_PER_MERCHANT ?? 10);
 const fail = (m: string, status = 400) => Object.assign(new Error(m), { status });
 
@@ -84,7 +91,8 @@ async function activate(l: any) {
   if (b.method !== l.method) throw new Error(`bazaar method ${b.method} != listed ${l.method}`);
 
   // The test purchase is our money: cap it and apply the same signing checks as agent purchases.
-  if (BigInt(accept.amount) > TEST_PURCHASE_MAX()) throw new Error(`price ${toUsd(accept.amount)} USD above test-purchase cap ${toUsd(TEST_PURCHASE_MAX())}`);
+  const cap = TEST_PURCHASE_MAX(l.url);
+  if (BigInt(accept.amount) > cap) throw new Error(`price ${toUsd(accept.amount)} USD above test-purchase cap ${toUsd(cap)}`);
   if (!(await knownFeePayers()).has((accept.extra as any)?.feePayer)) throw new Error("quote fee payer is not a known facilitator");
   const signed = await signQuote(buyer(), quote, accept);
   const txId = checkSigned(signed, process.env.TESTBUYER_ID!, accept);

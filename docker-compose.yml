@@ -11,19 +11,20 @@ services:
     command: npx tsx apps/market/src/index.ts
     env_file: .env
     ports: ["127.0.0.1:${MARKET_PORT:-4400}:4000"]
+    environment: { MARKET_PORT: "4000" }   # *_PORT in .env are host ports; containers listen on fixed ones
     volumes: ["./.env:/app/.env"]   # bootstrap writes generated values here
   supplier: # supplier.DOMAIN: paid /search, /extract
     <<: *app
     command: npx tsx apps/supplier/src/index.ts
     env_file: .env
     ports: ["127.0.0.1:${SUPPLIER_PORT:-4421}:4021"]
-    environment: { MARKET_CHALLENGE: "${SUPPLIER_CHALLENGE:-}" }
+    environment: { SUPPLIER_PORT: "4021", MARKET_CHALLENGE: "${SUPPLIER_CHALLENGE:-}" }
   report-agent: # report.DOMAIN: paid /report
     <<: *app
     command: npx tsx apps/report-agent/src/index.ts
     env_file: .env
     ports: ["127.0.0.1:${REPORT_PORT:-4422}:4022"]
-    environment: { MARKET_URL: "http://market:4000", MARKET_CHALLENGE: "${REPORT_CHALLENGE:-}" }
+    environment: { REPORT_PORT: "4022", MARKET_URL: "http://market:4000", MARKET_CHALLENGE: "${REPORT_CHALLENGE:-}" }
   web:      # DOMAIN: frontend (public; gets no secrets)
     <<: *app
     command: pnpm --filter @h402/frontend start -p 3000

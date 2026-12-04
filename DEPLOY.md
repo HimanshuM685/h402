@@ -68,7 +68,27 @@ docker compose up -d
 docker compose run --rm market npx tsx scripts/bootstrap.ts verify
 ```
 
-The services share the built image. The schema update is additive. The final command also re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC and set `TEST_PURCHASE_MAX_USD` to at least `0.05` if the report route needs activation.
+The services share the built image. The schema update is additive. The final command also re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC. Activation test purchases for the built-in `supplier.DOMAIN` and `report.DOMAIN` routes are capped at $0.10. `TEST_PURCHASE_MAX_USD` (default `0.01`) caps routes from outside merchants. If an earlier bootstrap wrote `TEST_PURCHASE_MAX_USD=0.10` into `.env`, remove that line.
+
+### From the earlier Caddy setup (`deploy/docker-compose.yml`)
+
+That setup ran its own facilitator and Caddy on ports 80 and 443. Its `.env` has no `DOMAIN` or merchant tokens. Keep `.env` (it holds `MASTER_KEY` and the account keys), then follow these steps in order:
+
+1. Before pulling, stop the old stack while its compose file still exists:
+   ```bash
+   docker compose -f deploy/docker-compose.yml --env-file .env down
+   ```
+2. Pull the new code.
+3. Edit `.env`: add `DOMAIN`, and delete `FACILITATOR_URL` if it is `http://facilitator:3000` (that service is gone). Delete `LLM_MODEL` if it names a retired model. `MARKET_HOST`, `SUPPLIER_HOST`, `REPORT_HOST`, `FACILITATOR_HOST`, `FEEPAYER_*` and `BUYER_*` are no longer used.
+4. Point DNS for `DOMAIN`, `api.`, `supplier.` and `report.` at the VM (step 1 above). Install Nginx and certbot if the VM does not have them: `sudo apt-get install -y nginx certbot python3-certbot-nginx`.
+5. Run the full setup instead of the upgrade commands. Bootstrap reuses the existing accounts, topic and report agent token, and registers the merchants at the new hostnames:
+   ```bash
+   docker compose build market
+   docker compose run --rm market npx tsx scripts/bootstrap.ts
+   sudo ./deploy/nginx.sh you@email.com
+   docker compose up -d
+   docker compose run --rm market npx tsx scripts/bootstrap.ts verify
+   ```
 
 ## Day to day
 
@@ -84,7 +104,7 @@ docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /o
 
 | Symptom | Fix |
 |---|---|
-| certbot fails | The DNS records don't point at this VM yet, or ports 80/443 are closed in the cloud firewall. |
+| certbot fails | The DNS records don't point at this VM yet, or ports 80/443 are closed in the cloud firewall. On a re-run, the script restores the previous h402 site so TLS keeps working. |
 | `verify`: `challenge not found` | Run `docker compose up -d` again. The supplier and report agent read their challenge from `.env` at start. |
 | `verify`: `test purchase failed` / `INSUFFICIENT_TOKEN_BALANCE` | Fund TESTBUYER (and REPORT) at the faucet. |
 | `bad_fee_payer` or the facilitator times out | Check `curl https://hedera.007575.xyz/supported`. To use another facilitator, set `FACILITATOR_URL=` in `.env`. |

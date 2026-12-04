@@ -73,11 +73,16 @@ app.get("/", wrap(async (_req, res) => {
 const port = Number(process.env.MARKET_PORT ?? 4000);
 app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (res.headersSent) { next(error); return; }
-  if (error instanceof SyntaxError && "status" in error && error.status === 400) {
-    res.status(400).json({ error: "Invalid JSON." });
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === "number" && status >= 400 && status < 500) { // body-parser: bad JSON, too large, bad encoding
+    res.status(status).json({ error: error instanceof SyntaxError ? "Invalid JSON." : (error as Error).message });
     return;
   }
-  console.error("Market request failed", error instanceof Error ? error.name : "UnknownError");
+  if (error instanceof PolicyError) {
+    res.status(error.code === "rate_limited" ? 429 : 409).json({ error: error.message });
+    return;
+  }
+  console.error("Market request failed", error instanceof Error ? error.stack : error);
   res.status(500).json({ error: "h4o2 could not complete the request. Try again." });
 });
 app.listen(port, () => console.log(`market on :${port}`));

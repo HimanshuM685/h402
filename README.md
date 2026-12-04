@@ -63,7 +63,7 @@ marketRoutes({
 })
 ```
 
-Register and verify the route using the existing merchant commands below. When the route passes verification, the directory uses its verified payment quote for the name and payout wallet. Existing unnamed listings display a title derived from the route. Re-submit and verify an existing listing to pick up a new name. The merchant package adds discovery metadata. Syncing the hosted facilitator’s Bazaar into h4o2 is planned. The example above shows the current supplier’s price, which needs to reach the hosted facilitator’s minimum before switching that route. [Hosted facilitator limits](#hosted-testnet-configuration)
+Register the route with `pnpm merchant register <name> <baseUrl> 'POST /search'`, serve the printed challenge as `MARKET_CHALLENGE`, then run `pnpm merchant verify <merchant token>`. The [merchant guide](apps/market/docs/merchant.md) covers the same steps over HTTP. When the route passes verification, the directory uses its verified payment quote for the name and payout wallet. Existing unnamed listings display a title derived from the route. Re-submit and verify an existing listing to pick up a new name. The merchant package adds discovery metadata. Syncing the hosted facilitator’s Bazaar into h4o2 is planned. The example above shows the current supplier’s price, which needs to reach the hosted facilitator’s minimum before switching that route. [Hosted facilitator limits](#hosted-testnet-configuration)
 
 ### Deploy the frontend
 
@@ -134,7 +134,7 @@ Use `FACILITATOR_URL=https://hedera.007575.xyz` for the market and for merchants
 
 [Supported kinds](https://hedera.007575.xyz/supported) · [Health](https://hedera.007575.xyz/health) · [Assets](https://hedera.007575.xyz/assets) · [Limits](https://hedera.007575.xyz/docs/limits) · [API reference](https://hedera.007575.xyz/docs/api-reference)
 
-The built-in `/search` and `/extract` endpoints each cost $0.01, and `/report` costs $0.05 with a default $0.01 supplier budget. Bootstrap sets the demo activation cap to $0.10 when unset. On upgrade, `bootstrap.ts verify` re-submits active built-in supplier listings still priced below $0.01 and verifies them at the new price. [Supplier prices](apps/supplier/src/index.ts) · [Report price and budget](apps/report-agent/src/index.ts) · [Deployment guide](DEPLOY.md)
+The built-in `/search` and `/extract` endpoints each cost $0.01, and `/report` costs $0.05 with a default $0.01 supplier budget. Activation test purchases are capped at $0.10 for the built-in routes and at `TEST_PURCHASE_MAX_USD` (default $0.01) for outside merchants. On upgrade, `bootstrap.ts verify` re-submits active built-in supplier listings still priced below $0.01 and verifies them at the new price. [Supplier prices](apps/supplier/src/index.ts) · [Report price and budget](apps/report-agent/src/index.ts) · [Deployment guide](DEPLOY.md)
 
 ### Bazaar, metadata, and settlement records
 

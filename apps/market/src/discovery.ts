@@ -23,13 +23,13 @@ const responseSchema = z.object({
 });
 
 export async function discoverFacilitatorServices(query: string, limit: number) {
-  const url = new URL(query ? "/discovery/search" : "/discovery/resources", FACILITATOR_URL);
-  url.searchParams.set("network", NETWORK);
-  url.searchParams.set("limit", String(limit));
-  if (query) url.searchParams.set("query", query);
-
   let data: z.infer<typeof responseSchema>;
   try {
+    // Append to the configured base so a path such as /testnet is kept.
+    const url = new URL(FACILITATOR_URL.replace(/\/+$/, "") + (query ? "/discovery/search" : "/discovery/resources"));
+    url.searchParams.set("network", NETWORK);
+    url.searchParams.set("limit", String(limit));
+    if (query) url.searchParams.set("query", query);
     const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error("Bazaar returned an error");
     data = responseSchema.parse(await response.json());

@@ -31,7 +31,6 @@ async function setup() {
     if (n > 0) throw new Error(`database already holds ${n} wallet keys sealed with an existing MASTER_KEY; restore it into .env (a new one would make them unreadable)`);
     save({ MASTER_KEY: randomBytes(32).toString("hex") });
   }
-  if (!has("TEST_PURCHASE_MAX_USD")) save({ TEST_PURCHASE_MAX_USD: "0.10" }); // /report costs $0.05
 
   for (const name of ["SUPPLIER", "REPORT", "TESTBUYER"]) {
     if (!has(`${name}_ID`)) {
@@ -74,11 +73,15 @@ async function setup() {
   ];
   for (const m of merchants) {
     let merchant = has(`${m.env}_MERCHANT_TOKEN`) ? await merchantByToken(need(`${m.env}_MERCHANT_TOKEN`)) : undefined;
+    if (merchant && merchant.base_url !== m.base) merchant = undefined; // DOMAIN changed: register the new origin
     if (!merchant) {
       // Reuse our earlier merchant row for this origin (new token + challenge) instead of creating orphans.
+      // Prefer the row that owns these routes, so addListing never conflicts with another row's listing.
       const token = `mt_${randomBytes(24).toString("hex")}`;
       const challenge = `h402-${randomBytes(16).toString("hex")}`;
-      const [existing] = await sql`SELECT id FROM merchants WHERE base_url = ${m.base} ORDER BY id LIMIT 1`;
+      const urls = m.routes.map(r => new URL(r.split(" ")[1], m.base).toString());
+      const [existing] = await sql`SELECT id FROM merchants mr WHERE base_url = ${m.base}
+        ORDER BY EXISTS (SELECT 1 FROM listings l WHERE l.merchant_id = mr.id AND l.url = ANY(${urls})) DESC, id LIMIT 1`;
       if (existing) await sql`UPDATE merchants SET token_hash = ${sha256(token)}, challenge = ${challenge}, name = ${m.name} WHERE id = ${existing.id}`;
       else await sql`INSERT INTO merchants (name, base_url, challenge, token_hash) VALUES (${m.name}, ${m.base}, ${challenge}, ${sha256(token)})`;
       save({ [`${m.env}_MERCHANT_TOKEN`]: token, [`${m.env}_CHALLENGE`]: challenge });
