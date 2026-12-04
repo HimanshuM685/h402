@@ -23,15 +23,35 @@ async function run(action: () => Promise<void>, button?: HTMLButtonElement) {
   finally { if (button) button.disabled = false; }
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })])
+    .finally(() => clearTimeout(timer));
+}
+
+// HashPack (and other Hedera) browser extensions answer this postMessage handshake; same protocol as
+// @hashgraph/hedera-wallet-connect shared/extensionController.js. Lets the extension pop up instead of only a QR code.
+let extensionId: string | undefined;
+window.addEventListener("message", event => {
+  if (event.data?.type === "hedera-extension-response" && event.data.metadata?.id) extensionId ??= event.data.metadata.id;
+});
+const queryExtensions = () => window.postMessage({ type: "hedera-extension-query" }, location.origin);
+setTimeout(queryExtensions, 200); // extension content scripts can load after this module
+const openExtension = () => { if (extensionId) window.postMessage({ type: `hedera-extension-open-${extensionId}` }, location.origin); };
+
+const FIVE_MINUTES = 5 * 60_000;
+const TIMED_OUT = "Timed out waiting for the wallet. Click Connect wallet to try again.";
+
 async function login() {
   const { project, login: id } = document.body.dataset;
   statusLine.textContent = "Opening WalletConnect…";
-  const client = await SignClient.init({ projectId: project!, metadata: {
+  queryExtensions();
+  const client = await withTimeout(SignClient.init({ projectId: project!, metadata: {
     name: "h4o2", description: "Connect your Hedera testnet account to your h4o2 agent.", url: location.origin, icons: [],
-  } });
-  const { uri, approval } = await client.connect({ requiredNamespaces: {
+  } }), 15_000, `Couldn't reach WalletConnect. Check WALLETCONNECT_PROJECT_ID and that ${location.host} is in the Reown project's allowed domains.`);
+  const { uri, approval } = await withTimeout(client.connect({ requiredNamespaces: {
     hedera: { chains: [chain], methods: [method], events: [] },
-  } });
+  } }), 15_000, "WalletConnect didn't return a pairing link. Try again.");
   if (uri) {
     select<HTMLImageElement>("pairing-qr").src = await QRCode.toDataURL(uri, { width: 240, margin: 2 });
     select("pairing").hidden = false;
@@ -39,9 +59,10 @@ async function login() {
       await navigator.clipboard.writeText(uri);
       statusLine.textContent = "Pairing link copied.";
     });
-    statusLine.textContent = "Approve pairing in your wallet.";
+    if (extensionId) window.postMessage({ type: `hedera-extension-connect-${extensionId}`, pairingString: uri }, location.origin);
+    statusLine.textContent = extensionId ? "Approve the connection in your wallet extension, or scan the QR code." : "Scan the QR code with HashPack, or copy the pairing link into your wallet.";
   }
-  const session = await approval();
+  const session = await withTimeout(approval(), FIVE_MINUTES, TIMED_OUT);
   select("pairing").hidden = true;
   const walletAccounts = session.namespaces.hedera?.accounts ?? session.namespaces[chain]?.accounts ?? [];
   const accounts = [...new Set(walletAccounts.filter(a => /^hedera:testnet:0\.0\.[1-9]\d{0,18}$/.test(a)))];
@@ -57,9 +78,10 @@ async function login() {
     const body = { id, account: signerAccountId.slice(chain.length + 1) };
     const { message } = await request<{ message: string }>("/agent/login/challenge", body);
     statusLine.textContent = "Approve the sign-in message in your wallet.";
-    const { signatureMap } = await client.request<{ signatureMap: string }>({
+    openExtension();
+    const { signatureMap } = await withTimeout(client.request<{ signatureMap: string }>({
       topic: session.topic, chainId: chain, request: { method, params: { signerAccountId, message } },
-    });
+    }), FIVE_MINUTES, TIMED_OUT);
     const { redirectTo } = await request<{ redirectTo: string }>("/agent/login/complete", { ...body, signatureMap });
     void client.disconnect({ topic: session.topic, reason: { code: 6000, message: "Sign-in complete" } }).catch(() => {});
     const target = new URL(redirectTo, location.origin);

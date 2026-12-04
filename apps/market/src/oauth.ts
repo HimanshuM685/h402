@@ -65,6 +65,7 @@ export function browserHeaders(_req: express.Request, res: express.Response, nex
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
       + "connect-src 'self' https://*.walletconnect.com https://*.walletconnect.org wss://*.walletconnect.com wss://*.walletconnect.org; "
+      + "frame-src https://verify.walletconnect.org https://verify.walletconnect.com; "
       + "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   });
   next();
