@@ -13,7 +13,7 @@ Example request to an agent:
 The full checklist, with a minimal Express example, is in the [seller guide](../apps/market/docs/merchant.md#requirements-for-a-local-endpoint). In short:
 
 - One `POST` route that returns 402 with `PAYMENT-REQUIRED` when unpaid, and JSON with `PAYMENT-RESPONSE` when paid. Use `marketRoutes()` from `@market/merchant`, or `@x402/express` with `@x402/hedera`.
-- Terms: `exact`, `hedera:testnet`, USDC `0.0.429274`, settling through `https://hedera.007575.xyz`. The price must be at least the facilitator's 0.01 USDC minimum and at most the market's test-purchase cap (0.01 USDC by default).
+- Terms: `exact`, `hedera:testnet`, USDC `0.0.429274`, settling through `https://hedera.007575.xyz`. The price must be at least the facilitator's 0.01 USDC minimum and at most the market's test-purchase cap (1 USDC by default).
 - Bazaar metadata with a safe example input. h402 pays for that input as its test purchase.
 - A free `GET` health route on the same port that returns 2xx while the API is up.
 - Listens on `127.0.0.1`, on a port from 1024 to 65535, and returns JSON with no redirects.

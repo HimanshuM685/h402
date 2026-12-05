@@ -37,9 +37,9 @@ The route must quote `exact` on `hedera:testnet` in USDC `0.0.429274`, and its f
 Two limits apply to a route from an outside merchant:
 
 - The facilitator will not settle less than 0.01 USDC.
-- h402's test buyer will not pay more than `TEST_PURCHASE_MAX_USD` (default $0.01).
+- h402's test buyer will not pay more than `TEST_PURCHASE_MAX_USD` (default $1) for one test purchase.
 
-With default settings that means an outside route must cost exactly $0.01 to be activated. The built-in supplier and report routes have a $0.10 test-purchase cap instead. Operators can raise the cap, limit test purchases to listed origins with `MERCHANT_ALLOWLIST` (laptop shares are exempt; owner pairing gates those), and set a daily total with `TEST_PURCHASE_DAILY_CAP_USD` (default $0.20). See `.env.example`.
+With default settings an outside route can cost from $0.01 to $1. The built-in supplier and report routes always allow at least $0.10. Operators can change the cap, limit test purchases to listed origins with `MERCHANT_ALLOWLIST` (laptop shares are exempt; owner pairing gates those), and set a daily total with `TEST_PURCHASE_DAILY_CAP_USD` (default $2). See `.env.example`.
 
 ## 3. Register and verify
 

@@ -19,7 +19,7 @@ Use this flow only when the user wants laptop hosting. The API on the laptop mus
 Check every item before calling `prepare_local_share`. Help the user build or fix the endpoint first if any is missing.
 
 1. **x402 v2 paywall.** One `POST` route answers an unpaid request with HTTP 402 and a `PAYMENT-REQUIRED` header. With a valid `PAYMENT-SIGNATURE` it runs and returns JSON with a `PAYMENT-RESPONSE` header. In this repository use `marketRoutes()` from `@market/merchant`. Elsewhere use `@x402/express` with `ExactHederaScheme` from `@x402/hedera` and the Bazaar extension from `@x402/extensions`.
-2. **Hedera testnet terms.** Scheme `exact`, network `hedera:testnet`, asset USDC `0.0.429274`. The price must be at least the facilitator minimum and no more than the market test purchase cap (0.01 USDC by default).
+2. **Hedera testnet terms.** Scheme `exact`, network `hedera:testnet`, asset USDC `0.0.429274`. The price must be at least the facilitator minimum and no more than the market test purchase cap (1 USDC by default).
 3. **The h402 facilitator.** Set `FACILITATOR_URL=https://hedera.007575.xyz` and install `@x402/core`, `@x402/express`, `@x402/hedera` and `@x402/extensions`. The quote's `extra.feePayer` must be a fee payer that facilitator advertises at `/supported`. Quotes from any other facilitator are rejected.
 4. **Payout account.** `payTo` is a Hedera account associated with testnet USDC. Use `wallet_status` for the agent wallet, or the owner's own account.
 5. **Bazaar metadata.** Declare the method `POST`, a route `name`, a `description`, a safe example input, a JSON Schema for the input and an example output. h402 buys that example input as its test purchase, so it must be harmless to run.

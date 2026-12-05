@@ -78,7 +78,7 @@ docker compose up -d
 docker compose run --rm market npx tsx scripts/bootstrap.ts verify
 ```
 
-The services share the built image. The additive schema update installs wallet funding requests. The market also applies the same schema against its configured database before opening its HTTP port. The final command re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC. Activation test purchases for the built-in `supplier.DOMAIN` and `report.DOMAIN` routes are capped at $0.10. `TEST_PURCHASE_MAX_USD` (default `0.01`) caps routes from outside merchants. If an earlier bootstrap wrote `TEST_PURCHASE_MAX_USD=0.10` into `.env`, remove that line.
+The services share the built image. The additive schema update installs wallet funding requests. The market also applies the same schema against its configured database before opening its HTTP port. The final command re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC. `TEST_PURCHASE_MAX_USD` (default `1`) caps one activation test purchase, and `TEST_PURCHASE_DAILY_CAP_USD` (default `2`) caps the total for outside merchants per 24 hours. Built-in `supplier.DOMAIN` and `report.DOMAIN` routes always allow at least $0.10. If an earlier bootstrap wrote `TEST_PURCHASE_MAX_USD` or `TEST_PURCHASE_DAILY_CAP_USD` into `.env`, remove those lines to use the defaults.
 
 ### From the earlier Caddy setup (`deploy/docker-compose.yml`)
 

@@ -11,13 +11,15 @@ import { availability } from "./local-status.ts";
 import { checkSigned } from "./policy.ts";
 import { merchantText, readCapped } from "./net.ts";
 
-// Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
-// by our test buyer, keep TEST_PURCHASE_MAX_USD.
+// Outside merchants register freely and are paid by our test buyer, so one test purchase is capped at
+// TEST_PURCHASE_MAX_USD (default $1) and all of them together at TEST_PURCHASE_DAILY_CAP_USD (default $2 a day).
+// Built-in routes (/report is $0.05) never get less than $0.10.
 const BUILT_IN_TEST_PURCHASE_MAX_USD = 0.10;
 const builtInOrigins = () => process.env.DOMAIN ? [`https://supplier.${process.env.DOMAIN}`, `https://report.${process.env.DOMAIN}`] : [];
 const TEST_PURCHASE_MAX = (url: string) => {
   const builtIn = builtInOrigins().includes(new URL(url).origin);
-  return toAtomic(builtIn ? BUILT_IN_TEST_PURCHASE_MAX_USD : Number(process.env.TEST_PURCHASE_MAX_USD ?? 0.01));
+  const outside = Number(process.env.TEST_PURCHASE_MAX_USD ?? 1);
+  return toAtomic(builtIn ? Math.max(BUILT_IN_TEST_PURCHASE_MAX_USD, outside) : outside);
 };
 const MAX_LISTINGS = () => Number(process.env.MAX_LISTINGS_PER_MERCHANT ?? 10);
 const fail = (m: string, status = 400) => Object.assign(new Error(m), { status });
@@ -103,7 +105,7 @@ export async function verifyMerchant(merchant: any) {
  * the route, payee or handler may have changed), so the daily cap is what bounds our spend.
  */
 async function reserveTestPurchase(listingId: string, amount: string): Promise<string> {
-  const dailyCap = toAtomic(Number(process.env.TEST_PURCHASE_DAILY_CAP_USD ?? 0.20)).toString();
+  const dailyCap = toAtomic(Number(process.env.TEST_PURCHASE_DAILY_CAP_USD ?? 2)).toString();
   return sql.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('h402:test-purchases', 0))`;
     const [{ spent }] = await tx`SELECT coalesce(sum(amount_atomic), 0)::text AS spent FROM test_buys WHERE created_at > now() - interval '1 day'`;

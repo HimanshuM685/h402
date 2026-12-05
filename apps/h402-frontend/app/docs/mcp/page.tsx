@@ -151,7 +151,7 @@ export default function McpDocs() {
               <h3>Endpoint requirements</h3>
               <ul>
                 <li><strong>x402 v2 paywall.</strong> One <code>POST</code> route returns 402 with <code>PAYMENT-REQUIRED</code> when unpaid, and JSON with <code>PAYMENT-RESPONSE</code> when paid. Use <code>marketRoutes()</code> from <code>@market/merchant</code>, or <code>@x402/express</code> with <code>@x402/hedera</code>.</li>
-                <li><strong>Hedera testnet terms.</strong> Scheme <code>exact</code>, network <code>hedera:testnet</code>, USDC <code>0.0.429274</code>. The default price limit is 0.01 USDC.</li>
+                <li><strong>Hedera testnet terms.</strong> Scheme <code>exact</code>, network <code>hedera:testnet</code>, USDC <code>0.0.429274</code>. Prices from 0.01 to 1 USDC can be listed.</li>
                 <li><strong>The h402 facilitator.</strong> Install <code>@x402/core</code>, <code>@x402/express</code>, <code>@x402/hedera</code> and <code>@x402/extensions</code>, and set <code>FACILITATOR_URL=https://hedera.007575.xyz</code>. Quotes must carry that facilitator’s fee payer.</li>
                 <li><strong>Payout account.</strong> <code>payTo</code> is your agent or owner account, associated with testnet USDC. Buyers pay it directly.</li>
                 <li><strong>Bazaar metadata.</strong> A name, description, safe example input, input schema and example output. The market buys the example input as its test purchase.</li>
