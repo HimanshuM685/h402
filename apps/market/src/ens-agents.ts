@@ -1,7 +1,10 @@
 // ENS agent names: what h402 publishes for a Hedera account (records, ERC-8004 registration file) and the ens_names cache.
 import { sql } from "../../../packages/shared/src/db.ts";
 import { NETWORK, PUBLIC_URL, SITE_URL, USDC } from "../../../packages/shared/src/pins.ts";
-import { HEDERA_COIN_TYPE, PRICE_KEY, STATUS_KEY, type AgentView, ensChain, erc8004Registry, looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
+import { encodeAbiParameters, type Hex } from "viem";
+import { HEDERA_COIN_TYPE, HEDERA_EVM_CHAIN, PRICE_KEY, STATUS_KEY, type AgentView, ensChain, erc8004Registry, liveReaders, looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
+import { type RecordWrite, ensureName, ensureResolver, walletFrom, writeRecords } from "../../../packages/shared/src/ens-tx.ts";
+import { accountsKey, consentTypedData, encodeAccounts, proofKey, verifyConsent } from "../../../packages/shared/src/ensip28.ts";
 import { nameRefusal } from "../../../packages/shared/src/buy-by-name.ts";
 import { PolicyError } from "./policy.ts";
 import { encodeEntry, hederaLongZero } from "../../../packages/shared/src/erc7930.ts";
@@ -127,4 +130,103 @@ export async function resolveService(service: string, path?: string, deps: Servi
   if (!hit) throw new PolicyError("not_found", !routes.length ? `${agent.name} has no active h402 listing`
     : path ? `${agent.name} does not sell ${path}; it sells ${paths.join(", ")}` : `${agent.name} sells ${paths.join(", ")}; pass path`);
   return { serviceId: hit.id, ensName: agent.name };
+}
+
+// ---- Automatic merchant names ----------------------------------------------------------------------------------
+
+/** Names can be written only when the operator key and parent are configured. */
+export const canSpawn = () => !!process.env.ENS_OPERATOR_KEY && !!process.env.ENS_PARENT_NAME?.trim();
+
+/**
+ * Give the Hedera account `payTo` (an active h402 listing's payee) the name <slug>.<parent>, or refresh its records.
+ * The name resolves at once; it reads Verified only after the account signs ENSIP-28 consent (consentRecords).
+ */
+export async function spawnName(payTo: string) {
+  const [l] = await sql`SELECT l.id, l.pay_to, l.display_name, m.name AS merchant FROM listings l JOIN merchants m ON m.id = l.merchant_id
+    WHERE l.pay_to = ${payTo} AND l.status = 'active' AND l.source = 'h402' ORDER BY l.id LIMIT 1`;
+  if (!l) throw new Error(`${payTo} has no active h402-verified listing`);
+  const op = walletFrom("ENS_OPERATOR_KEY");
+  const [known] = await sql`SELECT * FROM ens_names WHERE pay_to = ${payTo}`;
+  const resolver = known?.resolver ?? await ensureResolver(op);
+  let name: string, label: string;
+  if (known) ({ name, label } = known);
+  else {
+    const cap = Number(process.env.ENS_SPAWN_DAILY_CAP ?? 5);
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM ens_names WHERE created_at > now() - interval '1 day'`;
+    if (n >= cap) throw new Error(`ENS_SPAWN_DAILY_CAP (${cap}) reached`);
+    label = slug(l.display_name || l.merchant) || `listing-${l.id}`;
+    const [taken] = await sql`SELECT 1 FROM ens_names WHERE label = ${label}`;
+    if (taken) label = `${label.slice(0, 32 - String(l.id).length - 1)}-${l.id}`;
+    name = `${label}.${parentName()}`;
+  }
+  await ensureName(op, name, resolver);
+  const alias = await aliasOf(payTo);
+  if (!alias) console.warn(`ens: ${payTo} has no EVM alias; ${name} gets records but no address (cannot be verified)`);
+  // Status belongs to the merchant after the first write: never overwrite it on a refresh.
+  const writes = (await agentRecords(payTo, alias)).filter(w => known?.status !== "active" || !(w.type === "text" && w.key === STATUS_KEY));
+  await writeRecords(op, name, resolver, writes);
+  await sql`INSERT INTO ens_names (pay_to, label, name, resolver, status) VALUES (${payTo}, ${label}, ${name}, ${resolver}, 'active')
+    ON CONFLICT (pay_to) DO UPDATE SET status = 'active'`;
+  console.log(`ens: ${name} -> ${payTo}`);
+  return name;
+}
+
+// ponytail: in-process serial queue, no DB polling. A crash mid-spawn is retried only by the next boot backfill or
+// `pnpm ens:spawn`; move to the outbox if names must survive restarts exactly once.
+let chain = Promise.resolve();
+const queued = new Set<string>();
+export function queueSpawn(payTo: string) {
+  if (!canSpawn() || queued.has(payTo)) return;
+  queued.add(payTo);
+  chain = chain.then(async () => {
+    const [has] = await sql`SELECT 1 FROM ens_names WHERE pay_to = ${payTo} AND status <> 'retired'`;
+    if (!has) await spawnName(payTo);
+  }).catch(e => console.warn(`ens spawn ${payTo}:`, (e as Error).message)).finally(() => queued.delete(payTo));
+}
+
+/** Boot backfill (one query, not a poll): name every active h402 payee that has none yet. */
+export async function backfillNames() {
+  if (!canSpawn()) return;
+  const rows = await sql`SELECT DISTINCT l.pay_to FROM listings l LEFT JOIN ens_names e ON e.pay_to = l.pay_to
+    WHERE l.status = 'active' AND l.source = 'h402' AND e.pay_to IS NULL`;
+  for (const r of rows) queueSpawn(r.pay_to);
+}
+
+// ---- Merchant consent (ENSIP-28): the payee's own key signs that the name may list it ------------------------
+
+export const CONSENT_DAYS = 90;
+
+/** The merchant's name and what to sign. bigint fields are decimal strings so the payload survives JSON. */
+export async function merchantEns(merchantId: string | number) {
+  const [row] = await sql`SELECT e.name, e.status, e.pay_to FROM listings l JOIN ens_names e ON e.pay_to = l.pay_to
+    WHERE l.merchant_id = ${merchantId} AND l.status = 'active' AND e.status <> 'retired' ORDER BY l.id LIMIT 1`;
+  if (!row) return { name: null, message: canSpawn() ? "No name yet: one is created after your first listing is verified." : "Automatic ENS names are off on this server." };
+  const alias = await aliasOf(row.pay_to);
+  if (!alias) return { name: row.name, accountId: row.pay_to, verified: false, message: "Your payee needs an ECDSA Hedera account with an EVM alias to sign consent." };
+  const agent = await resolveAgentCached(row.name, { fresh: true });
+  const expiresAt = BigInt(Math.floor(Date.now() / 1000) + CONSENT_DAYS * 86400);
+  const typed = consentTypedData(row.name, HEDERA_EVM_CHAIN, alias, expiresAt, ensChain().id);
+  return {
+    name: row.name, accountId: row.pay_to, alias, status: row.status, verified: agent.verified,
+    expiresAt: expiresAt.toString(), recordsChainId: ensChain().id,
+    typedData: JSON.parse(JSON.stringify(typed, (_k, v) => typeof v === "bigint" ? v.toString() : v)),
+  };
+}
+
+/** Check a consent signature locally, then have the operator publish it on the name. */
+export async function saveConsent(merchantId: string | number, signature: Hex, expiresAt: string) {
+  const info = await merchantEns(merchantId);
+  if (!info.name || !("alias" in info) || !info.alias) throw Object.assign(new Error(info.message ?? "No ENS name to sign for."), { status: 409 });
+  if (!canSpawn()) throw Object.assign(new Error("Automatic ENS names are off on this server."), { status: 503 });
+  const proof = encodeAbiParameters([{ type: "uint256" }, { type: "bytes" }], [BigInt(expiresAt), signature]);
+  const check = await verifyConsent({ name: info.name, accountChainId: HEDERA_EVM_CHAIN, account: info.alias, proof, recordsChainId: ensChain().id, hasCode: liveReaders.hasCode });
+  if (check.consent !== "valid") throw Object.assign(new Error(`Consent is ${check.consent}: sign the typedData from GET /merchant/ens with the payee account's key.`), { status: 400 });
+  const [row] = await sql`SELECT resolver FROM ens_names WHERE name = ${info.name}`;
+  const writes: RecordWrite[] = [
+    { type: "data", key: accountsKey(HEDERA_EVM_CHAIN), value: encodeAccounts([info.alias]) },
+    { type: "data", key: "accounts-chains", value: `0x${BigInt(HEDERA_EVM_CHAIN).toString(16).padStart(64, "0")}` },
+    { type: "data", key: proofKey(HEDERA_EVM_CHAIN, info.alias), value: proof },
+  ];
+  await writeRecords(walletFrom("ENS_OPERATOR_KEY"), info.name, row.resolver, writes);
+  return { name: info.name, consent: "valid", expiresAt: check.expiresAt };
 }

@@ -6,7 +6,7 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { type Hex, encodeFunctionData, formatEther, parseAbi, toHex, zeroAddress, zeroHash } from "viem";
 import { randomBytes } from "node:crypto";
 import { ensChain, ensClient } from "../packages/shared/src/ens.ts";
-import { send, walletFrom } from "./ens-tx.ts";
+import { send, walletFrom } from "../packages/shared/src/ens-tx.ts";
 
 // Sepolia ENSv2 deployment (docs.ens.domains/ens-deployments); override if ENS redeploys.
 const REGISTRAR = (process.env.ENS_ETH_REGISTRAR || "0xf633e7fc17e2bbe0d0965d18ec1821dcb754a3d3") as Hex;

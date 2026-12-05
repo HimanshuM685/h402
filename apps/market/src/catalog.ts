@@ -9,6 +9,7 @@ import { bazaarOf, buildMemo, delivered, fetchQuote, httpClientFor, sendSigned, 
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { availability } from "./local-status.ts";
 import { checkSigned } from "./policy.ts";
+import { queueSpawn } from "./ens-agents.ts";
 import { merchantText, readCapped } from "./net.ts";
 
 // Outside merchants register freely and are paid by our test buyer, so one test purchase is capped at
@@ -165,7 +166,7 @@ export async function activate(l: any) {
   const serviceName = quote.resource?.serviceName;
   const name = merchantText(serviceName, 80) || null;
   const metadataHash = listingMetadataHash(metadata, name);
-  return sql.begin(async tx => {
+  const activated = await sql.begin(async tx => {
     const [u] = await tx`UPDATE listings SET status = 'active', price_atomic = ${accept.amount}, pay_to = ${accept.payTo},
       display_name = ${name}, description = ${metadata.description}, input_schema = ${tx.json(b.inputSchema)}, output_example = ${tx.json(metadata.outputExample)},
       metadata_hash = ${metadataHash}, version = version + 1, updated_at = now()
@@ -175,6 +176,8 @@ export async function activate(l: any) {
     if (txId) await enqueue(tx as any, paymentEvent({ listingId: u.id, txId, asset: accept.asset, amount: accept.amount }));
     return { listingId: Number(u.id), status: "active", version: u.version, metadataHash, testPurchaseTx: txId };
   });
+  queueSpawn(accept.payTo); // the payee gets an ENS name in the background; never blocks or fails activation
+  return activated;
 }
 
 export async function disableListing(merchant: any, listingId: number) {

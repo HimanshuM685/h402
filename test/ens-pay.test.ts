@@ -30,3 +30,17 @@ describe("pay by ENS name", () => {
     await expect(resolveService("supplier.parent.eth", "/search", deps(agent(), []))).rejects.toThrow(/no active h402 listing/);
   });
 });
+
+describe("merchant ENS consent", () => {
+  it("accepts only the payee's own signature", async () => {
+    const { signConsent, verifyConsent } = await import("../packages/shared/src/ensip28.ts");
+    const { privateKeyToAccount } = await import("viem/accounts");
+    const payee = "0x" + "11".repeat(32) as `0x${string}`, stranger = "0x" + "22".repeat(32) as `0x${string}`;
+    const exp = BigInt(Math.floor(Date.now() / 1000) + 86400);
+    const alias = privateKeyToAccount(payee).address;
+    const check = async (key: `0x${string}`) => (await verifyConsent({ name: "jokes.parent.eth", accountChainId: 296, account: alias,
+      proof: (await signConsent(key, "jokes.parent.eth", 296, exp, 11155111)).proof, recordsChainId: 11155111, hasCode: async () => false })).consent;
+    expect(await check(payee)).toBe("valid");
+    expect(await check(stranger)).toBe("bad-signature");
+  });
+});

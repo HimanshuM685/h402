@@ -3,7 +3,7 @@
 import { type Hex, concat, createWalletClient, encodeAbiParameters, encodeFunctionData, getContractAddress, http, keccak256, labelhash, namehash, parseAbi, stringToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { PrivateKey } from "@hiero-ledger/sdk";
-import { dnsEncode, ensChain, ensClient, liveReaders } from "../packages/shared/src/ens.ts";
+import { dnsEncode, ensChain, ensClient, liveReaders } from "./ens.ts";
 
 /** A Sepolia wallet for the key in env var `keyEnv`. Hedera ECDSA keys (DER or raw hex) work too: same secp256k1 key. */
 export function rawKey(keyEnv: string): Hex {
