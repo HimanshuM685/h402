@@ -1,3 +1,4 @@
+import { marketApiUrl } from "./market";
 export const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export const pageSize = 24;
 
@@ -60,7 +61,7 @@ function isListing(value: unknown): value is Listing {
 
 export async function getCatalog(query?: string): Promise<Listing[] | null> {
   try {
-    const url = new URL("/listings", process.env.MARKET_API_URL || "https://api.h402.007575.xyz");
+    const url = new URL("/listings", marketApiUrl);
     const limit = 50;
     const signal = AbortSignal.timeout(5000);
     const catalog: Listing[] = [];

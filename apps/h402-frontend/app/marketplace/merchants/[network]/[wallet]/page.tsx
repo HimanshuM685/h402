@@ -47,6 +47,8 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
   const localAgents = new Set(matching.flatMap(listing => listing.local?.agentId ? [listing.local.agentId] : []));
   if (!endpoints.length && localAgents.size === 1) redirect(localAgentHref([...localAgents][0]));
   if (!endpoints.length && localAgents.size > 1) redirect("/marketplace/agents");
+  // Market and Bazaar both unreachable: an outage, not a missing merchant. error.tsx offers a retry.
+  if (!bazaar && local === null) throw new Error("catalog unavailable");
   if (!bazaar && endpoints.length === 0) notFound();
 
   const ens = ensName ?? endpoints.find(l => l.ensName)?.ensName ?? null;

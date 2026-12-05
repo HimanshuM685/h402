@@ -6,6 +6,7 @@ import { SparkIcon } from "../../../components/icons";
 import { CopyButton } from "../../../components/copy-button";
 import { CodeExample } from "../../../components/code-example";
 import { ArrowLink, SiteFooter } from "../../../components/ui";
+import { marketApiUrl } from "../../../lib/market";
 import {
   aliasEtherscanUrl, ensAppUrl, ensEtherscanUrl, hashscanAccountUrl, shortId,
 } from "../../../lib/ens";
@@ -25,9 +26,9 @@ type AgentView = {
 
 async function getAgent(name: string): Promise<AgentView | null | "error"> {
   try {
-    const url = new URL("/ens/agent", process.env.MARKET_API_URL ?? "http://127.0.0.1:4000");
+    const url = new URL("/ens/agent", marketApiUrl);
     url.searchParams.set("name", name);
-    const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+    const r = await fetch(url, { next: { revalidate: 30 }, signal: AbortSignal.timeout(12_000) });
     if (r.status === 400) return null;
     return r.ok ? await r.json() as AgentView : "error";
   } catch { return "error"; }
@@ -131,7 +132,7 @@ const SAFE_PATH = /^\/[A-Za-z0-9._~\/-]{0,200}$/;
 function UseThisName({ agent: a }: { agent: AgentView }) {
   // Path and price are owner-written: only plain values go into copyable snippets, and the shell one is quoted anyway.
   const paths = routePaths(a.records.context).filter(p => SAFE_PATH.test(p));
-  const path = paths[0] ?? "/route";
+  const path = paths[0]; // unknown when the context lists no routes: a single-route name needs none
   const pathArg = paths.length > 1 ? `, "path": ${JSON.stringify(path)}` : "";
   const max = a.records.priceUsd && /^\d+(\.\d{1,6})?$/.test(a.records.priceUsd) ? a.records.priceUsd : "0.10";
   const why = blocker(a);
@@ -140,9 +141,11 @@ function UseThisName({ agent: a }: { agent: AgentView }) {
       <h2 id="agent-use">Use this name</h2>
       {why ? <p className="agent-note"><strong>Not payable yet.</strong> {why} Until then, agents refuse to pay this name.</p>
         : <p className="agent-note">Agents can pay this name directly. Before any USDC moves, h402 checks on chain that the name, the Hedera account and the account&apos;s own signature agree, and that the agent is active.{paths.length > 1 ? ` It sells ${paths.join(", ")}.` : ""}</p>}
-      <CodeExample name="Ask your agent (h402 MCP)" code={`Pay ${a.name} ${path} with {"query": "…"} for at most $${max}.`} wrap />
-      <CodeExample name="call_service arguments" code={`{ "service": "${a.name}"${pathArg}, "input": { … }, "max_price": ${max} }`} wrap />
-      <CodeExample name="Command line" code={`HEDERA_ID=0.0.xxxx HEDERA_KEY=<ecdsa hex> pnpm buy ${shq(a.name)} ${shq(path)} '{…}' --max-usd ${max}`} wrap />
+      {!why && <>
+        <CodeExample name="Ask your agent (h402 MCP)" code={`Pay ${a.name}${path ? ` ${path}` : ""} with {"query": "…"} for at most $${max}.`} wrap />
+        <CodeExample name="call_service arguments" code={`{ "service": "${a.name}"${pathArg}, "input": { … }, "max_price": ${max} }`} wrap />
+        {path && <CodeExample name="Command line" code={`HEDERA_ID=0.0.xxxx HEDERA_KEY=<ecdsa hex> pnpm buy ${shq(a.name)} ${shq(path)} '{…}' --max-usd ${max}`} wrap />}
+      </>}
     </section>
   );
 }
@@ -175,7 +178,7 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
             <ArrowLink href={ensAppUrl(a.name, a.chainId)} external>Records in the ENS app</ArrowLink>
             {a.accountId && <ArrowLink href={hashscanAccountUrl(a.accountId)} external>Account on HashScan</ArrowLink>}
             {a.registry && <ArrowLink href={`${etherscan(a.chainId)}/nft/${a.registry.registry.split(":")[2]}/${a.registry.agentId}`} external>ERC-8004 agent #{a.registry.agentId}</ArrowLink>}
-            {a.accountId && <ArrowLink href={`/marketplace/merchants/testnet/${a.accountId}`}>Endpoints in the marketplace</ArrowLink>}
+            {a.accountId && <ArrowLink href={`/marketplace?wallet=${encodeURIComponent(a.accountId)}&network=hedera:testnet`}>Endpoints in the marketplace</ArrowLink>}
           </div>
         </div>
       </div>

@@ -2,7 +2,7 @@ import { LocalStatus } from "./local-status";
 import Link from "next/link";
 import { bazaarUrl } from "../lib/bazaar";
 import { displayPath, endpointTitle, listingPrice, localAgentHref, merchantProfileHref, networkLabel, offerLabel, walletExplorer, type Listing } from "../lib/catalog";
-import { agentHref } from "../lib/ens";
+import { agentHref, shortId } from "../lib/ens";
 import { CopyButton } from "./copy-button";
 import { EnsIdentity } from "./ens-identity";
 import { ChevronIcon } from "./icons";
@@ -17,7 +17,7 @@ export function Endpoint({
 
   return (
     <details className="endpoint">
-      <summary className={showMerchant ? "catalog-grid endpoint-summary" : "catalog-grid endpoint-summary merchant-endpoint-grid"} aria-label={`Endpoint details for ${name}`}>
+      <summary className={showMerchant ? "catalog-grid endpoint-summary" : "catalog-grid endpoint-summary merchant-endpoint-grid"}>
         <div className="endpoint-name">
           <span className="endpoint-title">{name}</span>
           {local && <LocalStatus local={local} />}
@@ -28,7 +28,8 @@ export function Endpoint({
         {showMerchant && (
           <div className="endpoint-merchant">
             <span>{listing.merchant}{local?.agentId && <span className="endpoint-publisher-type">Agent</span>}</span>
-            <EnsIdentity name={listing.ensName} account={listing.payTo} alias={ensAlias} verified={ensVerified} network={network} />
+            {/* plain text here: links inside <summary> are nested interactive content; the linked identity is in the details */}
+            <span className="ens-identity ens-compact"><code className="ens-fallback" title={listing.payTo}>{listing.ensName ?? shortId(listing.payTo)}</code>{listing.ensName && ensVerified && <span className="ens-verified" aria-label="verified">✓</span>}</span>
           </div>
         )}
         <div className="endpoint-price">{listingPrice(listing)}</div>
