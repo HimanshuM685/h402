@@ -200,6 +200,7 @@ CREATE TABLE IF NOT EXISTS test_buys (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS test_buys_created ON test_buys (created_at);
+ALTER TABLE test_buys ADD COLUMN IF NOT EXISTS pay_to text; -- per-payee share of the daily cap
 
 -- The public URL survives device revocation, disconnects, and wallet login sessions.
 CREATE TABLE IF NOT EXISTS local_shares (

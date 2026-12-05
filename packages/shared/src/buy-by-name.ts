@@ -30,6 +30,10 @@ export function checkBuyable(agent: AgentView, accept?: Accept, maxUsd?: number)
   if (!agent.checks.consent) throw new Refused(`${agent.accountId} has no valid ENSIP-28 consent on ${agent.name}`);
   if (agent.records.status !== "active") throw new Refused(`${agent.name} is ${agent.records.status ?? "not marked active"}`);
   const advertised = agent.records.priceUsd != null && /^\d+(\.\d{1,6})?$/.test(agent.records.priceUsd) ? Number(agent.records.priceUsd) : undefined;
+  // The buyer's own --max-usd always wins: an owner-written price can only lower the cap, never raise it.
+  if (advertised !== undefined && maxUsd !== undefined && advertised > maxUsd) {
+    throw new Refused(`${agent.name} advertises ${advertised} USD per call, above your --max-usd ${maxUsd}`);
+  }
   const capUsd = advertised ?? maxUsd;
   if (capUsd === undefined) throw new Refused(`${agent.name} advertises no price (com.h402.price-usd); pass --max-usd`);
   const cap = BigInt(Math.round(capUsd * 1e6));

@@ -22,7 +22,7 @@ export type MarketRoutesConfig = {
   routes: Record<string, PaidRoute>; // key: "POST /search"
   challenges?: () => string[]; // marketplace challenge strings to serve; default env MARKET_CHALLENGE (comma list)
   facilitator?: FacilitatorClient; // default: HTTP facilitator at FACILITATOR_URL
-  idempotency?: { ttlMs?: number; maxEntries?: number }; // paid-response replay store, default 24 h and 1000 entries
+  idempotency?: { ttlMs?: number; maxEntries?: number; maxBytes?: number }; // paid-response replay store, default 24 h, 1000 entries, 32 MiB
 };
 
 export function marketRoutes(cfg: MarketRoutesConfig): Router {
@@ -63,7 +63,10 @@ function idempotentReplay(routeKeys: string[], opts: MarketRoutesConfig["idempot
   const paid = new Set(routeKeys.map(k => k.replace(/\s+/, " ").toUpperCase()));
   const ttl = opts.ttlMs ?? 24 * 60 * 60 * 1000;
   const max = opts.maxEntries ?? 1000;
+  const maxBytes = opts.maxBytes ?? 32 << 20; // total stored bodies: 1000 entries of up to 1 MiB would be 1 GB
   const store = new Map<string, Stored>();
+  let bytes = 0;
+  const drop = (k: string) => { bytes -= store.get(k)?.payload?.length ?? 0; store.delete(k); };
 
   return (req: Request, res: Response, next) => {
     const key = req.get("idempotency-key");
@@ -75,7 +78,7 @@ function idempotentReplay(routeKeys: string[], opts: MarketRoutesConfig["idempot
     const id = sha256(`${req.method} ${req.path}\n${key}`);
     const body = sha256(canonical(req.body ?? null));
     const now = Date.now();
-    for (const [k, v] of store) if (v.expires <= now) store.delete(k); else break;
+    for (const [k, v] of store) if (v.expires <= now) drop(k); else break;
     const entry = store.get(id);
     if (entry && entry.body !== body) {
       res.status(422).json({ error: "This Idempotency-Key was already used with a different request body." });
@@ -89,7 +92,7 @@ function idempotentReplay(routeKeys: string[], opts: MarketRoutesConfig["idempot
     if (entry) { res.status(409).json({ error: "A request with this Idempotency-Key is still running. Retry shortly." }); return; }
     if (!req.get("payment-signature")) return next(); // unpaid quote: nothing to reserve yet
 
-    if (store.size >= max) store.delete(store.keys().next().value!);
+    if (store.size >= max) drop(store.keys().next().value!);
     const pending: Stored = { body, expires: now + ttl };
     store.set(id, pending);
     // Wrap before the x402 middleware, which buffers the handler's output and flushes it here after settlement.
@@ -111,6 +114,10 @@ function idempotentReplay(routeKeys: string[], opts: MarketRoutesConfig["idempot
       if (!res.writableFinished || res.statusCode >= 400 || !receipt || size > 1 << 20) { store.delete(id); return; }
       Object.assign(pending, { status: res.statusCode, type: res.getHeader("content-type")?.toString(),
         receipt: String(receipt), payload: Buffer.concat(chunks) });
+      bytes += pending.payload!.length;
+      // Over budget: forget the oldest stored responses (their retries then get a fresh 402, never a double charge
+      // without a new payment).
+      for (const [k, v] of store) { if (bytes <= maxBytes) break; if (k !== id && v.payload) drop(k); } // keep in-flight 409 guards
     });
     next();
   };
