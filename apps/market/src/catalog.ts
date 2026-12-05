@@ -81,7 +81,7 @@ export async function verifyMerchant(merchant: any) {
     const res = await fetch(`${merchant.base_url}/.well-known/market-challenge`, { redirect: "error", signal: AbortSignal.timeout(5_000) });
     served = (await readCapped(res)).split(/\r?\n/).map(s => s.trim());
   } catch { /* one generic error below: do not echo fetch details for arbitrary hosts */ }
-  if (!served.includes(merchant.challenge)) throw new Error("challenge not found at /.well-known/market-challenge");
+  if (!served.includes(merchant.challenge)) throw fail("challenge not found at /.well-known/market-challenge");
   await sql`UPDATE merchants SET verified_at = now() WHERE id = ${merchant.id}`;
   // Claim listings so concurrent verify calls never test-buy the same route twice.
   const pending = await sql`UPDATE listings SET status = 'verifying', updated_at = now() WHERE merchant_id = ${merchant.id}

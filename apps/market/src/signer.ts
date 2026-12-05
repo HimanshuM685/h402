@@ -132,12 +132,12 @@ export async function ensureWallet(p: Profile): Promise<{ account: string; key: 
     if (cur.wallet_state === "ready") return { account: cur.hedera_account, key: (await loadKey(p.id))! };
     await sleep(1000);
   }
-  throw new Error("wallet creation still in progress; try again");
+  throw Object.assign(new Error("wallet creation still in progress; try again"), { status: 409 });
 }
 
 // The owner pays the fee and submits this in their wallet. This adds only a token association on the agent account.
 export async function signFundingAssociation(profile: Profile, ownerAccount: string, token: string) {
-  if (profile.issuer !== walletIssuer || !profile.hedera_account) throw new Error("A linked agent wallet is required.");
+  if (profile.issuer !== walletIssuer || !profile.hedera_account) throw Object.assign(new Error("A linked agent wallet is required."), { status: 409 });
   const key = await loadKey(profile.id);
   if (!key) throw new Error("This agent wallet’s signing key is unavailable.");
   const tx = new TokenAssociateTransaction().setAccountId(profile.hedera_account).setTokenIds([token])

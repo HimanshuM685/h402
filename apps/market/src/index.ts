@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import express from "express";
 import { applySchema, sql } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
@@ -36,10 +37,16 @@ app.use(["/listings", "/mcp", "/api", "/agent", "/merchant", "/authorize", "/tok
 });
 
 type Handler = (req: express.Request, res: express.Response) => Promise<unknown>;
+// Errors that carry a 4xx status are meant for the caller; anything else is logged and answered with a generic 500.
 const wrap = (fn: Handler) => (req: express.Request, res: express.Response) =>
   fn(req, res)
     .then(r => { if (!res.headersSent) res.json(r); })
-    .catch(e => res.status((e as any).status ?? 400).json({ error: (e as Error).message }));
+    .catch(e => {
+      const status = (e as { status?: unknown } | null)?.status;
+      if (typeof status === "number" && status >= 400 && status < 500) return void res.status(status).json({ error: (e as Error).message });
+      console.error(`${req.method} ${req.path} failed:`, e instanceof Error ? e.stack : e);
+      res.status(500).json({ error: "h402 could not complete the request. Try again." });
+    });
 
 const merchantAuth = async (req: express.Request) => {
   const m = await merchantByToken(req.get("authorization")?.replace(/^Bearer /, ""));
@@ -81,6 +88,15 @@ mountAgentPages(app);
 mountOAuth(app);
 mountMcp(app);
 
+// Liveness for monitors: no database by default, so polling it does not keep Neon awake. ?db=1 also pings Postgres.
+const version = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")).version ?? null;
+app.get("/health", async (req, res) => {
+  const body = { ok: true, version, commit: process.env.GIT_COMMIT || null };
+  if (req.query.db !== "1") return void res.json(body);
+  try { await sql`SELECT 1`; res.json({ ...body, db: "ok" }); }
+  catch { res.status(503).json({ ...body, ok: false, db: "unreachable" }); }
+});
+
 // Public catalog
 // Public audit trail: the HCS topic every listing change and settlement is posted to.
 // Cached so judges and monitors polling it do not keep Neon awake.
@@ -104,10 +120,12 @@ app.get("/listings", (_req, res, next) => {
   next();
 }, wrap(async req => {
   const { q, max_price: maxPrice, after, method, limit, verified } = req.query;
+  const price = maxPrice === undefined ? undefined : Number(maxPrice);
+  if (price !== undefined && !(Number.isFinite(price) && price > 0)) throw Object.assign(new Error("max_price must be a positive number of USD"), { status: 422 });
   const cursor = typeof after === "string" && /^[1-9]\d{0,18}$/.test(after) && BigInt(after) <= 9223372036854775807n
     ? after : undefined;
   const pageSize = typeof limit === "string" ? Number(limit) : NaN;
-  return searchListings(typeof q === "string" ? q.trim().slice(0, 200) : undefined, maxPrice ? Number(maxPrice) : undefined, {
+  return searchListings(typeof q === "string" ? q.trim().slice(0, 200) : undefined, price, {
     after: cursor,
     method: typeof method === "string" ? method : undefined,
     limit: Number.isInteger(pageSize) ? Math.min(50, Math.max(1, pageSize)) : 50,
