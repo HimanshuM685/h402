@@ -214,13 +214,36 @@ export async function claimLabel(merchantId: string | number, raw: string) {
     message: l ? "Your name is being created. Check GET /merchant/ens in a minute." : "Reserved. Your name is created when your first listing is verified." };
 }
 
-/** The first of `base`, `base-<listingId>` that is free both in ens_names and on chain. Never write to someone else's name. */
-async function freeLabel(base: string, listingId: string) {
-  for (const label of [base, `${base.slice(0, 31 - listingId.length).replace(/-+$/, "")}-${listingId}`]) {
+// Leading host labels that say what or where, not who: api.testnet.kashf.dev is kashf.
+const hostPrefixes = new Set(["www", "api", "app", "mcp", "testnet", "mainnet", "test", "staging", "stage", "dev", "sandbox", "beta", "prod", "v1", "v2"]);
+const hostLabels = (url: string) => {
+  let host: string;
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return []; }
+  if (host === "localhost" || /^[\d.]+$/.test(host) || host.includes(":")) return []; // IPv4/IPv6/localhost: no brand to name
+  const parts = host.split(".");
+  while (parts.length > 2 && hostPrefixes.has(parts[0])) parts.shift();
+  return parts;
+};
+const usable = (label: string) => label && !checkLabel(label) ? label : null;
+
+/** The merchant's brand from its endpoint host: tinyx402.007575.xyz -> tinyx402, api.tendrilhq.com -> tendrilhq. Null if unusable. */
+export const domainLabel = (url: string) => usable(slug(hostLabels(url)[0] ?? ""));
+
+/** Closest names first: the domain, the domain plus the next host label, the service name. */
+export function labelCandidates(url: string, serviceName: string) {
+  const parts = hostLabels(url);
+  return [...new Set([domainLabel(url), parts.length > 2 ? usable(slug(`${parts[0]}-${parts[1]}`)) : null, usable(slug(serviceName))]
+    .filter((l): l is string => !!l))];
+}
+
+/** The first candidate free both in ens_names and on chain, else `<first>-<listingId>`. Never write to someone else's name. */
+async function freeLabel(candidates: string[], listingId: string) {
+  const base = candidates[0] ?? "listing";
+  for (const label of [...candidates, `${base.slice(0, 31 - listingId.length).replace(/-+$/, "")}-${listingId}`]) {
     const [taken] = await sql`SELECT 1 FROM ens_names WHERE label = ${label}`;
     if (!taken && !(await isRegistered(`${label}.${parentName()}`))) return label;
   }
-  throw new Error(`labels ${base} and ${base}-${listingId} are both taken`);
+  throw new Error(`labels ${candidates.join(", ")} and ${base}-${listingId} are all taken`);
 }
 
 /**
@@ -228,7 +251,7 @@ async function freeLabel(base: string, listingId: string) {
  * The name resolves at once; it reads Verified only after the account signs ENSIP-28 consent (saveConsent).
  */
 export async function spawnName(payTo: string) {
-  const [l] = await sql`SELECT l.id::text AS id, l.merchant_id, l.display_name, m.name AS merchant, m.ens_label FROM merchant_listings l JOIN merchants m ON m.id = l.merchant_id
+  const [l] = await sql`SELECT l.id::text AS id, l.merchant_id, l.url, l.display_name, m.name AS merchant, m.ens_label FROM merchant_listings l JOIN merchants m ON m.id = l.merchant_id
     WHERE l.pay_to = ${payTo} AND l.status = 'active' ORDER BY l.id LIMIT 1`;
   if (!l) throw new Error(`${payTo} has no active always-on listing (local endpoints do not get ENS names)`);
   const [known] = await sql`SELECT * FROM ens_names WHERE pay_to = ${payTo}`;
@@ -241,9 +264,9 @@ export async function spawnName(payTo: string) {
     const cap = dailyCap();
     const [{ n }] = await sql`SELECT count(*)::int AS n FROM ens_names WHERE created_at > now() - interval '1 day'`;
     if (n >= cap) throw new Error(`the daily limit of ${cap} new names is reached; it is retried when you check GET /merchant/ens`);
-    // The label the merchant claimed, if it is still free; otherwise one made from the service name.
+    // The label the merchant claimed, if it is still free; otherwise the closest free one to its domain.
     label = l.ens_label && await labelFree(l.ens_label, l.merchant_id) ? l.ens_label
-      : await freeLabel(slug(l.display_name || l.merchant) || `listing-${l.id}`, l.id);
+      : await freeLabel(labelCandidates(l.url, l.display_name || l.merchant), l.id);
     name = `${label}.${parentName()}`;
   }
   return serial(async () => {

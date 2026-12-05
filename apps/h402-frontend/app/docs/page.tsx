@@ -109,7 +109,7 @@ export default function Docs() {
               <p><strong>Before you start:</strong> a verified listing (see <a href="#publish">above</a>), the merchant token it printed, and an ECDSA payout account. Then pick a path. Both end with you signing consent on your own machine; nobody else needs your key.</p>
               <h3>Path A: do it yourself</h3>
               <ol>
-                <li><strong>Optional: choose your label.</strong> Without a claim, the name is made from your service name when verification passes. To pick it yourself, claim it before or after verifying, as long as no name exists yet:
+                <li><strong>Optional: choose your label.</strong> Without a claim, the name comes from your endpoint&apos;s domain when verification passes (<code>tendrilhq.com</code> → <code>tendrilhq.&lt;parent&gt;.eth</code>), or the closest free variant. To pick it yourself, claim it before or after verifying, as long as no name exists yet:
                   <CodeExample name="Claim a label" code={ensClaim} wrap />
                   Labels are 3–32 lowercase letters, digits or hyphens. Some, such as <code>report</code> and <code>supplier</code>, are reserved. Once a name is created it is fixed.
                 </li>

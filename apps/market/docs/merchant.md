@@ -42,7 +42,7 @@ All calls use `Authorization: Bearer <merchant token>` on the market API.
 2. **Claim a label (only if `name` is null and the user wants one).** `POST /merchant/ens` with `{ "label": "<label>" }`.
    - Rules: 3-32 characters, lowercase letters, digits and hyphens, starting and ending with a letter or digit. Reserved: `report`, `supplier`, `quote`, `h402`, `www`, `api`, `admin`, `agent`, `agents`, `market`, `test`, `ens`, plus operator additions.
    - Errors: `… is reserved` or `… is taken` → ask the user for another label. `your name is …; names are fixed once created` → the name exists; stop claiming. `ENS names are off on this server` → this server cannot create names.
-   - Without a claim, the name is made from the service name after verification.
+   - Without a claim, the name comes from the endpoint's domain after verification (`tendrilhq.com` → `tendrilhq.<parent>.eth`), or the closest free variant.
 3. **Wait for creation.** If `nextStep` is `wait for the name to be created`, wait about a minute and call `GET /merchant/ens` again (each call retries creation). A daily limit of new names may apply; the `message` says so.
 4. **Consent.** When `nextStep` starts with `sign consent`, give the user this command to run on their own machine, from a clone of the h402 repository:
    ```bash
