@@ -1,0 +1,41 @@
+// Pay an agent by ENS name alone: the name gives the account (checked on chain + mirror + ENSIP-28 consent), the
+// routes (agent-context) and the price (com.h402.price-usd). The live 402 quote must agree with all three.
+import type { AgentView } from "./ens.ts";
+import { NETWORK, USDC } from "./pins.ts";
+import type { Accept } from "./x402buy.ts";
+
+export class Refused extends Error {}
+
+/** Routes from the JSON block in agent-context (owner-written, so only used to find a URL; the quote is checked). */
+export function routesOf(context: string | null): { method: string; url: string }[] {
+  const block = context?.match(/```json\s*([\s\S]*?)```/)?.[1];
+  try {
+    const routes = JSON.parse(block ?? "{}").routes;
+    return Array.isArray(routes) ? routes.filter(r => typeof r?.url === "string" && /^https:\/\//.test(r.url)).map(r => ({ method: String(r.method ?? "POST").toUpperCase(), url: r.url })) : [];
+  } catch { return []; }
+}
+
+/** Pick the route for `path` (or the only route). */
+export function pickRoute(agent: AgentView, path?: string) {
+  const routes = routesOf(agent.records.context);
+  const hit = path ? routes.find(r => new URL(r.url).pathname === path) : routes.length === 1 ? routes[0] : undefined;
+  if (!hit) throw new Refused(path ? `${agent.name} does not list ${path}; it lists ${routes.map(r => new URL(r.url).pathname).join(", ") || "no routes"}` : `${agent.name} lists ${routes.length} routes; name one`);
+  return hit;
+}
+
+/** Everything that must hold before signing. Throws Refused with the reason. Returns the price cap in atomic USDC. */
+export function checkBuyable(agent: AgentView, accept?: Accept, maxUsd?: number): bigint {
+  if (!agent.checks.forward) throw new Refused(`${agent.name} does not resolve to an address`);
+  if (!agent.checks.mirror) throw new Refused(`no Hedera account carries ${agent.name}'s address ${agent.alias}`);
+  if (!agent.checks.consent) throw new Refused(`${agent.accountId} has no valid ENSIP-28 consent on ${agent.name}`);
+  if (agent.records.status !== "active") throw new Refused(`${agent.name} is ${agent.records.status ?? "not marked active"}`);
+  const advertised = agent.records.priceUsd != null && /^\d+(\.\d{1,6})?$/.test(agent.records.priceUsd) ? Number(agent.records.priceUsd) : undefined;
+  const capUsd = advertised ?? maxUsd;
+  if (capUsd === undefined) throw new Refused(`${agent.name} advertises no price (com.h402.price-usd); pass --max-usd`);
+  const cap = BigInt(Math.round(capUsd * 1e6));
+  if (!accept) return cap;
+  if (accept.payTo !== agent.accountId) throw new Refused(`quote pays ${accept.payTo}, but ${agent.name} resolves to ${agent.accountId}`);
+  if (accept.asset !== USDC || accept.network !== NETWORK) throw new Refused(`quote is ${accept.asset} on ${accept.network}, not USDC ${USDC} on ${NETWORK}`);
+  if (BigInt(accept.amount) > cap) throw new Refused(`quote asks ${Number(accept.amount) / 1e6} USD, above the ${capUsd} USD the name advertises`);
+  return cap;
+}

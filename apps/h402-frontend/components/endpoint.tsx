@@ -36,6 +36,7 @@ export function Endpoint({ listing, showMerchant = true }: { listing: Listing; s
             <div className="detail-links">
               {showMerchant && <Link href={merchantProfileHref(listing.network, listing.payTo)}>View merchant profile</Link>}
               {explorer && <a href={explorer} target="_blank" rel="noreferrer">View on HashScan</a>}
+              {listing.ensName && <Link href={`/agents/${listing.ensName}`}>ENS agent {listing.ensName}</Link>}
             </div>
           </div>
           {listing.inputSchema != null && <div className="detail-item"><h3>Request schema</h3><pre>{JSON.stringify(listing.inputSchema, null, 2)}</pre></div>}

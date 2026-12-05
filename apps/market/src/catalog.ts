@@ -5,11 +5,12 @@ import { sql } from "../../../packages/shared/src/db.ts";
 import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
 import { enqueue, listingEvent, paymentEvent } from "../../../packages/shared/src/events.ts";
 import { NETWORK, PUBLIC_URL, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/src/pins.ts";
-import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
+import { bazaarOf, buildMemo, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { availability } from "./local-status.ts";
 import { checkSigned } from "./policy.ts";
 import { merchantText, readCapped } from "./net.ts";
+import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 
 // Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
 // by our test buyer, keep TEST_PURCHASE_MAX_USD.
@@ -30,8 +31,8 @@ export function listingMetadataHash(metadata: { method: string; url: string; des
   return sha256(canonical(name ? { ...m, name } : m));
 }
 
-let testBuyer: ReturnType<typeof httpClientFor> | undefined;
-const buyer = () => (testBuyer ??= httpClientFor(process.env.TESTBUYER_ID!, PrivateKey.fromStringECDSA(process.env.TESTBUYER_KEY!)));
+// The test buyer tags its transfer with the route it test-buys (x402buy.ts buildMemo).
+const buyer = (url: string) => httpClientFor(process.env.TESTBUYER_ID!, PrivateKey.fromStringECDSA(process.env.TESTBUYER_KEY!), buildMemo(new URL(url).pathname));
 
 export async function createMerchant(name: string, baseUrl: string) {
   const origin = new URL(baseUrl).origin;
@@ -114,7 +115,8 @@ async function reserveTestPurchase(listingId: string, amount: string): Promise<s
 }
 
 export async function activate(l: any) {
-  const quote = await fetchQuote(buyer(), l.url, l.method, {});
+  const http = buyer(l.url);
+  const quote = await fetchQuote(http, l.url, l.method, {});
   const accept = quote.accepts.find(a => a.scheme === SCHEME && a.network === NETWORK && a.asset === USDC);
   if (!accept) throw new Error(`no ${SCHEME}/${NETWORK}/${USDC} option in quote`);
   const b = bazaarOf(quote);
@@ -136,7 +138,7 @@ export async function activate(l: any) {
   const booking = outside ? await reserveTestPurchase(l.id, accept.amount) : undefined;
   let signed, txId: string;
   try {
-    signed = await signQuote(buyer(), quote, accept);
+    signed = await signQuote(http, quote, accept);
     txId = checkSigned(signed, process.env.TESTBUYER_ID!, accept);
   } catch (e) { // nothing left our process: give the booking back
     if (booking) await sql`DELETE FROM test_buys WHERE id = ${booking}`;
@@ -144,7 +146,7 @@ export async function activate(l: any) {
   }
   // From here the merchant may hold a signed transfer it can settle itself, whatever it answers: the booking stays
   // counted against the daily cap.
-  const r = await sendSigned(buyer(), l.url, l.method, b.exampleInput, signed);
+  const r = await sendSigned(http, l.url, l.method, b.exampleInput, signed);
   if (!delivered(r.status) || !r.settle?.success) {
     throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
   }
@@ -185,7 +187,7 @@ export const toAtomic = (usd: number) => BigInt(Math.round(usd * 10 ** USDC_DECI
 export const listingView = (l: any) => ({
   ...(l.share_id ? { local: { status: availability(l), lastOnline: l.last_online } } : {}),
   serviceId: String(l.id), merchant: l.merchant_name, name: l.display_name ?? null, method: l.method, url: l.url, description: l.description,
-  source: l.source, verified: l.source === "h402", priceUsd: toUsd(l.price_atomic), priceAtomic: String(l.price_atomic), asset: USDC, network: NETWORK, payTo: l.pay_to,
+  source: l.source, verified: l.source === "h402", ensName: l.ens_name ?? null, priceUsd: toUsd(l.price_atomic), priceAtomic: String(l.price_atomic), asset: USDC, network: NETWORK, payTo: l.pay_to,
   inputSchema: l.input_schema, outputExample: l.output_example, version: l.version, metadataHash: l.metadata_hash,
 });
 
@@ -195,11 +197,14 @@ export async function searchListings(
   maxPriceUsd?: number,
   { after, method, limit = 50, verifiedOnly = false }: { after?: string; method?: string; limit?: number; verifiedOnly?: boolean } = {},
 ) {
+  // An agent name (report.<parent>) finds the listings paid to the account it resolves to on chain, verified or not.
+  const byName = q && looksLikeEnsName(q) ? (await resolveAgentCached(q).catch(() => undefined))?.accountId ?? null : null;
   const rows = await sql`SELECT l.*, m.name AS merchant_name, s.id AS share_id, s.paused, s.expires_at,
-    s.healthy, s.last_online, s.relay_instance FROM listings l JOIN merchants m ON m.id = l.merchant_id
+    s.healthy, s.last_online, s.relay_instance, e.name AS ens_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
     LEFT JOIN local_shares s ON s.listing_id = l.id
+    LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired'
     WHERE l.status = 'active'
-    ${q ? sql`AND (l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
+    ${q ? sql`AND (lower(coalesce(e.name, '')) = lower(${q}) OR ${byName ? sql`l.pay_to = ${byName} OR ` : sql``}l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
       OR strpos(lower(l.description), lower(${q})) > 0 OR strpos(lower(l.display_name), lower(${q})) > 0
       OR strpos(lower(m.name), lower(${q})) > 0 OR strpos(l.pay_to, ${q}) > 0)` : sql``}
     ${after ? sql`AND l.id > ${after}` : sql``}
@@ -212,8 +217,9 @@ export async function searchListings(
 
 export async function getActiveListing(id: string | number) {
   const [l] = await sql`SELECT l.*, m.name AS merchant_name, s.id AS share_id, s.paused, s.expires_at,
-    s.healthy, s.last_online, s.relay_instance FROM listings l JOIN merchants m ON m.id = l.merchant_id
+    s.healthy, s.last_online, s.relay_instance, e.name AS ens_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
     LEFT JOIN local_shares s ON s.listing_id = l.id
+    LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired'
     WHERE l.id = ${Number(id)} AND l.status = 'active'`;
   return l;
 }

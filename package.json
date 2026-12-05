@@ -19,7 +19,13 @@
     "corpus": "tsx scripts/build-corpus.ts",
     "merchant": "tsx --env-file=.env scripts/merchant.ts",
     "buyer:example": "tsx scripts/buyer-example.ts",
-    "bootstrap": "tsx --env-file=.env scripts/bootstrap.ts"
+    "bootstrap": "tsx --env-file=.env scripts/bootstrap.ts",
+    "ens:send": "tsx --env-file=.env scripts/ens-send.ts",
+    "ens:setup": "tsx --env-file=.env scripts/ens-setup.ts",
+    "ens:spawn": "tsx --env-file=.env scripts/ens-spawn.ts",
+    "ens:status": "tsx --env-file=.env scripts/ens-set-status.ts",
+    "ens:spike": "tsx --env-file=.env scripts/ens-spike.ts",
+    "buy": "tsx --env-file-if-exists=.env scripts/buy.ts"
   },
   "dependencies": {
     "@hiero-ledger/proto": "2.32.0",
@@ -34,6 +40,7 @@
     "express": "^5.1.0",
     "postgres": "3",
     "qrcode": "1.5.4",
+    "viem": "2.52.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

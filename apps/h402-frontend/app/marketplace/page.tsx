@@ -72,7 +72,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
     (!method || listing.method === method) && (!wallet || listing.payTo === wallet) &&
     (!network || listing.network === network) &&
     matchesSearch(q, [endpointTitle(listing), listing.method, listing.url, listing.description, listing.merchant,
-      listing.merchantAlias ?? "", listing.payTo, listing.network]),
+      listing.merchantAlias ?? "", listing.ensName ?? "", listing.payTo, listing.network]),
   );
   if (sort === "low") foundEndpoints.sort((a, b) => comparePrices(a, b));
   if (sort === "high") foundEndpoints.sort((a, b) => comparePrices(a, b, true));

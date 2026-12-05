@@ -27,6 +27,21 @@ To make paid calls, add `https://api.h402.007575.xyz/mcp` in an OAuth-capable cl
 
 Judges and reviewers can ask for a 24-hour bearer token instead (the operator runs `pnpm token:judge`). It has a $0.10 budget and skips the HashPack sign-in.
 
+## ENS agent names
+
+Each h402 agent has an ENS name under the operator's parent name on Sepolia (ENSv2), so a buyer can find, verify and pay it from the name alone: `pnpm buy report.<parent> /report '{"topic":"…"}'` needs no listing id or account. The name resolves to the agent's EVM alias. The Hedera mirror node maps that alias back to its `0.0.x` account, and the account's own key signs consent to be listed under the name. The live 402 quote must pay that same account in USDC, at no more than the price the name advertises. Live page: `https://h402.007575.xyz/agents/report.<parent>` (JSON: `https://api.h402.007575.xyz/ens/agent?name=report.<parent>`).
+
+| Record | Standard | Value |
+|---|---|---|
+| `addr` (coin 60 and 2147483944) | ENSIP-9/11 | the account's EVM alias; 2147483944 is the coin type for chain 296 |
+| `agent-context`, `agent-endpoint[mcp]`, `agent-endpoint[web]` | ENSIP-26 | what the agent sells (generated from its listings) and the read-only MCP server. A2A is not published: h402 has no A2A server |
+| `payment-preference` (data) | ENSIP-31 | `0x00010000020128140000000000000000000000000000000000068cda`: USDC 0.0.429274 on `eip155:296`. Hedera has no CAIP-350 profile, so `hedera:testnet` can only be written as its EVM chain |
+| `accounts[296]`, `accounts[296][0x…]`, `accounts-chains` (data) | ENSIP-28 | the alias, plus an EIP-712 consent signed by the account's Hedera ECDSA key (valid 90 days) |
+| `agent-registration[<ERC-7930 registry>][<agentId>]` | ENSIP-25 | `1`; the ERC-8004 IdentityRegistry entry on Sepolia points to `/agents/<label>.json`, which lists the ENS name |
+| `com.h402.status`, `com.h402.price-usd` | Enhanced Access Control | the only keys the agent's own alias may edit (`grantSetterRoles`); every other record reverts for it. Each agent has its own resolver, because roles are per resolver instance |
+
+Payments by name carry the Hedera memo `x402v2|h402|<path>|ens=<name>`; every h402 purchase carries at least `x402v2|h402|<path>`. Agents can also look names up over MCP with `resolve_agent`; record text comes back under `untrusted_ens_text`. Code: [ens.ts](packages/shared/src/ens.ts), [ensip28.ts](packages/shared/src/ensip28.ts), [erc7930.ts](packages/shared/src/erc7930.ts), [ens-agents.ts](apps/market/src/ens-agents.ts), [scripts/ens-*.ts](scripts/). Setup order: [DEPLOY.md](DEPLOY.md#ens-agent-names).
+
 ## Documentation
 
 | Doc | For |

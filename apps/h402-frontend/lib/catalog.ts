@@ -7,6 +7,7 @@ export type Listing = {
   serviceId: string;
   local?: { status: "online" | "offline" | "paused"; lastOnline: string | null };
   name?: string | null;
+  ensName?: string | null; // agent name under the h402 ENS parent (Sepolia), when one was published
   merchant: string;
   merchantAlias?: string;
   method: string;
@@ -50,6 +51,7 @@ function isListing(value: unknown): value is Listing {
   const listing = value as Partial<Listing>;
   return typeof listing.priceUsd === "number" && Number.isFinite(listing.priceUsd) &&
     (listing.name == null || typeof listing.name === "string") &&
+    (listing.ensName == null || typeof listing.ensName === "string") &&
     [listing.serviceId, listing.merchant, listing.method, listing.url, listing.description,
       listing.network, listing.payTo].every(field => typeof field === "string") &&
     /^\d+$/.test(listing.serviceId!);

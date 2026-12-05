@@ -713,3 +713,22 @@ body:has(.directory) { background: #000; }
   .page-actions { padding-bottom: 0; }
   .directory .docs-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ENS agent page */
+.agent-badge { display: inline-block; margin: 10px 0 14px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
+.agent-badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.agent-badge.bad { color: var(--muted); }
+.agent-checks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; }
+.agent-checks li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-top: 1px solid var(--line); }
+.agent-checks li:first-child { border-top: 0; }
+.agent-checks li > span:first-child { width: 18px; flex: none; font-weight: 600; }
+.agent-checks li.ok > span:first-child { color: var(--ok); }
+.agent-checks li.bad > span:first-child { color: var(--dim); }
+.agent-checks strong { display: block; font-weight: 500; }
+.agent-checks small { color: var(--muted); overflow-wrap: anywhere; }
+.agent-warnings, .agent-note { color: var(--muted); font-size: 14px; }
+.agent-records { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 10px 16px; margin: 0; }
+.agent-records dt { color: var(--muted); font-family: var(--mono); font-size: 13px; }
+.agent-records dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.agent-context { margin: 0; padding: 12px; max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; font: 13px/1.5 var(--mono); white-space: pre-wrap; }
+@media (max-width: 640px) { .agent-records { grid-template-columns: minmax(0, 1fr); } .agent-records dd { margin-bottom: 8px; } }
