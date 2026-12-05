@@ -184,7 +184,9 @@ docker-compose run --rm market npx tsx scripts/ens-set-status.ts report paused  
 docker-compose run --rm market npx tsx scripts/ens-set-status.ts report --try-context  # shows the same key cannot edit agent-context
 ```
 
-The server has no `pnpm`, so run scripts there with `docker-compose run --rm market npx tsx scripts/<name>.ts`. On a laptop with `.env`, `pnpm ens:register`, `ens:setup`, `ens:spawn`, `ens:status` and `ens:spike` do the same.
+The server has no `pnpm`, so run scripts there with `docker-compose run --rm market npx tsx scripts/<name>.ts`. On a laptop with `.env`, `pnpm ens:register`, `ens:setup`, `ens:spawn`, `ens:status`, `ens:retire-local` and `ens:spike` do the same.
+
+After upgrading a deployment that named payees before local shares were excluded, run `scripts/ens-retire-local.ts` once. It lists names whose payee has no always-on listing; add `--apply` to pause them on chain and retire them. It signs with `ENS_OPERATOR_KEY`, so run it when the market is not creating names.
 
 Every step is idempotent and prints each Sepolia transaction hash. Then check:
 

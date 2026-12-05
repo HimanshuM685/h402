@@ -26,7 +26,7 @@ const tools = [
   ["local_shares", "Check your listings and find the owner controls and reconnect commands."],
   ["publish_local_share", "Check the API’s live x402 quote and facilitator, make a test purchase and list it."],
   ["pause_local_share", "Stop new purchases. Only the owner can resume sharing."],
-  ["search_services", "Find verified marketplace endpoints and inspect their price, payee, and input schema."],
+  ["search_services", "Find marketplace endpoints (verified ones were test-bought by h402; Bazaar imports are not) and inspect their price, payee, and input schema."],
   ["discover_facilitator_services", "Browse the facilitator’s live Bazaar for Hedera testnet USDC endpoints. Use marketplace search to find a payable listing."],
   ["wallet_status", "Get your agent ID, spending account, balance, funding instructions, and budget."],
   ["request_wallet_funding", "Create a link the owner can open to review and approve a testnet deposit in HashPack."],

@@ -106,7 +106,7 @@ pnpm buy report.<parent> /report '{"topic":"…"}'   # pay an agent by ENS name 
 pnpm ens:register   # then ens:setup, ens:spawn, ens:status, ens:spike; see DEPLOY.md
 ```
 
-HCS topic: `HCS_TOPIC_ID` (TODO: fill in from the deployment's `.env`) · live JSON: [`GET /audit`](https://api.h402.007575.xyz/audit). Example settlements and the economic model are in [docs/verification.md](docs/verification.md).
+HCS topic: [`0.0.11734928`](https://hashscan.io/testnet/topic/0.0.11734928) · live JSON: [`GET /audit`](https://api.h402.007575.xyz/audit). Example settlements and the economic model are in [docs/verification.md](docs/verification.md).
 
 ## Third-party code
 

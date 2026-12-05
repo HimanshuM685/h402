@@ -24,7 +24,7 @@ The market posts an event to an HCS topic for every listing change and every set
 
 Where to look:
 
-- Topic ID: `HCS_TOPIC_ID` in the deployment's `.env` (written by bootstrap). TODO: add the hosted deployment's topic ID here and in the README.
+- Topic ID: [`0.0.11734928`](https://hashscan.io/testnet/topic/0.0.11734928) for the hosted deployment. Your own deployment's is `HCS_TOPIC_ID` in `.env` (written by bootstrap).
 - `GET /audit` on the market returns the topic ID, its HashScan link, and the last published sequence number. Live: [api.h402.007575.xyz/audit](https://api.h402.007575.xyz/audit).
 - `GET /listings` returns the topic in an `X-HCS-Topic` header.
 
