@@ -1,5 +1,6 @@
 import { SignClient } from "@walletconnect/sign-client";
 import QRCode from "qrcode";
+import type { identityStatus } from "../src/identity.ts";
 
 const chain = "hedera:testnet";
 const method = "hedera_signMessage";
@@ -136,6 +137,7 @@ async function login() {
 type Listing = { serviceId: string; name: string | null; merchant: string; url: string; method: string; priceUsd: number; payTo: string; version: number; verified?: boolean };
 type Settings = {
   wallet: { agentId: string; accountId: string | null; balanceUsd: number | null; hashscan: string | null;
+    identity: Awaited<ReturnType<typeof identityStatus>> | null;
     budget: { limitUsd: number; remainingUsd: number; spentUsd: number; reservedUsd: number } };
   approved: { id: string; version: number; name: string | null; url: string; method: string; current: boolean }[];
   receipts: { serviceId: string; receipt: { amountUsd: number; transactionId: string } }[];
@@ -215,6 +217,26 @@ async function showServices(query: string) {
 const budgetForm = () => select<HTMLFormElement>("budget");
 const budgetField = () => budgetForm().elements.namedItem("limit") as HTMLInputElement;
 
+function renderIdentity(identity: Settings["wallet"]["identity"]) {
+  select("wallet-identity").hidden = !identity;
+  if (!identity) return;
+  select("identity-uaid").textContent = identity.uaid;
+  const status = {
+    private: identity.canPublish ? "Publishing adds your agent’s UAID and spending address to a permanent public Hedera record." : "Public Hedera registration is unavailable on this server.",
+    pending: "Waiting for Hedera consensus.",
+    published: "Published on Hedera testnet.",
+    failed: "Publication failed. You can retry when Hedera publication is available.",
+  };
+  select("identity-status").textContent = status[identity.publication];
+  const publishButton = select<HTMLButtonElement>("identity-publish");
+  publishButton.hidden = !identity.canPublish || (identity.publication !== "private" && identity.publication !== "failed");
+  publishButton.textContent = identity.publication === "failed" ? "Retry publication" : "Publish on Hedera";
+  select("identity-check").hidden = identity.publication !== "pending";
+  const publicLink = select<HTMLAnchorElement>("identity-public");
+  publicLink.hidden = !identity.publicUrl;
+  if (identity.publicUrl) publicLink.href = identity.publicUrl;
+}
+
 async function showSettings(resetBudget = false) {
   settings = await request<Settings>("/agent/settings");
   const { wallet, approved, receipts, connections } = settings;
@@ -226,6 +248,7 @@ async function showSettings(resetBudget = false) {
     return [dt, dd];
   });
   select("wallet").replaceChildren(...details);
+  renderIdentity(wallet.identity);
   select("balance").textContent = wallet.balanceUsd === null ? "—" : format.format(wallet.balanceUsd);
   select("wallet-actions").hidden = !wallet.accountId;
   select("wallet-funding").hidden = !wallet.accountId;
@@ -482,6 +505,18 @@ if ("dashboard" in document.body.dataset) {
   select<HTMLButtonElement>("copy-account").onclick = () => void run(async () => {
     if (settings.wallet.accountId) await copy(settings.wallet.accountId, "Spending address copied.");
   });
+  select<HTMLButtonElement>("identity-copy").onclick = () => void run(async () => {
+    if (settings.wallet.identity) await copy(settings.wallet.identity.uaid, "Agent UAID copied.");
+  });
+  const publishIdentity = select<HTMLButtonElement>("identity-publish");
+  publishIdentity.onclick = () => void run(async () => {
+    const identity = await request<NonNullable<Settings["wallet"]["identity"]>>("/agent/identity", {});
+    settings.wallet.identity = identity;
+    renderIdentity(identity);
+    feedback();
+  }, publishIdentity);
+  const checkIdentity = select<HTMLButtonElement>("identity-check");
+  checkIdentity.onclick = () => void run(() => showSettings(), checkIdentity);
   budgetForm().onsubmit = event => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;

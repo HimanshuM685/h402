@@ -19,6 +19,7 @@ The market posts an event to an HCS topic for every listing change and every set
 | `listing.updated` | An active listing's terms change and it is activated again. |
 | `listing.disabled` | A merchant disables a listing, or a Bazaar import disappears. |
 | `payment.settled` | An agent purchase or an activation test purchase settles. Carries the listing, transaction ID, asset and amount. |
+| `agent.identity.published` | The wallet owner opts into publishing the agent's HCS-14 UAID and spending account. The agent's public record links the exact mirror message. |
 | `ledger.summary` | `pnpm ledger --publish` posts the hash of a report-agent ledger. |
 
 Where to look:

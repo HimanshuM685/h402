@@ -1,8 +1,9 @@
 // HCS event builders. Never include inputs, responses, emails or login details.
 import { canonical, sha256 } from "./canon.ts";
-import type { Sql } from "postgres";
+import type { Sql, TransactionSql } from "postgres";
 
 export type HcsEvent = Record<string, unknown> & { v: 1; type: string; eventId: string; ts: string };
+export const HCS_MAX_ATTEMPTS = 12;
 
 export const listingEvent = (type: "listing.published" | "listing.updated" | "listing.disabled", l: { id: number | string; merchantId: number | string; metadataHash?: string; version: number; source?: "bazaar" }): HcsEvent => ({
   v: 1, type, eventId: sha256(`${type}|${l.id}|${l.version}`), listingId: String(l.id),
@@ -30,7 +31,7 @@ let enqueued: (() => void) | undefined;
 export const onEnqueue = (fn: () => void) => { enqueued = fn; };
 
 /** Insert into outbox inside the caller's transaction; duplicates collapse on eventId. */
-export const enqueue = async (tx: Sql, e: HcsEvent) => {
+export const enqueue = async (tx: Sql | TransactionSql, e: HcsEvent) => {
   const r = await tx`INSERT INTO outbox (event_id, payload) VALUES (${e.eventId}, ${tx.json(e as any)}) ON CONFLICT DO NOTHING`;
   enqueued?.(); // the worker waits a moment before reading, so the caller's transaction has committed
   return r;

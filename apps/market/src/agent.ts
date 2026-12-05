@@ -5,6 +5,7 @@ import { sql } from "../../../packages/shared/src/db.ts";
 import { renderDashboard } from "./agent-page.ts";
 import { approveBuiltIns, toAtomic, toUsd } from "./catalog.ts";
 import { fundingSchema, fundingStatus, prepareFunding, requestFunding } from "./funding.ts";
+import { identityTopic, publishIdentity } from "./identity.ts";
 import { browserHeaders, endOwnerSession, ownerProfile, sameOrigin, startWalletLogin, walletProjectId } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
 import { agentReceipts, walletStatus, type Profile } from "./signer.ts";
@@ -68,6 +69,16 @@ export function mountAgentPages(app: express.Express) {
     const profile = await ownerProfile(req);
     if (!profile) { res.status(401).json({ error: "Sign in again to create your wallet." }); return; }
     res.json(await walletStatus(profile));
+  });
+  app.post("/agent/identity", sameOrigin, async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in as the wallet owner to publish the agent identity." }); return; }
+    if (!profile.hedera_account || profile.wallet_state !== "ready") {
+      res.status(409).json({ error: "Create your spending wallet before publishing its identity." }); return;
+    }
+    const topic = identityTopic();
+    if (!topic) { res.status(503).json({ error: "HCS publication is unavailable on this server." }); return; }
+    res.json(await publishIdentity(profile.hedera_account, topic));
   });
   app.post("/agent/funding", sameOrigin, fundingRoute(async (req, profile) => {
     const input = fundingSchema.safeParse(req.body);

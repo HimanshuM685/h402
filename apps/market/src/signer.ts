@@ -12,6 +12,7 @@ import { getTx, mirror, tokenBalance } from "../../../packages/shared/src/mirror
 import { PUBLIC_URL, SITE_URL, USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
 import { delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { getActiveListing, toAtomic, toUsd } from "./catalog.ts";
+import { identityStatus } from "./identity.ts";
 import { PolicyError, checkQuote, checkSigned } from "./policy.ts";
 
 export { knownFeePayers };
@@ -355,10 +356,14 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
 
 export async function walletStatus(p: Profile, provision = true) {
   const account = p.hedera_account ?? (provision ? (await ensureWallet(p)).account : null);
-  const [b] = await sql`SELECT * FROM budgets WHERE profile_id = ${p.id}`;
+  const [[b], identity, balanceUsd] = await Promise.all([
+    sql`SELECT * FROM budgets WHERE profile_id = ${p.id}`,
+    account ? identityStatus(account) : null,
+    account ? tokenBalance(account, USDC).then(toUsd).catch(() => null) : null,
+  ]);
   return {
     agentId: `h402:profile:${p.id}`, accountId: account, network: "hedera:testnet", asset: USDC,
-    balanceUsd: account ? await tokenBalance(account, USDC).then(toUsd).catch(() => null) : null,
+    identity, balanceUsd,
     budget: { limitUsd: toUsd(b.limit_atomic), spentUsd: toUsd(b.spent), reservedUsd: toUsd(b.reserved),
       remainingUsd: toUsd(BigInt(b.limit_atomic) - BigInt(b.spent) - BigInt(b.reserved)) },
     fund: account ? `Send testnet USDC (${USDC}) to ${account}; faucet: https://faucet.circle.com (Hedera Testnet)` : null,

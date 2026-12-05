@@ -93,6 +93,9 @@ label > input { display: block; margin-top: 5px; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 .wallet-details dd { font-family: var(--mono); font-size: .8125rem; }
+.wallet-identity { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
+.wallet-identity h3 { font-size: .9375rem; margin: 0 0 6px; }
+.wallet-identity code { display: block; font-size: .75rem; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: .875rem; }
 .funding { margin: 10px 0 0; font-size: .875rem; }
 .funding-panel { margin-top: 14px; scroll-margin-top: 65px; }

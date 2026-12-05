@@ -115,7 +115,7 @@ function registerWalletTools(s: McpServer, profile: Profile) {
   }, safe(async ({ service_id, input, max_price, idempotency_key }) => callService(profile, service_id, input, max_price, idempotency_key)));
 
   s.registerTool("wallet_status", {
-    description: "Your agent wallet: Hedera account id, USDC balance, budget (limit/spent/reserved), funding instructions.",
+    description: "Your agent wallet: Hedera account, HCS-14 UAID and publication status, USDC balance, budget, and funding instructions. The wallet owner can publish the UAID from agent settings.",
     inputSchema: {},
   }, safe(async () => walletStatus(profile)));
 

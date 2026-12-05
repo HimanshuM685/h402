@@ -2,9 +2,7 @@
 // gives up after MAX_ATTEMPTS (row keeps last_error for inspection). Never touches payment code.
 import { Client, PrivateKey, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
 import { sql } from "../../../packages/shared/src/db.ts";
-import { encodeEvent, onEnqueue, type HcsEvent } from "../../../packages/shared/src/events.ts";
-
-const MAX_ATTEMPTS = 12;
+import { encodeEvent, HCS_MAX_ATTEMPTS as MAX_ATTEMPTS, onEnqueue, type HcsEvent } from "../../../packages/shared/src/events.ts";
 
 // No polling: Neon bills compute while the database is awake, so the worker only runs when kicked
 // (an enqueue in this process, boot, or a DB-backed request; see index.ts) and re-arms only while rows are pending.
@@ -51,7 +49,12 @@ const dueRows = () => sql`SELECT * FROM outbox WHERE published_at IS NULL AND at
 
 async function publish(row: any) {
   let message: string;
-  try { message = encodeEvent(row.payload as HcsEvent); }
+  try {
+    if (row.payload.type === "agent.identity.published" && row.payload.topicId !== topic) {
+      throw new Error("Identity was queued for a different HCS topic.");
+    }
+    message = encodeEvent(row.payload as HcsEvent);
+  }
   catch (e) { // permanent: never retry
     await sql`UPDATE outbox SET attempts = ${MAX_ATTEMPTS}, last_attempt_at = now(), last_error = ${(e as Error).message} WHERE event_id = ${row.event_id}`;
     return;
@@ -61,9 +64,11 @@ async function publish(row: any) {
     if (submitKey) tx = await tx.sign(submitKey);
     // ponytail: consensus timestamp not fetched here (record query costs a fee); verify-hcs reads it from the mirror.
     const rc = await (await tx.execute(client!)).getReceipt(client!);
-    await sql`UPDATE outbox SET published_at = now(), seq = ${rc.topicSequenceNumber?.toString() ?? null},
+    const seq = rc.topicSequenceNumber?.toString();
+    if (!seq || seq === "0") throw new Error("HCS receipt did not include a topic sequence number.");
+    await sql`UPDATE outbox SET published_at = now(), seq = ${seq},
       attempts = attempts + 1, last_attempt_at = now(), last_error = NULL WHERE event_id = ${row.event_id}`;
-    console.log(`hcs: ${(row.payload as HcsEvent).type} seq=${rc.topicSequenceNumber}`);
+    console.log(`hcs: ${(row.payload as HcsEvent).type} seq=${seq}`);
   } catch (e) {
     await sql`UPDATE outbox SET attempts = attempts + 1, last_attempt_at = now(), last_error = ${(e as Error).message} WHERE event_id = ${row.event_id}`;
     console.error(`hcs publish failed for ${row.event_id}:`, (e as Error).message);

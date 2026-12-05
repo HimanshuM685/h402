@@ -22,6 +22,14 @@ claude mcp add --transport http h402-public https://api.h402.007575.xyz/mcp/publ
 
 There is one default agent per verified account in this release. More agents per account and wallet recovery are not built yet.
 
+### Publish the agent's HCS-14 identity
+
+Once the spending wallet exists, `wallet_status` and **Agent settings** show its UAID. It is the same in every harness connected to that spending wallet. In Agent settings, choose **Publish on Hedera** to make the UAID and spending account part of the public HCS audit trail. The connected harness can read the status, and the signed-in wallet owner controls publication. The published record never includes the owner wallet address or private credentials.
+
+When publication confirms, **View public record** opens `GET /agents/<spending-account>`. It includes the canonical fields for regenerating the HCS-14 AID, the MCP URL, and the exact mirror node message. The record is an h402 attestation in its own registry namespace. The UAID grants no wallet or spending permissions.
+
+If the worker exhausts its attempts, choose **Retry publication** to requeue the same identity.
+
 ### Funding from chat
 
 Ask the agent for a deposit ("send 1 USDC to your wallet"). It calls `request_wallet_funding` and shows you a link. The link is bound to the agent and the owner's account and expires after 15 minutes. Open it, check the transfer and approve it in HashPack. The agent cannot approve it for you. **Fund from HashPack** in Agent settings does the same thing from the browser.
@@ -77,7 +85,7 @@ Listings marked `verified: false` come from the facilitator's Bazaar. They can b
 |---|---|
 | `search_services` | Search listings by keyword, endpoint, merchant name or payout account. Returns price, payee and input schema. |
 | `discover_facilitator_services` | Search the facilitator's live Bazaar for Hedera testnet USDC endpoints. Discovery only. |
-| `wallet_status` | Agent ID, spending wallet account, USDC balance, budget (limit, spent, reserved), funding instructions and settings link. Creates the wallet on first call. |
+| `wallet_status` | Agent ID, HCS-14 UAID and publication status, spending wallet, USDC balance, budget, funding instructions and settings link. Creates the wallet on first call. |
 | `get_spending_policy` | Approved listing versions and the owner settings link. |
 | `request_wallet_funding`, `wallet_funding_status` | Ask the owner for a deposit and check whether it confirmed. |
 | `call_service` | Pay for and call a listing. |

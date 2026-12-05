@@ -8,6 +8,15 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { verifyWalletMessage, walletChallenge } from "../apps/market/src/wallet-proof.ts";
+import { agentIdentity } from "../packages/shared/src/uaid.ts";
+import { HCS_MAX_ATTEMPTS } from "../packages/shared/src/events.ts";
+
+it("derives a stable HCS-14 AID from the canonical Hedera account fields", () => {
+  expect(agentIdentity("0.0.8001").uaid).toBe(
+    "uaid:aid:2QJP7J32Z9PXqdZNvBMJwkDwHjrBfmZ3iJ6pUMPoLqnEvGecSGZZDV3arxNsQZZzHF;uid=0.0.8001;registry=h402;proto=mcp;nativeId=hedera:testnet:0.0.8001",
+  );
+  expect(agentIdentity("0.0.8002").uaid.split(";")[0]).not.toBe(agentIdentity("0.0.8001").uaid.split(";")[0]);
+});
 
 const mirrorKey = (key: PrivateKey, type: "ED25519" | "ECDSA_SECP256K1") => ({ _type: type, key: key.publicKey.toStringRaw() });
 function proof(key: PrivateKey, message: string, type: "ED25519" | "ECDSA_SECP256K1") {
@@ -31,6 +40,8 @@ it.each(["ED25519", "ECDSA_SECP256K1"] as const)("verifies a Hedera %s message o
 describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP (db)", () => {
   const wallet = PrivateKey.generateED25519();
   const account = `0.0.${Date.now()}`;
+  const identityAccount = `0.0.${Date.now() + 1}`;
+  const identityTopic = "0.0.9550";
   const nativeFetch = globalThis.fetch;
   let server: Server;
   let base: string;
@@ -50,6 +61,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     vi.stubEnv("OPERATOR_ID", "0.0.3001");
     vi.stubEnv("OPERATOR_KEY", PrivateKey.generateECDSA().toStringRaw());
     vi.stubEnv("FACILITATOR_URL", "https://facilitator.example");
+    vi.stubEnv("HCS_TOPIC_ID", identityTopic);
     vi.resetModules();
     vi.stubGlobal("fetch", ((url: RequestInfo | URL, init?: RequestInit) => {
       if (String(url) === `https://testnet.mirrornode.hedera.com/api/v1/accounts/${account}`) {
@@ -78,6 +90,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     sql = db.sql;
     await db.applySchema();
     (await import("../apps/market/src/agent.ts")).mountAgentPages(app);
+    (await import("../apps/market/src/identity.ts")).mountIdentityResolver(app);
     (await import("../apps/market/src/oauth.ts")).mountOAuth(app);
     (await import("../apps/market/src/mcp.ts")).mountMcp(app);
   });
@@ -88,6 +101,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     server?.close();
     if (!sql) return;
     try {
+      await sql`DELETE FROM outbox WHERE payload->>'uaid' = ${agentIdentity(identityAccount).uaid}`;
       const [profile] = await sql`SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account}`;
       if (profile) {
         await sql`DELETE FROM purchases WHERE profile_id = ${profile.profile_id}`;
@@ -240,6 +254,55 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     expect(await toolJson(secondClient, "wallet_status")).toMatchObject({ accountId: "0.0.8001" });
     await firstClient.close();
     await secondClient.close();
+  });
+
+  it("publishes only an owner-approved identity and resolves it after the HCS receipt", async () => {
+    const connected = await connect("Identity test", "https://client.example/identity", "none");
+    const client = await mcp(connected.access_token);
+    try {
+      const [profile] = await sql`SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account}`;
+      await sql`UPDATE profiles SET wallet_state = 'ready', hedera_account = ${identityAccount} WHERE id = ${profile.profile_id}`;
+      const { uaid, data } = agentIdentity(identityAccount);
+      const resolve = () => get(`/agents/${identityAccount}`);
+      expect(await toolJson(client, "wallet_status")).toMatchObject({ identity: { uaid, publication: "private", publicUrl: null } });
+      expect((await resolve()).status).toBe(404);
+      expect((await post("/agent/identity", {})).status).toBe(401);
+      expect((await post("/agent/identity", {}, connected.ownerCookie, "https://elsewhere.example")).status).toBe(403);
+
+      const publish = () => post("/agent/identity", {}, connected.ownerCookie);
+      const [first, second] = await Promise.all([publish(), publish()]);
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(await first.json()).toMatchObject({ uaid, publication: "pending", publicUrl: null });
+      expect((await resolve()).status).toBe(404);
+      const rows = await sql`SELECT event_id, payload FROM outbox WHERE payload->>'uaid' = ${uaid}`;
+      expect(rows).toHaveLength(1);
+      expect(rows[0].payload).toEqual({
+        v: 1, type: "agent.identity.published", eventId: rows[0].event_id, ts: expect.any(String),
+        uaid, accountId: identityAccount, topicId: identityTopic,
+      });
+
+      await sql`UPDATE outbox SET attempts = ${HCS_MAX_ATTEMPTS}, last_error = 'unavailable' WHERE event_id = ${rows[0].event_id}`;
+      expect(await toolJson(client, "wallet_status")).toMatchObject({ identity: { uaid, publication: "failed" } });
+      expect(await (await publish()).json()).toMatchObject({ uaid, publication: "pending" });
+      expect(await sql`SELECT attempts, last_error FROM outbox WHERE event_id = ${rows[0].event_id}`)
+        .toEqual([{ attempts: 0, last_error: null }]);
+
+      // Represent the worker's consensus receipt without writing to Hedera from the test.
+      await sql`UPDATE outbox SET seq = 42, published_at = now() WHERE event_id = ${rows[0].event_id}`;
+      expect(await (await resolve()).json()).toEqual({
+        id: uaid, resolved: true, accountId: identityAccount, agentData: data,
+        service: [{ type: "MCPService", serviceEndpoint: `${base}/mcp` }],
+        attestation: {
+          topicId: identityTopic, sequence: "42", hashscanUrl: `https://hashscan.io/testnet/topic/${identityTopic}`,
+          mirrorMessageUrl: `https://testnet.mirrornode.hedera.com/api/v1/topics/${identityTopic}/messages/42`,
+        },
+      });
+      expect(await toolJson(client, "wallet_status")).toMatchObject({
+        identity: { uaid, publication: "published", publicUrl: `${base}/agents/${identityAccount}` },
+      });
+      expect(await (await publish()).json()).toMatchObject({ uaid, publication: "published" });
+    } finally { await client.close(); }
   });
 
   it("requires owner approval for a deposit and keeps its source, destination and transaction fixed", async () => {

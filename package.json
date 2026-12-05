@@ -31,6 +31,7 @@
     "@x402/extensions": "2.33.0",
     "@x402/hedera": "2.33.0",
     "ajv": "8",
+    "bs58": "6.0.0",
     "express": "^5.1.0",
     "postgres": "3",
     "qrcode": "1.5.4",

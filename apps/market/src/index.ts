@@ -5,6 +5,7 @@ import { applySchema, sql } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
 import { addListing, createMerchant, disableListing, merchantByToken, searchListings, verifyMerchant } from "./catalog.ts";
 import { kickHcs, startHcsWorker } from "./hcs.ts";
+import { mountIdentityResolver } from "./identity.ts";
 import { purgeExpired } from "./oauth.ts";
 import { refreshBazaar } from "./discovery.ts";
 import { bearer, mountMcp } from "./mcp.ts";
@@ -18,7 +19,7 @@ import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts"
 const app = express();
 app.disable("x-powered-by");
 app.use(apiHeaders);
-app.use(["/listings", "/audit", "/health"], publicCors);
+app.use(["/listings", "/audit", "/health", "/agents"], publicCors);
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "100kb" }));
 app.use((req, _res, next) => { req.body ??= {}; next(); }); // missing body: handlers see {} and answer 400, not a TypeError 500
@@ -102,6 +103,7 @@ app.get("/health", async (req, res) => {
 });
 
 // Public catalog
+mountIdentityResolver(app);
 // Public audit trail: the HCS topic every listing change and settlement is posted to.
 // Cached so judges and monitors polling it do not keep Neon awake.
 let audit: { at: number; value: unknown } | undefined;

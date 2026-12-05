@@ -78,6 +78,17 @@ export function renderDashboard(projectId: string) {
       <button id="copy-account" type="button">Copy address</button><a id="wallet-explorer" href="#">Open in HashScan</a>
     </div>
     <p class="funding" id="wallet-funding" hidden>Send testnet USDC (<code>${USDC}</code>) to this account or <a href="https://faucet.circle.com/">use the Circle faucet</a>.</p>
+    <div class="wallet-identity" id="wallet-identity" hidden>
+      <h3>HCS-14 agent identity</h3>
+      <code id="identity-uaid"></code>
+      <p class="funding" id="identity-status"></p>
+      <div class="actions">
+        <button id="identity-copy" type="button">Copy UAID</button>
+        <button id="identity-publish" type="button" hidden>Publish on Hedera</button>
+        <button id="identity-check" type="button" hidden>Check status</button>
+        <a id="identity-public" href="#" hidden>View public record</a>
+      </div>
+    </div>
     <button class="primary" id="provision" type="button" hidden>Create spending wallet</button>
   </section>
   <section class="panel budget-panel" aria-labelledby="budget-title">
