@@ -26,11 +26,15 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
   const app = express(), laptop = express();
   app.use(express.json());
   laptop.use(express.json());
-  let calls = 0, settlements = 0, allowVerify = true, healthy = true;
+  let calls = 0, settlements = 0, allowVerify = true, healthy = true, x402 = false;
   laptop.get("/health", (_req, res) => res.sendStatus(healthy ? 204 : 503));
+  // The seller's own API: an ordinary @market/merchant x402 route using the facilitator.
+  const supported = { kinds: [{ x402Version: 2, scheme: "exact", network: "hedera:testnet", extra: { feePayer: "0.0.9510357" } }], extensions: ["bazaar"], signers: {} };
+  let paid: express.Router;
+  laptop.use((req, res, next) => x402 ? paid(req, res, next) : next());
   laptop.post("/export", (req, res) => {
     calls++;
-    expect(req.headers["payment-signature"]).toBeUndefined();
+    if (x402) expect(req.headers["payment-signature"]).toMatch(/^[A-Za-z0-9+/=]+$/);
     if (req.body.text === "fail") res.redirect("/private");
     else res.json({ exported: req.body.text });
   });
@@ -45,6 +49,14 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
   vi.stubEnv("TESTBUYER_ID", "0.0.1001");
   vi.stubEnv("TESTBUYER_KEY", PrivateKey.generateECDSA().toStringRaw());
   const { mountLocalRelay } = await import("../apps/market/src/local-relay.ts");
+  const { marketRoutes } = await import("../packages/merchant/src/index.ts");
+  paid = marketRoutes({ payTo: "0.0.7777", facilitator: {
+    getSupported: async () => supported,
+    verify: async () => ({ isValid: allowVerify, payer: "0.0.1001" }),
+    settle: async () => { settlements++; return { success: true, transaction: "mock", network: "hedera:testnet" }; },
+  } as any, routes: { "POST /export": { name: "CSV Export", description: "Echo input", price: "$0.01",
+    input: { text: "demo" }, inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    outputExample: { exported: "demo" } } } });
   const { prepareShare, publishShare, getShare, changeShare } = await import("../apps/market/src/local-shares.ts");
   const { searchListings } = await import("../apps/market/src/catalog.ts");
   const { getOrCreateProfile, walletIssuer, callService } = await import("../apps/market/src/signer.ts");
@@ -52,15 +64,10 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
   const { sql, applySchema } = await import("../packages/shared/src/db.ts");
   const { sha256 } = await import("../packages/shared/src/canon.ts");
   await applySchema();
-  const supported = { kinds: [{ x402Version: 2, scheme: "exact", network: "hedera:testnet", extra: { feePayer: "0.0.9510357" } }], extensions: ["bazaar"], signers: {} };
   app.get("/supported", (_, res) => res.json(supported));
-  mountLocalRelay(app, {
-    getSupported: async () => supported,
-    verify: async () => ({ isValid: allowVerify, payer: "0.0.1001" }),
-    settle: async () => { settlements++; return { success: true, transaction: "mock", network: "hedera:testnet" }; },
-  } as any);
+  mountLocalRelay(app);
   const profile = await getOrCreateProfile(walletIssuer, "hedera:testnet:0.0." + Date.now());
-  const config = { port, path: "/export", payout: "owner", name: "Export", description: "Echo input", example: { text: "demo" } };
+  const config = { port, path: "/export", name: "Laptop Tools" };
   const draft = await prepareShare(profile, config);
   const { id, url, serviceId } = draft;
   const start = () => spawn(process.execPath, ["apps/market/public/local-connector.mjs", origin, id, String(port), "/export", "/health"],
@@ -92,22 +99,32 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
     expect((await pair("h402_owner=" + session, origin)).status).toBe(200);
     await expect(changeShare({ ...profile, id: "-1" }, id, { action: "pause" })).rejects.toThrow();
     await waitOnline();
-    expect((await publishShare(profile, id)).publication).toBe("active");
+    // A plain JSON API is not an x402 endpoint, so it cannot be listed.
+    await expect(publishShare(profile, id)).rejects.toThrow(/expected 402/);
     expect(calls).toBe(1);
+    await sql`UPDATE local_shares SET last_test = NULL WHERE id = ${id}`;
+    x402 = true;
+    const listed = await publishShare(profile, id);
+    expect(listed).toMatchObject({ publication: "active", terms: { name: "CSV Export", priceUsd: 0.01, payTo: "0.0.7777" } });
+    expect(settlements).toBe(1);
+    expect(calls).toBe(2);
     const buyer = httpClientFor("0.0.1001", PrivateKey.generateECDSA());
     const quote = await fetchQuote(buyer, url, "POST", {});
-    expect(calls).toBe(1);
+    expect(quote.resource.url).toBe(url);
+    expect(quote.accepts[0]).toMatchObject({ payTo: "0.0.7777", amount: "10000", network: "hedera:testnet" });
+    expect(calls).toBe(2);
     const sign = () => signQuote(buyer, quote, quote.accepts[0]);
     const signed = await sign();
     const buy = (text = "ok", payment = signed) => sendSigned(buyer, url, "POST", { text }, payment);
     allowVerify = false;
-    expect((await buy()).status).toBe(402);
+    expect((await buy("ok", await sign())).status).toBe(402);
     allowVerify = true;
-    expect((await buy()).result).toEqual({ exported: "ok" });
+    const bought = await buy();
+    expect(bought.result).toEqual({ exported: "ok" });
+    expect(bought.settle?.success).toBe(true);
     expect((await buy()).status).toBe(409);
     expect((await buy("fail", await sign())).status).toBe(502);
-    expect(settlements).toBe(2);
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
     healthy = false;
     await vi.waitFor(async () => expect(availability(await getShare(id))).toBe("offline"), { timeout: 14000 });
     expect((await fetch(url, { method: "POST" })).status).toBe(503);
@@ -120,7 +137,7 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
     child = start();
     await waitOnline();
     expect(await publishShare(profile, id)).toMatchObject({ serviceId, url, publication: "active" });
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
     await changeShare(profile, id, { action: "pause" });
     expect((await fetch(url, { method: "POST" })).status).toBe(503);
     await changeShare(profile, id, { action: "resume" });

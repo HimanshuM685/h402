@@ -38,26 +38,40 @@ function deviceKey(config) {
   return key;
 }
 
-// Fixed loopback target. node:http does not follow redirects. No inbound headers are copied.
+// Fixed loopback target. node:http does not follow redirects. Only the buyer's PAYMENT-SIGNATURE is copied in,
+// and only the JSON body plus the x402 PAYMENT-REQUIRED and PAYMENT-RESPONSE headers go back to the relay.
+const x402Header = /^[A-Za-z0-9+/=_-]{1,16384}$/;
 export async function localCall(config, job) {
   const data = job ? JSON.stringify(job.body) : undefined;
-  if (job && (!data || Buffer.byteLength(data) > 16384 || !Number.isFinite(job.deadline) || job.deadline <= Date.now()))
-    throw new Error("Invalid or stale job.");
+  const payment = job?.headers?.["payment-signature"];
+  if (job && (!data || Buffer.byteLength(data) > 16384 || !Number.isFinite(job.deadline) || job.deadline <= Date.now() ||
+      (payment !== undefined && !x402Header.test(payment)))) throw new Error("Invalid or stale job.");
   const res = await new Promise((resolve, reject) => {
     const req = request({
       hostname: "127.0.0.1", port: config.port, agent: false, method: job ? "POST" : "GET",
       path: job ? config.path : config.health_path,
-      headers: job ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {},
+      headers: job ? { "Content-Type": "application/json", "Accept": "application/json", "Content-Length": Buffer.byteLength(data),
+        ...(payment ? { "PAYMENT-SIGNATURE": payment } : {}) } : {},
       signal: AbortSignal.timeout(job ? Math.max(1, Math.min(15000, job.deadline - Date.now())) : 2000),
     }, resolve);
     req.on("error", reject);
     req.end(data);
   });
-  if (res.statusCode < 200 || res.statusCode >= 300) { res.destroy(); throw new Error("Local API unavailable."); }
-  if (!job) { res.destroy(); return; }
-  if (!/^application\/json(?:;|$)/i.test(res.headers["content-type"] ?? "")) {
+  if (!job) {
     res.destroy();
-    throw new Error("Expected JSON.");
+    if (res.statusCode < 200 || res.statusCode >= 300) throw new Error("Local API unavailable.");
+    return;
+  }
+  if (res.statusCode < 200 || (res.statusCode >= 300 && res.statusCode < 400) || res.statusCode > 599) {
+    res.destroy();
+    throw new Error("Redirects are not relayed.");
+  }
+  const headers = {};
+  for (const name of ["payment-required", "payment-response"]) {
+    const value = res.headers[name];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || !x402Header.test(value)) { res.destroy(); throw new Error("Invalid x402 header."); }
+    headers[name] = value;
   }
   const chunks = [];
   let size = 0;
@@ -66,15 +80,18 @@ export async function localCall(config, job) {
     if (size > 65536) throw new Error("Local response too large.");
     chunks.push(chunk);
   }
-  const result = JSON.parse(Buffer.concat(chunks).toString());
-  if (!result || typeof result !== "object") throw new Error("Expected JSON object or array.");
-  return result;
+  const body = Buffer.concat(chunks).toString();
+  if (body) {
+    if (!/^application\/json(?:;|$)/i.test(res.headers["content-type"] ?? "")) throw new Error("Expected JSON.");
+    JSON.parse(body);
+  }
+  return { status: res.statusCode, headers, body };
 }
 
 async function start(config) {
   const { origin, id, ...target } = config;
   const secret = deviceKey(config);
-  console.log(`Share ${origin}/share/${id} → POST 127.0.0.1:${target.port}${target.path} (health GET ${target.health_path}).`);
+  console.log(`Share ${origin}/share/${id} → x402 POST 127.0.0.1:${target.port}${target.path} (health GET ${target.health_path}).`);
   console.log(`Pair only in your own wallet settings at ${origin}/agent#local-${id}\nDevice fingerprint: ${digest(secret)}\nCtrl-C to disconnect.`);
 
   let generation, lastState, checked = 0, healthy = false;

@@ -2,41 +2,33 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type express from "express";
 import { z } from "zod";
-import { decodePaymentSignatureHeader } from "@x402/core/http";
+import { decodePaymentRequiredHeader, decodePaymentSignatureHeader, encodePaymentRequiredHeader } from "@x402/core/http";
 import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/hedera";
-import { marketRoutes, type MarketRoutesConfig } from "../../../packages/merchant/src/index.ts";
 import { USDC } from "../../../packages/shared/src/pins.ts";
-import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
+import { sha256 } from "../../../packages/shared/src/canon.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { browserHeaders, ownerProfile, sameOrigin } from "./oauth.ts";
 import { availability, relayInstance } from "./local-status.ts";
-import { changeSchema, changeShare, getShare, shares, type Config, type Share } from "./local-shares.ts";
+import { changeSchema, changeShare, getShare, shares, type Share } from "./local-shares.ts";
 
-function schemaFor(c: Config) {
-  return {
-    type: "object", additionalProperties: false, required: Object.keys(c.example),
-    properties: Object.fromEntries(Object.entries(c.example).map(([key, value]) => [key, { type: typeof value }])),
-  };
-}
-
-function validBody(c: Config, body: any) {
-  return body && typeof body === "object" && !Array.isArray(body) &&
-    Buffer.byteLength(JSON.stringify(body)) <= 16384 &&
-    Object.keys(body).length === Object.keys(c.example).length &&
-    Object.entries(c.example).every(([k, v]) => Object.hasOwn(body, k) && typeof body[k] === typeof v &&
-      (typeof v !== "number" || Number.isFinite(body[k])));
-}
+// The laptop's x402 API charges the buyer through the facilitator. The relay only carries these headers.
+const header = z.string().max(16384).regex(/^[A-Za-z0-9+/=_-]+$/);
+const reply = z.strictObject({
+  status: z.number().int().min(200).max(599).refine(s => s < 300 || s >= 400),
+  headers: z.strictObject({ "payment-required": header.optional(), "payment-response": header.optional() }),
+  body: z.string().max(65536),
+});
+type Reply = z.infer<typeof reply>;
 
 type Job = {
-  id: string; body: unknown; generation: string; delivered: boolean; deadline: number;
-  finish: (result?: unknown) => void;
+  id: string; body: unknown; headers: Record<string, string>; generation: string; delivered: boolean; deadline: number;
+  finish: (result?: Reply) => void;
 };
 const uuid = (req: express.Request) => z.uuid().safeParse(req.params.id).data;
 
-export function mountLocalRelay(app: express.Express, facilitator?: MarketRoutesConfig["facilitator"]) {
+export function mountLocalRelay(app: express.Express) {
   const recent = new Map<string, { count: number; until: number }>();
   const jobs = new Map<string, Job>();
-  const gates = new Map<string, express.Router>();
 
   app.get("/local-connector.mjs", (_req, res) => {
     res.download(fileURLToPath(new URL("../public/local-connector.mjs", import.meta.url)), "local-connector.mjs");
@@ -59,8 +51,8 @@ export function mountLocalRelay(app: express.Express, facilitator?: MarketRoutes
     } catch { res.status(409).json({ error: "Cannot change this share. Check the owner and pairing." }); }
   });
 
-  // Outbound HTTPS polling works through the same reverse proxy as the MCP.
-  // The device gets JSON data only. No URL, method, buyer headers or credentials travel to the laptop.
+  // Outbound HTTPS polling works through the same reverse proxy as the MCP. The device gets the JSON body and,
+  // for a purchase, the buyer's PAYMENT-SIGNATURE. No URL, method, other headers or credentials travel to the laptop.
   app.post("/local-device/:id", async (req, res) => {
     res.set("Cache-Control", "no-store");
     const id = uuid(req);
@@ -79,8 +71,8 @@ export function mountLocalRelay(app: express.Express, facilitator?: MarketRoutes
       const job = jobs.get(id);
       if (!job?.delivered || job.id !== body.job || job.generation !== row.generation ||
           job.deadline <= Date.now() || availability(row) !== "online") { res.sendStatus(409); return; }
-      job.finish(body.ok === true && body.result && typeof body.result === "object" &&
-        Buffer.byteLength(JSON.stringify(body.result)) <= 65536 ? body.result : undefined);
+      const result = body.ok === true ? reply.safeParse(body.result).data : undefined;
+      job.finish(result && (!result.body || isJson(result.body)) ? result : undefined);
       res.json({ received: true });
       return;
     }
@@ -93,61 +85,81 @@ export function mountLocalRelay(app: express.Express, facilitator?: MarketRoutes
     if (job && (!body.healthy || job.generation !== row.generation)) job.finish();
     else if (job && !job.delivered && job.deadline > Date.now()) {
       job.delivered = true;
-      res.json({ state: "online", job: job.id, body: job.body, deadline: job.deadline });
+      res.json({ state: "online", job: job.id, body: job.body, headers: job.headers, deadline: job.deadline });
       return;
     }
     res.json({ state: body.healthy ? "online" : "offline" });
   });
 
-  app.post("/share/:id", async (req, res, next) => {
+  app.post("/share/:id", async (req, res) => {
     res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     const id = uuid(req);
     const row = id ? await getShare(id) : undefined;
     if (!row || !["active", "verifying"].includes(row.publication)) { res.sendStatus(404); return; }
-    // Exact route match prevents a middleware miss (e.g. trailing slash, query or encoded path).
+    // Exact route match keeps the quoted resource and the forwarded route identical.
     const url = new URL(row.url);
     if (req.originalUrl !== url.pathname || req.headers.host !== url.host || req.protocol !== url.protocol.slice(0, -1)) {
       res.sendStatus(400); return;
     }
     if (availability(row) !== "online") { res.status(503).json({ error: "Local merchant unavailable." }); return; }
-    if (jobs.has(row.id) || jobs.size >= 128) { res.sendStatus(429); return; }
-    const window = recent.get(row.id);
-    if (window && window.until > Date.now() && window.count >= 12) { res.sendStatus(429); return; }
-    const c = row.config;
-    let gate = gates.get(row.id);
-    if (!gate) {
-      if (gates.size >= 256) gates.delete(gates.keys().next().value!);
-      gate = marketRoutes({ payTo: c.payTo, facilitator, routes: {
-        [`POST ${url.pathname}`]: { name: c.name, description: c.description, price: `$${c.price}`,
-          input: c.example, inputSchema: schemaFor(c), outputExample: {} },
-      } });
-      gates.set(row.id, gate);
+    const body = req.body ?? {};
+    if (typeof body !== "object" || Buffer.byteLength(JSON.stringify(body)) > 16384) {
+      res.status(422).json({ error: "Send a JSON body up to 16 KiB." }); return;
     }
-    res.locals.share = row;
-    gate(req, res, next);
-  }, async (req, res) => {
-    const row: Share = res.locals.share;
-    if (!validBody(row.config, req.body)) { res.status(422).json({ error: "Invalid input." }); return; }
-    let key: string;
-    try {
-      const payload = decodePaymentSignatureHeader(req.get("payment-signature") ?? "");
-      if (payload.resource?.url !== row.url) throw new Error();
-      const tx = inspectHederaTransaction(extractTransactionFromPayload(payload.payload as any));
-      if (row.publication === "verifying" &&
-          (canonical(req.body) !== canonical(row.config.example) ||
-          !tx.tokenTransfers[USDC]?.some(t => t.accountId === process.env.TESTBUYER_ID && BigInt(t.amount) < 0n))) {
-        res.sendStatus(403);
-        return;
+    if (busy(row)) { res.sendStatus(429); return; }
+    const payment = req.get("payment-signature");
+    const headers: Record<string, string> = {};
+    if (payment !== undefined) {
+      let key: string;
+      try {
+        if (!header.safeParse(payment).success) throw new Error();
+        const payload = decodePaymentSignatureHeader(payment);
+        const tx = inspectHederaTransaction(extractTransactionFromPayload(payload.payload as any));
+        // Until the route is listed, only the market's test buyer may pay it.
+        if (row.publication === "verifying" &&
+            !tx.tokenTransfers[USDC]?.some(t => t.accountId === process.env.TESTBUYER_ID && BigInt(t.amount) < 0n)) {
+          res.sendStatus(403); return;
+        }
+        key = tx.transactionId;
+      } catch { res.status(400).json({ error: "Invalid PAYMENT-SIGNATURE." }); return; }
+      // A signed transfer reaches the laptop at most once, so a replay cannot buy a second execution.
+      const [claim] = await sql`INSERT INTO local_payment_claims (payment_key, share_id)
+        SELECT ${key}, id FROM local_shares WHERE id = ${row.id} AND generation = ${row.generation}
+        AND NOT paused AND healthy AND relay_instance = ${relayInstance} AND last_online > now() - interval '30 seconds'
+        AND expires_at > now() ON CONFLICT DO NOTHING RETURNING share_id`;
+      if (!claim) { res.sendStatus(409); return; }
+      headers["payment-signature"] = payment;
+    }
+    if (busy(row)) { res.sendStatus(429); return; }
+    const { id: shareId, generation } = row;
+    recent.get(shareId)!.count++;
+    const result = await new Promise<Reply | undefined>(resolve => {
+      const timer = setTimeout(() => finish(), 25_000);
+      function finish(value?: Reply) {
+        clearTimeout(timer);
+        jobs.delete(shareId);
+        resolve(value);
       }
-      key = tx.transactionId;
-    } catch { res.sendStatus(400); return; }
-    // Re-check after facilitator verification. A signed transfer can fund at most one local execution.
-    const [claim] = await sql`INSERT INTO local_payment_claims (payment_key, share_id)
-      SELECT ${key}, id FROM local_shares WHERE id = ${row.id} AND generation = ${row.generation}
-      AND NOT paused AND healthy AND relay_instance = ${relayInstance} AND last_online > now() - interval '30 seconds'
-      AND expires_at > now() ON CONFLICT DO NOTHING RETURNING share_id`;
-    if (!claim) { res.sendStatus(409); return; }
-    if (jobs.has(row.id) || jobs.size >= 128) { res.sendStatus(429); return; }
+      jobs.set(shareId, { id: randomUUID(), body, headers, generation,
+        delivered: false, deadline: Date.now() + 25_000, finish });
+    });
+    if (!result) { res.status(502).json({ error: "Local execution unavailable or failed." }); return; }
+    if (result.headers["payment-response"]) res.set("PAYMENT-RESPONSE", result.headers["payment-response"]);
+    const quoted = result.headers["payment-required"];
+    if (quoted) {
+      try {
+        // The laptop quotes its loopback URL. Buyers see the public share URL instead.
+        const required = decodePaymentRequiredHeader(quoted);
+        res.set("PAYMENT-REQUIRED", encodePaymentRequiredHeader({ ...required, resource: { ...required.resource, url: row.url } }));
+      } catch { res.status(502).json({ error: "Local API sent an invalid x402 quote." }); return; }
+    }
+    if (!result.body) { res.status(result.status).end(); return; }
+    res.status(result.status).type("application/json").send(result.body);
+  });
+
+  // One outstanding job per share, at most 128 overall, and 30 forwarded requests per share per minute.
+  function busy(row: Share) {
+    if (jobs.has(row.id) || jobs.size >= 128) return true;
     let window = recent.get(row.id);
     if (!window || window.until <= Date.now()) {
       window = { count: 0, until: Date.now() + 60_000 };
@@ -155,19 +167,10 @@ export function mountLocalRelay(app: express.Express, facilitator?: MarketRoutes
       const current = window;
       setTimeout(() => { if (recent.get(row.id) === current) recent.delete(row.id); }, 60_000).unref();
     }
-    if (window.count >= 12) { res.sendStatus(429); return; }
-    window.count++;
-    const result = await new Promise<unknown>(resolve => {
-      const timer = setTimeout(() => finish(), 25_000);
-      function finish(value?: unknown) {
-        clearTimeout(timer);
-        jobs.delete(row.id);
-        resolve(value);
-      }
-      jobs.set(row.id, { id: randomUUID(), body: req.body, generation: row.generation,
-        delivered: false, deadline: Date.now() + 25_000, finish });
-    });
-    if (result === undefined) { res.status(502).json({ error: "Local execution unavailable or failed." }); return; }
-    res.json(result);
-  });
+    return window.count >= 30;
+  }
+}
+
+function isJson(text: string) {
+  try { JSON.parse(text); return true; } catch { return false; }
 }

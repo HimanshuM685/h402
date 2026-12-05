@@ -417,7 +417,7 @@ async function showShares(scroll = false) {
   const entries = await request<ShareView[]>("/agent/shares");
   setList("local-shares", entries.map(s => {
     const c = s.config;
-    const { item, actions } = record(c.name, c.description, s.url);
+    const { item, actions } = record(s.terms?.name ?? c.name, s.terms?.description ?? "Your own x402 API, relayed from this device.", s.url);
     item.id = "local-" + s.id;
     const info = item.firstElementChild!;
     const line = (value: string, className = "record-detail") => {
@@ -430,8 +430,8 @@ async function showShares(scroll = false) {
     const label = s.paired ? s.status : "Needs pairing";
     line(`${label} · ${s.publication === "active" ? "Listed" : "Awaiting verification"}`, "share-state").dataset.state = s.status;
     line(`POST 127.0.0.1:${c.port}${c.path} · Health GET ${c.health_path}`, "record-route");
-    line(`${money(c.price)} per call on testnet → ${c.payout} wallet ${c.payTo}`);
-    line("Public test input " + JSON.stringify(c.example), "record-route");
+    line(s.terms ? `${money(s.terms.priceUsd)} per call on testnet → ${s.terms.payTo}, as quoted by your API`
+      : "Price and payout come from your API's x402 quote once verified.");
     if (s.expiresAt) line("Permission expires " + new Date(s.expiresAt).toLocaleString());
     const change = async (name: string, fingerprint?: string) => {
       await request("/agent/shares/" + s.id, { action: name, fingerprint });

@@ -34,36 +34,39 @@ The updated directory was checked in desktop and narrow browser layouts. Wallet 
 
 ### Local merchant implementation plan
 
-A seller can ask a terminal-capable MCP client to share one JSON API from their laptop. h4o2 hosts the public URL and handles x402. The seller runs the application and pays its compute costs. No external tunnel provider or router changes are required.
+A seller can ask a terminal-capable MCP client to share one x402 API from their laptop. The API charges buyers itself through the facilitator on Hedera testnet. h4o2 hosts a stable public URL, passes requests and payment headers through, and lists the route only after a real test purchase settles. The seller runs the application and pays its compute costs. No external tunnel provider or router changes are required.
 
-- [x] Persist one stable public URL per share, linked to the wallet-authenticated profile. Bind the payout to the owner or agent wallet and require browser approval.
+- [x] Persist one stable public URL per share, linked to the wallet-authenticated profile, and require browser approval.
 - [x] Pair a first-party Node connector by fingerprint. Relay only one approved loopback POST path over outbound HTTPS. Check a separate read-only health path and expire stale connections.
-- [x] Verify the route through a capped test purchase. Block new purchases while offline or paused, reject replays and settle only successful responses.
 - [x] Add MCP tools, owner controls, per-endpoint availability, merchant summaries and setup instructions.
-- [x] Test disconnection, reconnection, pause, revocation, payment gating and access boundaries locally.
+- [x] Test disconnection, reconnection, pause, revocation and access boundaries locally.
+- [x] Require the local API to be an x402 v2 endpoint: `exact` scheme, `hedera:testnet`, USDC `0.0.429274`, Bazaar metadata and a fee payer from the configured facilitator. Price and payee come from the API, not from the share.
+- [x] Turn the relay into a pass-through. Forward `PAYMENT-SIGNATURE` to the laptop and return the API's status, `PAYMENT-REQUIRED`, `PAYMENT-RESPONSE` and JSON body. Rewrite the quoted resource URL to the public share URL. Keep one-time payment claims, rate limits and the verification-only test buyer.
+- [x] Document the endpoint requirements in the MCP seller guide and the public MCP docs.
+- [x] Test with a local `@market/merchant` API behind the connector and a simulated facilitator.
 - [ ] Verify a paid laptop call through the deployed facilitator and a real wallet.
 
 #### Seller flow
 
-> Share my local POST /export on port 8080 as CSV Export. Check GET /health, charge 0.01 testnet USDC and pay my agent wallet. Use {"text":"Sample"} as the public test input.
+> My x402 API is running on port 8080. Share POST /export with GET /health as Laptop Tools, then publish it once I approve the device.
 
-1. Connect the wallet-authenticated MCP and run the API on IPv4 loopback. Choose the verified owner or provisioned agent wallet as the USDC payee. The payout wallet groups listings into a merchant profile.
-2. The agent calls `prepare_local_share`. The draft reserves a stable URL under `/share/<id>`. Identical drafts reuse the same URL. No request is forwarded until the owner pairs a device and verification begins.
+1. Build the API as an x402 v2 endpoint with `marketRoutes()` from `@market/merchant`, or with `@x402/express` and `@x402/hedera`. It must quote `exact` on `hedera:testnet` in USDC `0.0.429274`, settle through the facilitator at `https://hedera.007575.xyz`, publish Bazaar metadata with a safe example input, and serve a free GET health route. Its `payTo` receives every payment and groups listings into a merchant profile. The full checklist is in the [seller guide](apps/market/docs/merchant.md#requirements-for-a-local-endpoint).
+2. Run the API on IPv4 loopback and connect the wallet-authenticated MCP. The agent calls `prepare_local_share` with a merchant name, port, paid path and health path. The draft reserves a stable URL under `/share/<id>`. Identical drafts reuse the same URL. No request is forwarded until the owner pairs a device.
 3. With permission, the client starts the first-party [Node connector](apps/market/public/local-connector.mjs) on the seller's laptop. A chat-only client shows the download and command for the owner to run. Node.js 22+ is required.
-4. The owner checks the route, health path, payout, price and public example under **Agent settings → Local endpoints**. Paste the fingerprint displayed by the local process and approve sharing for 24 hours. The MCP cannot pair or resume a device.
-5. Once online, `publish_local_share` runs a paid test using the market's test buyer. After success the route appears on the merchant profile and in MCP search. The default test purchase ceiling and facilitator minimum are both 0.01 USDC.
+4. The owner checks the route and health path under **Agent settings → Local endpoints**. Paste the fingerprint displayed by the local process and approve sharing for 24 hours. The MCP cannot pair or resume a device.
+5. Once online, `publish_local_share` fetches the API's live 402 through the public URL. It requires the pinned terms, Bazaar metadata and a fee payer advertised by the configured facilitator. The market's test buyer then pays for the Bazaar example, and the API settles it through the facilitator. A plain JSON API, another network or another facilitator is rejected. After success the route appears on the merchant profile and in MCP search with the API's own price and payee. The default test purchase ceiling and facilitator minimum are both 0.01 USDC.
 6. Stop the process or go offline to interrupt service. Restart the same command on the same laptop to reconnect. Use `pause_local_share` to keep it paused until the owner resumes. Revoke the device in settings to remove its access. Listings and past receipts remain visible. The website identifies each local endpoint and summarizes only the local endpoints for merchants with mixed hosting.
 
 #### Relay and deployment
 
 - **Hosting.** Deploy the market API and frontend from the same revision. Use one market process, PostgreSQL, wallet OAuth, a funded test buyer and the configured facilitator. Set a stable HTTPS `PUBLIC_URL` and preserve the public Host and forwarded protocol. The market must be able to reach its own public URL for verification. The schema applies on startup. No new daemon, wildcard DNS, inbound laptop port or third-party tunnel account is needed.
-- **Device.** A random credential per share and target lives under `~/.h4o2` with private POSIX permissions. On Windows, restrict the user folder with OS permissions. PostgreSQL stores the SHA-256 fingerprint. The agent ID identifies the owner profile and cannot authorize a connector. Terms are fixed. A new route, price or payee needs a new share.
+- **Device.** A random credential per share and target lives under `~/.h4o2` with private POSIX permissions. On Windows, restrict the user folder with OS permissions. PostgreSQL stores the SHA-256 fingerprint. The agent ID identifies the owner profile and cannot authorize a connector. Terms are fixed. A new route, price or payee needs a new share and test purchase.
 - **Availability.** The connector polls outbound over HTTPS about every two seconds when idle and checks the approved GET health path about every ten seconds. A clean shutdown reports offline. A lost connection expires after 30 seconds. Marketplace pages with local listings refresh every 15 seconds while visible. Renew expired permission in owner settings. No automatic startup is installed.
-- **Execution.** The relay checks payment authorization, claims the Hedera transaction ID once, then forwards JSON through the connector to one fixed POST path. It doesn't forward buyer headers or follow redirects. A successful JSON result is required for settlement. The market can see request and response data. The seller bears compute costs even if settlement fails.
-- **Limits.** Up to ten shares per profile, eight required primitive input fields, 16 KiB requests, 64 KiB JSON responses, a 15-second local execution timeout and one outstanding job per share. Each share is limited to 12 dispatches per one-minute window on the current process. Use safe, idempotent handlers. A disconnect, timeout or pause cannot undo work already dispatched. Keep private files and credentials out of reach of the handler. The health check cannot prove which program is listening on that port.
+- **Execution.** The local API verifies and settles payments through the facilitator, so revenue goes straight to its `payTo`. The relay decodes any `PAYMENT-SIGNATURE`, claims its Hedera transaction ID once, and forwards the JSON body and that header to one fixed POST path. It returns the API's status, JSON body, `PAYMENT-REQUIRED` and `PAYMENT-RESPONSE`, and rewrites the quoted resource URL to the public share URL. No other headers travel in either direction, and redirects are refused. Before listing, only the market test buyer can pay. The market can see request and response data.
+- **Limits.** Up to ten shares per profile, 16 KiB requests, 64 KiB JSON responses, a 15-second local execution timeout and one outstanding job per share. Each share is limited to 30 forwarded requests (quotes and purchases) per one-minute window on the current process. Use safe, idempotent handlers. A disconnect, timeout or pause cannot undo work already dispatched. Keep private files and credentials out of reach of the handler. The health check cannot prove which program is listening on that port.
 - **Before scaling.** The in-flight queue belongs to one process. Add a shared queue, per-seller rate limits and operational abuse controls before running multiple replicas or opening a large public rollout.
 
-See the [seller guide](apps/market/docs/merchant.md) and [connector integration test](test/local-relay.test.ts). The local tests use real loopback HTTP, PostgreSQL and signed payment payloads with a simulated facilitator. A hosted testnet run is still pending.
+See the [seller guide](apps/market/docs/merchant.md) and [connector integration test](test/local-relay.test.ts). The local tests run a real `@market/merchant` x402 API behind the connector, with loopback HTTP, PostgreSQL and signed payment payloads against a simulated facilitator. A hosted testnet run is still pending.
 
 ### Run the marketplace frontend
 
@@ -211,7 +214,7 @@ Use **Fund from HashPack** in Agent settings or ask your MCP client to request a
 
 | Feature | What the agent can do |
 | --- | --- |
-| `prepare_local_share`, `local_shares`, `publish_local_share`, `pause_local_share` | Draft, inspect, verify and pause a paid laptop endpoint. The wallet owner pairs and resumes devices in the browser. |
+| `prepare_local_share`, `local_shares`, `publish_local_share`, `pause_local_share` | Draft, inspect, verify and pause a laptop-hosted x402 endpoint that settles through the facilitator. The wallet owner pairs and resumes devices in the browser. |
 | `search_services` | Search verified APIs by endpoint, merchant name, or payout account and inspect price, payee, and input schema. |
 | `discover_facilitator_services` | Search the facilitator’s live Bazaar for Hedera testnet USDC candidates. |
 | `wallet_status` and `get_spending_policy` | Find the stable agent ID, receive funding instructions, check the budget and approvals, and get the owner settings link. |

@@ -210,9 +210,10 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       candidates: [{ url: "https://example.com/hello", priceUsd: 0.01, merchantAccount: "0.0.9001" }],
     });
     const draftShare = await toolJson(firstClient, "prepare_local_share", {
-      name: "Exporter", description: "Export test data", port: 8080, path: "/export", example: { text: "hello" },
+      name: "Exporter", port: 8080, path: "/export",
     });
-    expect(draftShare).toMatchObject({ publication: "pending", paired: false, config: { payTo: "0.0.8001" } });
+    expect(draftShare).toMatchObject({ publication: "pending", paired: false, terms: null,
+      config: { name: "Exporter", port: 8080, path: "/export", health_path: "/health" } });
     expect(await toolJson(secondClient, "local_shares")).toEqual([draftShare]);
     expect((await secondClient.callTool({ name: "publish_local_share", arguments: { id: draftShare.id } })).isError).toBe(true);
     const resources = await secondClient.listResources();

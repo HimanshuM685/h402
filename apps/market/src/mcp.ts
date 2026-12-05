@@ -35,11 +35,11 @@ function buildServer(profile: Profile) {
     instructions: "h4o2 finds and buys x402 APIs on Hedera testnet (verified=true listings were test-bought by h4o2; verified=false come from the facilitator Bazaar). Ask get_h402_docs for the buyer, merchant, "
       + "or facilitator guide. Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
       + "spending controls. For a deposit, use request_wallet_funding and show the approval URL to the owner. "
-      + "For laptop sharing, use prepare_local_share and the merchant guide. Skip local services unless online. Never ask for a private key or seed phrase.",
+      + "For laptop sharing, read the merchant guide: the local API must already be an x402 v2 Hedera testnet endpoint using the h4o2 facilitator. Then use prepare_local_share. Skip local services unless online. Never ask for a private key or seed phrase.",
   });
 
   s.registerTool("prepare_local_share", {
-    description: "Draft a permanent paid URL for one ordinary local JSON POST API. No exposure yet. Read the merchant guide. With permission start the first-party connector on the seller's laptop, then ask the owner to pair its fingerprint in agent settings. Never read the device key.",
+    description: "Draft a permanent public URL for one local x402 POST API. The API must already charge through the facilitator (exact, hedera:testnet, USDC 0.0.429274, Bazaar metadata); its 402 quote sets price and payee. Read the merchant guide first. No exposure yet. With permission start the first-party connector on the seller's laptop, then ask the owner to pair its fingerprint in agent settings. Never read the device key.",
     inputSchema: localInput,
   }, safe(async args => prepareShare(profile, args)));
 
@@ -49,7 +49,7 @@ function buildServer(profile: Profile) {
   }, safe(async () => shares(profile)));
 
   s.registerTool("publish_local_share", {
-    description: "Verify an owner-approved online share with a paid test of its example input and publish it. Active listings reconnect without another test.",
+    description: "Check an owner-approved online share's live x402 quote (terms, Bazaar metadata, facilitator fee payer), buy its Bazaar example as a test purchase, and list it once settled. Active listings reconnect without another test.",
     inputSchema: { id: z.uuid() },
   }, safe(async ({ id }) => publishShare(profile, id)));
 

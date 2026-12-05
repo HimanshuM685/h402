@@ -98,9 +98,6 @@ export async function activate(l: any) {
   const quote = await fetchQuote(buyer(), l.url, l.method, {});
   const accept = quote.accepts.find(a => a.scheme === SCHEME && a.network === NETWORK && a.asset === USDC);
   if (!accept) throw new Error(`no ${SCHEME}/${NETWORK}/${USDC} option in quote`);
-  if (l.localTerms && (accept.payTo !== l.localTerms.payTo || BigInt(accept.amount) !== toAtomic(l.localTerms.price))) {
-    throw new Error("Local share terms changed.");
-  }
   const b = bazaarOf(quote);
   if (!b) throw new Error("quote has no Bazaar discovery metadata");
   if (b.method !== l.method) throw new Error(`bazaar method ${b.method} != listed ${l.method}`);

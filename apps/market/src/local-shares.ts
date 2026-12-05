@@ -1,31 +1,26 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { sql } from "../../../packages/shared/src/db.ts";
-import { PUBLIC_URL, NETWORK } from "../../../packages/shared/src/pins.ts";
+import { PUBLIC_URL } from "../../../packages/shared/src/pins.ts";
 import { sha256 } from "../../../packages/shared/src/canon.ts";
 import { activate } from "./catalog.ts";
 import { availability } from "./local-status.ts";
 import { walletIssuer, type Profile } from "./signer.ts";
 
 const path = z.string().max(96).regex(/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/);
-const field = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/)
-  .refine(k => !["constructor", "prototype"].includes(k));
+// The local API is itself an x402 v2 endpoint. Its live 402 quote sets the price, payee and Bazaar metadata.
 export const localInput = {
-  name: z.string().trim().min(1).max(80),
-  description: z.string().trim().min(1).max(240),
+  name: z.string().trim().min(1).max(80).describe("Merchant name shown in the marketplace"),
   port: z.number().int().min(1024).max(65535),
-  path,
-  health_path: path.default("/health"),
-  price: z.number().min(0.01).max(1).multipleOf(0.000001).default(0.01),
-  payout: z.enum(["agent", "owner"]).default("agent"),
-  example: z.record(field, z.union([z.string().max(256), z.boolean(), z.number()]))
-    .describe("Public, safe-to-execute test input. Keys and primitive types define the required fields."),
+  path: path.describe("The x402-protected POST route on 127.0.0.1"),
+  health_path: path.default("/health").describe("A free GET route that answers 2xx while the API is up"),
 };
 const input = z.strictObject(localInput);
-export type Config = z.infer<typeof input> & { payTo: string };
+export type Config = z.infer<typeof input>;
 export type Share = Parameters<typeof availability>[0] & {
   id: string; profile_id: string; listing_id: string; config: Config; device_hash: string | null;
   generation: string; publication: string; url: string;
+  price_atomic: string | null; pay_to: string | null; description: string | null; display_name: string | null;
 };
 const origin = new URL(PUBLIC_URL).origin;
 const publicPath = (id: string) => `/share/${id}`;
@@ -34,6 +29,7 @@ export function shareView(row: Share) {
   const c = row.config;
   return {
     id: row.id, serviceId: row.listing_id, url: row.url, config: c, publication: row.publication,
+    terms: row.pay_to ? { name: row.display_name, description: row.description, priceUsd: Number(row.price_atomic) / 1e6, payTo: row.pay_to } : null,
     status: availability(row), paired: !!row.device_hash, expiresAt: row.expires_at, lastOnline: row.last_online,
     ownerUrl: `${origin}/agent#local-${row.id}`,
     connectorUrl: `${origin}/local-connector.mjs`,
@@ -42,26 +38,24 @@ export function shareView(row: Share) {
 }
 
 export async function getShare(id: string) {
-  const [row] = await sql<Share[]>`SELECT s.*, l.status AS publication, l.url FROM local_shares s
+  const [row] = await sql<Share[]>`SELECT s.*, l.status AS publication, l.url, l.price_atomic, l.pay_to,
+    l.description, l.display_name FROM local_shares s
     JOIN listings l ON l.id = s.listing_id WHERE s.id = ${id}`;
   return row;
 }
 
 export async function shares(profile: Profile) {
-  const rows = await sql<Share[]>`SELECT s.*, l.status AS publication, l.url FROM local_shares s
+  const rows = await sql<Share[]>`SELECT s.*, l.status AS publication, l.url, l.price_atomic, l.pay_to,
+    l.description, l.display_name FROM local_shares s
     JOIN listings l ON l.id = s.listing_id WHERE s.profile_id = ${profile.id} ORDER BY s.listing_id DESC`;
   return rows.map(shareView);
 }
 
 export async function prepareShare(profile: Profile, raw: unknown) {
   if (profile.issuer !== walletIssuer) throw new Error("Connect with a verified owner wallet first.");
-  const c = input.parse(raw);
-  if (c.price > Number(process.env.TEST_PURCHASE_MAX_USD ?? 0.01)) throw new Error("Price exceeds the market test purchase limit.");
-  if (c.path === c.health_path || Buffer.byteLength(JSON.stringify(c.example)) > 768 || Object.keys(c.example).length > 8)
-    throw new Error("Use a separate health path and a small public example (up to eight fields, 768 bytes).");
-  const payTo = c.payout === "owner" ? profile.subject.slice(NETWORK.length + 1) : profile.hedera_account;
-  if (!payTo || !/^0\.0\.[1-9]\d*$/.test(payTo)) throw new Error("Run wallet_status to provision the payout wallet first.");
-  const config = { ...c, payTo };
+  const config = input.parse(raw);
+  if (config.path === config.health_path) throw new Error("Use a separate, unpaid health path.");
+  const c = config;
   const id = await sql.begin(async tx => {
     await tx`SELECT id FROM profiles WHERE id = ${profile.id} FOR UPDATE`;
     const existing = await tx`SELECT id, config = ${tx.json(config)} AS same FROM local_shares WHERE profile_id = ${profile.id}`;
@@ -116,7 +110,9 @@ export async function publishShare(profile: Profile, id: string) {
     return l;
   });
   try {
-    const result = await activate({ ...listing, localTerms: row.config });
+    // The same checks as any merchant: exact/hedera:testnet/USDC quote, Bazaar metadata, a known facilitator
+    // fee payer, the test purchase cap, and a settled purchase of the API's own example input.
+    const result = await activate(listing);
     return { ...shareView(await getShare(id)), testPurchaseTx: result.testPurchaseTx };
   } catch (error) {
     await sql`UPDATE listings SET status = 'pending' WHERE id = ${row.listing_id} AND status = 'verifying'`;
