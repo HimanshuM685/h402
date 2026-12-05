@@ -110,7 +110,26 @@ meter::-moz-meter-bar { background: var(--accent); }
 .budget-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 10px 0 15px; gap: 8px; font-size: .875rem; }
 .budget-details > div + div { border-left: 1px solid var(--line); padding-left: 10px; }
 .budget-details dd { color: var(--ink); font-variant-numeric: tabular-nums; }
+.budget-panel .controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.budget-panel #quickstart { grid-column: 1 / -1; justify-self: start; max-width: 100%; }
 .dashboard-section { min-width: 0; margin-top: 32px; padding: 19px 0 0; border-top: 1px solid var(--line); }
+.earnings-period { margin: 3px 0 0; font-size: .875rem; }
+.earnings-status:empty { display: none; }
+.earnings-summary { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); border-block: 1px solid var(--line); margin-top: 16px; }
+.earnings-margin { min-width: 0; display: grid; align-content: start; padding: 24px clamp(12px, 3vw, 30px) 24px 0; }
+.earnings-margin .metric { margin-block: 5px 10px; }
+.earnings-margin [data-tone="positive"] { color: var(--good); }
+.earnings-margin [data-tone="negative"] { color: var(--error); }
+.earnings-call-counts { color: var(--ink); margin: 0 0 5px; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.earnings-note { max-width: 38ch; margin: 0; font-size: .875rem; }
+.earnings-figures { margin: 0; padding: 8px 0 8px clamp(12px, 3vw, 30px); border-inline-start: 1px solid var(--line); }
+.earnings-figures > div { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding-block: 7px; font-size: .875rem; }
+.earnings-figures > div + div { border-top: 1px solid var(--line); }
+.earnings-figures dd, .earnings-amount { text-align: end; font-variant-numeric: tabular-nums; }
+.earnings-receipts-title { margin: 23px 0 0; }
+.earnings-records .earnings-amount { min-width: 90px; color: var(--ink); }
+.earnings-records .record-detail { font-size: .8rem; }
+.earnings-records .record-actions { gap: 6px 16px; }
 .endpoint-search { margin-top: 24px; }
 .endpoint-search .controls { max-width: 560px; margin-bottom: 12px; }
 .search-label > input { margin-top: 0; }
@@ -132,12 +151,17 @@ meter::-moz-meter-bar { background: var(--accent); }
   .connect-layout h1 { max-width: none; }
   .connect-steps { margin-top: 13px; }
   .dashboard-intro { align-items: start; flex-direction: column; }
+  .earnings-summary { grid-template-columns: 1fr; }
+  .earnings-margin { padding-inline: 0; }
+  .earnings-figures { border-inline-start: 0; border-top: 1px solid var(--line); padding-inline: 0; }
 }
 @media (max-width: 430px) {
   .site-header { padding-block: 10px; }
   .network { font-size: .75rem; }
   .site-nav nav a { font-size: .8125rem; }
   .records li { align-items: start; flex-direction: column; }
+  .earnings-records li { flex-direction: row; }
+  .earnings-records .record-actions { flex-direction: column; align-items: end; gap: 2px; }
   .funding-panel form { align-items: stretch; flex-direction: column; }
 }
 .share-records li { padding: 18px 0; align-items: start; }

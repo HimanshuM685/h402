@@ -41,6 +41,9 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
   const wallet = PrivateKey.generateED25519();
   const account = `0.0.${Date.now()}`;
   const identityAccount = `0.0.${Date.now() + 1}`;
+  const earningsAccount = `0.0.${Date.now() + 2}`;
+  const outsideBuyer = `0.0.${Date.now() + 3}`;
+  const facilitator = "0.0.2442";
   const identityTopic = "0.0.9550";
   const nativeFetch = globalThis.fetch;
   let server: Server;
@@ -61,9 +64,32 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     vi.stubEnv("OPERATOR_ID", "0.0.3001");
     vi.stubEnv("OPERATOR_KEY", PrivateKey.generateECDSA().toStringRaw());
     vi.stubEnv("FACILITATOR_URL", "https://facilitator.example");
+    vi.stubEnv("EXTRA_FACILITATOR_URLS", "");
+    vi.stubEnv("TESTBUYER_ID", "0.0.3002");
+    vi.stubEnv("HBAR_USD", "0.2");
     vi.stubEnv("HCS_TOPIC_ID", identityTopic);
     vi.resetModules();
     vi.stubGlobal("fetch", ((url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === "https://facilitator.example/supported") {
+        return Promise.resolve(Response.json({ kinds: [{ extra: { feePayer: facilitator } }] }));
+      }
+      if (String(url).startsWith(`https://testnet.mirrornode.hedera.com/api/v1/transactions?account.id=${earningsAccount}&`)) {
+        const seconds = Math.floor(Date.now() / 1000) - 20;
+        const transaction = (index: number, payer: string, counterparty: string, amount: number, fee = 0, result = "SUCCESS") => ({
+          transaction_id: `${payer}-${seconds}-${String(index).padStart(9, "0")}`,
+          consensus_timestamp: `${seconds + index}.000000000`, result, charged_tx_fee: fee,
+          token_transfers: [{ account: earningsAccount, amount, token_id: "0.0.429274" },
+            { account: counterparty, amount: -amount, token_id: "0.0.429274" }],
+        });
+        return Promise.resolve(Response.json({ transactions: [
+          transaction(6, earningsAccount, "0.0.8003", 0, 1_000_000, "FAIL_INVALID"),
+          transaction(5, facilitator, outsideBuyer, 50_000),
+          transaction(4, facilitator, "0.0.8002", -30_000),
+          transaction(3, facilitator, "0.0.3002", 50_000),
+          transaction(2, facilitator, account, 21_000),
+          transaction(1, account, account, 1_000_000),
+        ] }));
+      }
       if (String(url) === `https://testnet.mirrornode.hedera.com/api/v1/accounts/${account}`) {
         return Promise.resolve(Response.json({ account, deleted: false, key: mirrorKey(wallet, "ED25519") }));
       }
@@ -102,6 +128,8 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     if (!sql) return;
     try {
       await sql`DELETE FROM outbox WHERE payload->>'uaid' = ${agentIdentity(identityAccount).uaid}`;
+      await sql`DELETE FROM agent_costs WHERE account_id = ${earningsAccount}`;
+      await sql`DELETE FROM counterparties WHERE account_id = ${outsideBuyer}`;
       const [profile] = await sql`SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account}`;
       if (profile) {
         await sql`DELETE FROM purchases WHERE profile_id = ${profile.profile_id}`;
@@ -303,6 +331,27 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       });
       expect(await (await publish()).json()).toMatchObject({ uaid, publication: "published" });
     } finally { await client.close(); }
+  });
+
+  it("shows earnings to the owner and separates test sales and deposits from margin", async () => {
+    expect((await get("/agent/earnings")).status).toBe(401);
+    const { ownerCookie } = await connect("Earnings test", "https://client.example/earnings", "none");
+    await sql`UPDATE profiles SET wallet_state = 'ready', hedera_account = ${earningsAccount}
+      WHERE id = (SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account})`;
+    await sql`INSERT INTO counterparties (account_id, label) VALUES (${outsideBuyer}, 'outside')`;
+    await sql`INSERT INTO agent_costs (account_id, cost_usd) VALUES (${earningsAccount}, 0.003)`;
+    const response = await get("/agent/earnings", { headers: { Cookie: ownerCookie } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const { earnings } = await response.json();
+    expect(earnings).toMatchObject({
+      salesUsd: 0.05, outsideSalesUsd: 0.05, testSalesUsd: 0.071, supplierUsd: 0.03, otherIncomingUsd: 1,
+      feesHbar: 0.01, feeCostUsd: 0.002, recordedCostsUsd: 0.003, partial: false,
+      settledCalls: { sold: 1, bought: 1 }, x402PnlUsd: 0.02,
+      rows: [{ kind: "sale", outside: true, hashscanUrl: expect.stringContaining("hashscan.io/testnet/transaction/") },
+        { kind: "supplier" }, { kind: "testSale" }, { kind: "testSale" }, { kind: "otherIncoming" }],
+    });
+    expect(earnings.marginUsd).toBeCloseTo(0.015);
   });
 
   it("requires owner approval for a deposit and keeps its source, destination and transaction fixed", async () => {

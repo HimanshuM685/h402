@@ -128,6 +128,26 @@ export function renderDashboard(projectId: string) {
     <button id="fund-copy" type="button">Copy pairing link</button>
   </div>
 </section>
+<section class="dashboard-section earnings" id="earnings" aria-labelledby="earnings-title">
+  <div class="section-heading">
+    <div><h2 id="earnings-title">Agent earnings</h2><p class="earnings-period" id="earnings-period" hidden></p></div>
+    <button type="button" id="earnings-refresh" disabled>Refresh earnings</button>
+  </div>
+  <p class="earnings-status" id="earnings-status" role="status">Loading earnings…</p>
+  <div id="earnings-content" hidden>
+    <div class="earnings-summary">
+      <div class="earnings-margin">
+        <p class="metric-label">x402 P&amp;L</p>
+        <p class="metric" id="earnings-pnl">—</p>
+        <p class="earnings-call-counts" id="earnings-call-counts"></p>
+        <p class="earnings-note" id="earnings-note"></p>
+      </div>
+      <dl class="earnings-figures" id="earnings-figures"></dl>
+    </div>
+    <h3 class="earnings-receipts-title">Recent money movements</h3>
+    <ul class="records earnings-records" id="earnings-rows"></ul>
+  </div>
+</section>
 <section class="dashboard-section" id="endpoints" aria-labelledby="endpoints-title">
   <div class="section-heading"><h2 id="endpoints-title">Endpoint allowlist</h2><span id="approval-count" class="muted"></span></div>
   <p>Approve individual API routes. If a listing changes, review its new terms before approving it again.</p>

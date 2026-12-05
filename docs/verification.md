@@ -51,6 +51,10 @@ To check one yourself, open the receipt's `hashscanUrl` or query `https://testne
 
 ## The report agent's books
 
+For a wallet-connected agent, open **Agent settings → Agent earnings**. It reads confirmed USDC transfers from the mirror node and looks for the exact-payment pattern from known facilitator fee payers. Sales from configured test, owner, and team accounts appear separately. Sales from buyers labeled `outside` in `counterparties` have their own subtotal. Use the agent's spending account as the seller payout address to see both sides of the activity.
+
+The dashboard shows the last seven days, up to 300 Hedera transactions. Counts are settled x402 calls sold (excluding known team and test sales) and bought. x402 P&L subtracts supplier payments from sales. Funding transfers are separate. Margin after recorded costs also subtracts entries in `agent_costs`. Set `HBAR_USD` to convert wallet-paid network fees for that figure. The dashboard shows the actual fee in HBAR. Partial history omits both calculations.
+
 The report agent (`apps/report-agent`) sells `/report` for $0.05. For each job it buys `/search` from the cheapest verified supplier, paying from the same account it earns into, then writes a cited brief with an LLM. Its supplier budget per job is `REPORT_SUPPLY_MAX_USD` (default $0.01).
 
 ```bash

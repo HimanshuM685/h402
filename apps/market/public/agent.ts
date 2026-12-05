@@ -1,5 +1,6 @@
 import { SignClient } from "@walletconnect/sign-client";
 import QRCode from "qrcode";
+import type { agentEarnings } from "../src/earnings.ts";
 import type { identityStatus } from "../src/identity.ts";
 
 const chain = "hedera:testnet";
@@ -147,6 +148,90 @@ let settings: Settings;
 let listings: Listing[] | undefined;
 const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
 const money = (amount: number) => `${format.format(amount)} USDC`;
+type Earnings = Awaited<ReturnType<typeof agentEarnings>>;
+const dollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 6 });
+const hbar = new Intl.NumberFormat(undefined, { maximumFractionDigits: 8 });
+let earningsAccount: string | null | undefined;
+
+function renderEarnings(earnings: NonNullable<Earnings>) {
+  const period = select("earnings-period");
+  period.hidden = false;
+  period.textContent = `Last ${earnings.days} days on Hedera testnet${earnings.partial ? " · partial history" : ""}`;
+  const pnl = select("earnings-pnl");
+  pnl.textContent = earnings.x402PnlUsd === null ? "—" : money(earnings.x402PnlUsd);
+  pnl.dataset.tone = !earnings.x402PnlUsd ? "neutral" : earnings.x402PnlUsd > 0 ? "positive" : "negative";
+  const { sold, bought } = earnings.settledCalls;
+  select("earnings-call-counts").textContent = `${format.format(sold)} ${sold === 1 ? "call" : "calls"} sold · ${format.format(bought)} bought`;
+  select("earnings-note").textContent = earnings.partial
+    ? "The latest 300 transactions are included. P&L and margin need the full history."
+    : `Settled x402 sales minus supplier payments. Funding and test sales are separate.${earnings.feeCostUsd === null ? " Adjusted margin excludes HBAR fees without a conversion rate." : ""}`;
+  const figures = [
+    ["x402 sales", money(earnings.salesUsd)],
+    ["Sales from labeled outside buyers", money(earnings.outsideSalesUsd)],
+    ["Supplier payments", money(earnings.supplierUsd)],
+    ["Recorded inference and other costs", earnings.costEntries ? dollars.format(earnings.recordedCostsUsd) : "—"],
+    ["Wallet network fees", `${hbar.format(earnings.feesHbar)} HBAR${earnings.feeCostUsd ? ` (≈ ${dollars.format(earnings.feeCostUsd)})` : ""}`],
+    ["Margin after recorded costs", earnings.marginUsd === null ? "—" : dollars.format(earnings.marginUsd)],
+    ["Test and team sales", money(earnings.testSalesUsd)],
+    ["Top-ups and other incoming transfers", money(earnings.otherIncomingUsd)],
+    ["Other outgoing transfers", money(earnings.otherOutgoingUsd)],
+  ];
+  select("earnings-figures").replaceChildren(...figures.map(([label, value]) => {
+    const row = document.createElement("div");
+    const name = document.createElement("dt");
+    const amount = document.createElement("dd");
+    name.textContent = label;
+    amount.textContent = value;
+    row.append(name, amount);
+    return row;
+  }));
+  const titles = { sale: "x402 sale", testSale: "Test or team sale", supplier: "Supplier payment", otherIncoming: "Incoming transfer", otherOutgoing: "Outgoing transfer" };
+  setList("earnings-rows", earnings.rows.map(row => {
+    const date = new Date(row.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const { item, actions } = record(titles[row.kind], row.outside ? `${date} · Outside buyer` : date);
+    const amount = document.createElement("span");
+    amount.className = "earnings-amount";
+    const negative = row.kind === "supplier" || row.kind === "otherOutgoing";
+    amount.textContent = `${negative ? "−" : "+"}${money(row.amountUsd)}`;
+    const link = document.createElement("a");
+    link.href = row.hashscanUrl;
+    link.textContent = "HashScan";
+    link.setAttribute("aria-label", `View ${titles[row.kind].toLowerCase()} on HashScan`);
+    actions.append(amount, link);
+    return item;
+  }), "No confirmed USDC transfers in this period.");
+  select("earnings-content").hidden = false;
+}
+
+async function showEarnings(account: string | null) {
+  const content = select("earnings-content");
+  if (earningsAccount !== account) {
+    content.hidden = true;
+    select("earnings-period").hidden = true;
+  }
+  earningsAccount = account;
+  const refresh = select<HTMLButtonElement>("earnings-refresh");
+  const status = select("earnings-status");
+  refresh.disabled = true;
+  if (!account) {
+    status.textContent = "Create your spending wallet to track earnings.";
+    return;
+  }
+  status.textContent = "Checking Hedera…";
+  try {
+    const { earnings } = await request<{ earnings: Earnings }>("/agent/earnings");
+    if (earningsAccount !== account) return;
+    if (!earnings) throw new Error("The spending wallet is unavailable.");
+    renderEarnings(earnings);
+    status.textContent = "";
+  } catch (error) {
+    if (earningsAccount === account) {
+      status.textContent = `${(error as Error).message}${content.hidden ? "" : " Showing the previous totals."}`;
+    }
+  } finally {
+    if (earningsAccount === account) refresh.disabled = false;
+  }
+}
 
 function setList(id: string, items: HTMLLIElement[], empty: string) {
   const placeholder = document.createElement("li");
@@ -240,6 +325,7 @@ function renderIdentity(identity: Settings["wallet"]["identity"]) {
 async function showSettings(resetBudget = false) {
   settings = await request<Settings>("/agent/settings");
   const { wallet, approved, receipts, connections } = settings;
+  if (earningsAccount !== wallet.accountId) void showEarnings(wallet.accountId);
   const details = Object.entries({ "Agent ID": wallet.agentId, "Account": wallet.accountId ?? "Pending" }).flatMap(([key, value]) => {
     const dt = document.createElement("dt");
     const dd = document.createElement("dd");
@@ -485,6 +571,7 @@ async function showShares(scroll = false) {
 
 if ("dashboard" in document.body.dataset) {
   bindFunding();
+  select<HTMLButtonElement>("earnings-refresh").onclick = () => void showEarnings(settings.wallet.accountId);
   select<HTMLButtonElement>("shares-refresh").onclick = () => void run(() => showShares());
   void showShares(true).catch(() => setList("local-shares", [], "Could not load local endpoints. Refresh to retry."));
   void run(async () => {
