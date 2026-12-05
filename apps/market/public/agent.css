@@ -344,6 +344,10 @@ meter::-moz-meter-bar { background: var(--accent); }
 .earnings-records .record-detail { font-size: .8rem; }
 .earnings-records .record-actions { gap: 6px 16px; }
 
+/* Endpoint list and search scroll inside their own window, not the page. */
+.stack-section.scroll-panel { max-height: min(70vh, 640px); overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; border: 1px solid var(--line); border-radius: 8px; }
+.scroll-panel > .section-heading { position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg); }
+.scroll-panel:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .endpoint-search { margin-top: 8px; display: grid; gap: 10px; }
 .endpoint-search .controls { max-width: 560px; margin: 0; }
 .search-label > input { margin-top: 0; }

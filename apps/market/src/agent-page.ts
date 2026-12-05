@@ -191,7 +191,7 @@ export function renderDashboard(projectId: string) {
   </div>
 </section>
 
-<section class="stack-section" id="endpoints" aria-labelledby="endpoints-title">
+<section class="stack-section scroll-panel" id="endpoints" tabindex="0" aria-labelledby="endpoints-title">
   <div class="section-heading"><h2 id="endpoints-title">Blocked endpoints</h2><span id="blocked-count" class="muted"></span></div>
   <p>Every marketplace endpoint is allowed by default. Block any you don’t want your agent to pay.</p>
   <ul class="records" id="blocked" aria-label="Blocked endpoints"></ul>
