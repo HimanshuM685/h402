@@ -74,7 +74,7 @@ async function registry() {
   for (const row of await sql`SELECT * FROM ens_names WHERE name LIKE ${"%." + parent} ORDER BY created_at`) {
     let agentId = row.agent_id as string | null;
     if (!agentId) {
-      const agentURI = `${PUBLIC_URL}/agents/${row.label}.json`;
+      const agentURI = `${PUBLIC_URL}/ens/agents/${row.label}.json`;
       await ensClient().simulateContract({ address: erc8004Registry(), abi: registryAbi, functionName: "register", args: [agentURI], account: op.account });
       const r = await send(op, { to: erc8004Registry(), data: encodeFunctionData({ abi: registryAbi, functionName: "register", args: [agentURI] }) }, `${row.name} ERC-8004 register`);
       const log = r.logs.map((l: any) => { try { return decodeEventLog({ abi: registryAbi, data: l.data, topics: l.topics }); } catch { return undefined; } }).find((e: any) => e?.eventName === "Registered");

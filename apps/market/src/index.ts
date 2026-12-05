@@ -143,7 +143,7 @@ app.get("/listings", (_req, res, next) => {
 }));
 
 // ENS agent names (Sepolia, ENSv2). Read live from chain; ens_names is only a hint (agentId) and a reverse index.
-app.use(["/ens", "/agents"], publicCors, perIp(120, 60_000));
+app.use("/ens", publicCors, perIp(120, 60_000));
 const ensNameParam = (v: unknown) => {
   const name = typeof v === "string" ? v.trim().toLowerCase() : "";
   if (!looksLikeEnsName(name) || name.length > 255) throw Object.assign(new Error("name must be an ENS name such as agent.example.eth"), { status: 400 });
@@ -166,7 +166,8 @@ app.get("/ens", wrap(async req => {
   const a = await resolveAgentCached(ensNameParam(req.query.name));
   return { name: a.name, alias: a.alias, account: a.accountId, verified: a.verified };
 }));
-app.get("/agents/:file", wrap(async (req, res) => {
+// ERC-8004 registration file (the agentURI). /agents/:account belongs to the HCS-14 identity resolver (identity.ts).
+app.get("/ens/agents/:file", wrap(async (req, res) => {
   const label = String(req.params.file).match(/^([a-z0-9-]{1,32})\.json$/)?.[1];
   const file = label ? await registrationFile(label) : undefined;
   if (!file) throw Object.assign(new Error("no such agent"), { status: 404 });
