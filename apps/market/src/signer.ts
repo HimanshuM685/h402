@@ -283,7 +283,7 @@ export async function callByService(p: Profile, service: string, path: string | 
 export async function callService(p: Profile, serviceId: string, input: unknown, maxPriceUsd: number, idempotencyKey?: string) {
   if (!Number.isFinite(maxPriceUsd) || !(maxPriceUsd > 0)) throw new PolicyError("bad_input", "max_price must be a finite positive number");
   const l = await getActiveListing(serviceId);
-  if (!l) throw new PolicyError("not_found", `no active listing ${serviceId}`);
+  if (!l) throw new PolicyError("not_found", `No active listing ${serviceId}. Use search_services to find a current serviceId.`);
   const validate = validatorFor(l);
   if (!validate(input)) throw new PolicyError("bad_input", ajv.errorsText(validate.errors));
 

@@ -228,7 +228,9 @@ export async function searchListings(
     ${verifiedOnly ? sql`AND l.source = 'h402'` : sql``}
     ${localAgentId ? sql`AND p.public_agent_id = ${localAgentId}` : sql``}
     ${maxPriceUsd !== undefined ? sql`AND l.price_atomic <= ${toAtomic(maxPriceUsd).toString()}` : sql``}
-    ORDER BY l.id LIMIT ${limit}`;
+    ORDER BY ${q && !after // best match first; paging with after keeps id order
+      ? sql`(l.source = 'h402') DESC, ts_rank(l.search, websearch_to_tsquery('english', ${q})) DESC, l.id`
+      : sql`l.id`} LIMIT ${limit}`;
   return rows.map(listingView);
 }
 
