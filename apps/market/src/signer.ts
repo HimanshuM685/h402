@@ -10,8 +10,8 @@ import { enqueue, paymentEvent } from "../../../packages/shared/src/events.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { getTx, mirror, tokenBalance } from "../../../packages/shared/src/mirror.ts";
 import { PUBLIC_URL, SITE_URL, USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
-import { buildMemo, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
-import { getActiveListing, toAtomic, toUsd } from "./catalog.ts";
+import { bazaarOf, buildMemo, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
+import { getActiveListing, listingMetadataHash, toAtomic, toUsd } from "./catalog.ts";
 import { identityStatus } from "./identity.ts";
 import { PolicyError, checkQuote, checkSigned } from "./policy.ts";
 
@@ -377,4 +377,100 @@ export async function agentReceipts(profile: Profile, limit: number) {
     FROM purchases WHERE profile_id = ${profile.id} AND state = 'settled' AND receipt IS NOT NULL
     ORDER BY updated_at DESC, id DESC LIMIT ${limit}`;
   return rows;
+}
+
+/** Origins allowed for on-demand listing import via call_url (package-agent suppliers). */
+function externalBuyOrigins(): Set<string> {
+  const raw = process.env.EXTERNAL_BUY_ORIGINS ?? "https://tinyx402.007575.xyz";
+  return new Set(raw.split(",").map(s => s.trim().replace(/\/+$/, "")).filter(Boolean));
+}
+
+/**
+ * Find an active listing by URL, or import one from a live 402 quote when the origin is allowlisted.
+ * Used by the package (report) agent to buy tinyx402 routes that are not yet in the Bazaar catalog.
+ */
+export async function ensureListingForUrl(url: string, method: string, probeInput: unknown = {}) {
+  const href = (() => {
+    const u = URL.parse(url);
+    if (!u || u.protocol !== "https:") throw new PolicyError("bad_input", "url must be https");
+    return u.href;
+  })();
+  const verb = method.toUpperCase();
+  if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(verb)) throw new PolicyError("bad_input", "unsupported method");
+
+  const [existing] = await sql`SELECT id::text FROM listings WHERE url = ${href} AND status = 'active'`;
+  if (existing) return existing.id as string;
+
+  const origin = new URL(href).origin;
+  if (!externalBuyOrigins().has(origin)) {
+    throw new PolicyError("not_found", `no active listing for ${href}; origin not in EXTERNAL_BUY_ORIGINS`);
+  }
+
+  // Probe without a wallet: we only need PAYMENT-REQUIRED + Bazaar extension to seed the catalog row.
+  const send = () => {
+    const u = new URL(href);
+    const body = probeInput ?? {};
+    if (verb === "GET" || verb === "HEAD" || verb === "DELETE") {
+      for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
+        u.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
+      }
+      return fetch(u, { method: verb, redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    }
+    return fetch(u, {
+      method: verb, redirect: "manual", signal: AbortSignal.timeout(30_000),
+      headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+  };
+  const r = await send();
+  if (r.status !== 402) throw Object.assign(new Error(`expected 402 from ${href}, got ${r.status}`), { status: 502 });
+  const header = r.headers.get("payment-required") ?? r.headers.get("PAYMENT-REQUIRED");
+  if (!header) throw Object.assign(new Error(`no PAYMENT-REQUIRED from ${href}`), { status: 502 });
+  let quote: any;
+  try { quote = JSON.parse(Buffer.from(header, "base64url").toString("utf8")); }
+  catch {
+    try { quote = JSON.parse(Buffer.from(header, "base64").toString("utf8")); }
+    catch { throw Object.assign(new Error("unreadable PAYMENT-REQUIRED"), { status: 502 }); }
+  }
+  const accept = (quote.accepts ?? []).find((a: any) => a.asset === USDC && a.network === "hedera:testnet" && a.scheme === "exact");
+  if (!accept) throw Object.assign(new Error("quote has no Hedera USDC accept"), { status: 502 });
+  const bazaar = bazaarOf(quote as any);
+  const inputSchema = bazaar?.inputSchema ?? {};
+  const description = String(quote.resource?.description ?? quote.error ?? href).slice(0, 500);
+  const displayName = String(quote.resource?.serviceName ?? new URL(href).hostname).slice(0, 80);
+  const metadataHash = listingMetadataHash({
+    method: verb, url: href, description, amount: String(accept.amount), asset: USDC,
+    network: "hedera:testnet", payTo: accept.payTo, inputSchema, outputExample: bazaar?.outputExample ?? null,
+  }, displayName);
+
+  const id = await sql.begin(async tx => {
+    await tx`INSERT INTO merchants (name, base_url, owner_label, challenge, token_hash)
+      VALUES (${new URL(origin).hostname}, ${origin}, 'outside', ${randomBytes(16).toString("hex")}, ${"bazaar:" + origin})
+      ON CONFLICT (token_hash) DO NOTHING`;
+    const [m] = await tx`SELECT id FROM merchants WHERE token_hash = ${"bazaar:" + origin}`;
+    const [l] = await tx`INSERT INTO listings (merchant_id, method, url, description, price_atomic, pay_to, display_name,
+        input_schema, output_example, metadata_hash, version, status, source)
+      VALUES (${m.id}, ${verb}, ${href}, ${description}, ${String(accept.amount)}, ${accept.payTo}, ${displayName},
+        ${tx.json(inputSchema as any)}, ${tx.json((bazaar?.outputExample ?? null) as any)}, ${metadataHash}, 1, 'active', 'bazaar')
+      ON CONFLICT (url) DO UPDATE SET method = EXCLUDED.method, description = EXCLUDED.description,
+        price_atomic = EXCLUDED.price_atomic, pay_to = EXCLUDED.pay_to, display_name = EXCLUDED.display_name,
+        input_schema = EXCLUDED.input_schema, output_example = EXCLUDED.output_example, metadata_hash = EXCLUDED.metadata_hash,
+        status = 'active', version = listings.version + 1, updated_at = now()
+      WHERE listings.source = 'bazaar'
+      RETURNING id::text`;
+    return l?.id as string;
+  });
+  if (!id) {
+    const [again] = await sql`SELECT id::text FROM listings WHERE url = ${href} AND status = 'active'`;
+    if (!again) throw new PolicyError("not_found", `could not import listing for ${href}`);
+    return again.id as string;
+  }
+  return id;
+}
+
+/** Buy by URL: import allowlisted endpoints into the catalog when needed, then call_service. */
+export async function callUrl(
+  p: Profile, url: string, method: string, input: unknown, maxPriceUsd: number, idempotencyKey?: string,
+) {
+  const serviceId = await ensureListingForUrl(url, method, input);
+  return callService(p, serviceId, input, maxPriceUsd, idempotencyKey);
 }

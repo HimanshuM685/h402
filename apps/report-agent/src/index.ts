@@ -1,19 +1,18 @@
-// Paid report agent. Earns on POST /report, buys evidence from catalog services with the same account,
-// pays inference (OpenRouter, off-chain, logged to agent_costs), returns a cited report with receipts.
+// Package (report) agent: earns on POST /report, buys tinyx402 search/fetch/(browser-if-needed) with the same
+// account, pays inference off-chain, returns a cited report plus per-job books (revenue − inputs − inference).
 import express from "express";
-import { randomUUID } from "node:crypto";
 import { marketRoutes } from "../../../packages/merchant/src/index.ts";
-import { chat } from "../../../packages/shared/src/llm.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
-import { SUPPLIER_PRICE_USD } from "../../../packages/shared/src/pins.ts";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/hedera";
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
+import { getJobBooks, listJobBooks } from "./books.ts";
+import { REPORT_PRICE_STR, REPORT_PRICE_USD } from "./config.ts";
+import { runPackageJob, type MarketBuy } from "./pipeline.ts";
 
 const MARKET = process.env.MARKET_URL ?? "http://localhost:4000";
 const TOKEN = process.env.REPORT_AGENT_TOKEN!;
 const ACCOUNT = process.env.REPORT_ID!;
-const SUPPLY_BUDGET_USD = Number(process.env.REPORT_SUPPLY_MAX_USD || SUPPLIER_PRICE_USD);
 
 async function market(path: string, body?: unknown) {
   const r = await fetch(`${MARKET}${path}`, {
@@ -22,45 +21,35 @@ async function market(path: string, body?: unknown) {
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(120_000),
   });
-  const j: any = await r.json();
+  const j: any = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`market ${path}: ${j.error ?? r.status}`);
   return j;
 }
 
-async function logInference(jobId: string, r: Awaited<ReturnType<typeof chat>>) {
-  await sql`INSERT INTO agent_costs (account_id, model, prompt_tokens, completion_tokens, cost_usd, job_ref)
-    VALUES (${ACCOUNT}, ${r.model}, ${r.promptTokens}, ${r.completionTokens}, ${r.costUsd ?? 0}, ${jobId})`;
+const marketBuy: MarketBuy = async args => {
+  if (args.serviceId) {
+    return market("/api/call_service", {
+      service_id: args.serviceId, input: args.input, max_price: args.maxPrice, idempotency_key: args.idempotencyKey,
+    });
+  }
+  if (!args.url) throw new Error("serviceId or url required");
+  return market("/api/call_url", {
+    url: args.url, method: args.method ?? "POST", input: args.input,
+    max_price: args.maxPrice, idempotency_key: args.idempotencyKey,
+  });
+};
+
+async function findFallbackSearch() {
+  // Cheapest verified h402 search other than ourselves (legacy supplier path).
+  const found: any[] = await market(`/listings?q=${encodeURIComponent("search")}&max_price=${REPORT_PRICE_USD}&verified=1`);
+  const searchSvc = found.filter(s => s.payTo !== ACCOUNT && /search/i.test(s.url)).sort((a, b) => a.priceUsd - b.priceUsd)[0];
+  return searchSvc ? { serviceId: String(searchSvc.serviceId), url: String(searchSvc.url), priceUsd: Number(searchSvc.priceUsd) } : null;
 }
 
-export async function runJob(topic: string) {
-  const jobId = randomUUID();
-  // 1. discover: cheapest h402-verified search service other than ourselves (server filters out Bazaar imports)
-  const found: any[] = await market(`/listings?q=${encodeURIComponent("search")}&max_price=${SUPPLY_BUDGET_USD}&verified=1`);
-  const searchSvc = found.filter(s => s.payTo !== ACCOUNT && /search/i.test(s.url)).sort((a, b) => a.priceUsd - b.priceUsd)[0];
-  if (!searchSvc) throw new Error("no affordable search supplier in catalog");
-
-  // 2. buy evidence (idempotency key per job, so a retry never pays twice)
-  const bought = await market("/api/call_service", {
-    service_id: searchSvc.serviceId, input: { query: topic, k: 4 }, max_price: SUPPLY_BUDGET_USD, idempotency_key: `${jobId}:search`,
+export async function runJob(topic: string, paymentKey: string) {
+  return runPackageJob(topic, paymentKey, {
+    marketBuy, findFallbackSearch, accountId: ACCOUNT, revenueUsd: REPORT_PRICE_USD,
   });
-  const passages: any[] = bought.result?.passages ?? [];
-  if (!passages.length) throw new Error("supplier returned no evidence");
-
-  // 3. write with inference
-  const evidence = passages.map((p, i) => `[${i + 1}] (${p.source}${p.heading ? ` - ${p.heading}` : ""})\n${p.text}`).join("\n\n");
-  const out = await chat({
-    system: "You write short technical briefs. Use only the numbered evidence. Cite with [n] after each claim. 150-250 words. End with a 'Sources' list.",
-    user: `Topic: ${topic}\n\nEvidence:\n${evidence}`,
-    maxTokens: 700,
-  });
-  await logInference(jobId, out);
-
-  return {
-    jobId, topic, report: out.text,
-    citations: passages.map((p, i) => ({ n: i + 1, source: p.source, heading: p.heading })),
-    evidenceReceipts: [bought.receipt],
-    inference: { model: out.model, promptTokens: out.promptTokens, completionTokens: out.completionTokens, costUsd: out.costUsd, onChain: false },
-  };
 }
 
 const app = express();
@@ -74,14 +63,29 @@ app.use(marketRoutes({
   routes: {
     "POST /report": {
       name: "Cited Report",
-      price: "$0.05",
-      description: "Paid report agent: cited technical brief on a Hedera/x402 topic; buys evidence from catalog suppliers",
+      price: REPORT_PRICE_STR,
+      description: "Package agent: cited technical brief; pays tinyx402 search/fetch (browser only if needed) and keeps the margin",
       input: { topic: "How does x402 settlement work on Hedera?" },
       inputSchema: { type: "object", properties: { topic: { type: "string", minLength: 5, maxLength: 200 } }, required: ["topic"] },
-      outputExample: { report: "... [1] ...", citations: [{ n: 1, source: "https://..." }], evidenceReceipts: [{ hashscanUrl: "https://hashscan.io/..." }] },
+      outputExample: {
+        report: "... [1] ...",
+        citations: [{ n: 1, source: "https://..." }],
+        evidenceReceipts: [{ hashscanUrl: "https://hashscan.io/..." }],
+        books: { revenueUsd: 0.1, inputCostUsd: 0.025, inferenceUsd: 0.001, marginUsd: 0.074 },
+      },
     },
   },
 }));
+
+app.get("/books", async (req, res) => {
+  const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : 20;
+  res.json(await listJobBooks(Number.isFinite(limit) ? limit : 20));
+});
+app.get("/books/:jobId", async (req, res) => {
+  const row = await getJobBooks(String(req.params.jobId));
+  if (!row) return void res.status(404).json({ error: "job not found" });
+  res.json(row);
+});
 
 app.post("/report", async (req, res) => {
   const topic = req.body?.topic;
@@ -95,9 +99,9 @@ app.post("/report", async (req, res) => {
   } catch { return void res.status(400).json({ error: "unreadable payment" }); }
   const claimed = await sql`INSERT INTO report_jobs (payment_key) VALUES (${paymentKey}) ON CONFLICT DO NOTHING RETURNING 1`;
   if (!claimed.length) return void res.status(409).json({ error: "this payment already funded a job" });
-  try { res.json(await runJob(topic)); }
+  try { res.json(await runJob(topic, paymentKey)); }
   catch (e) { res.status(502).json({ error: (e as Error).message }); } // buyer is not charged on failure
 });
 
 const port = Number(process.env.REPORT_PORT ?? 4022);
-app.listen(port, () => console.log(`report agent on :${port}, account ${ACCOUNT}`));
+app.listen(port, () => console.log(`package report agent on :${port}, account ${ACCOUNT}, price ${REPORT_PRICE_STR}`));

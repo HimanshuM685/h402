@@ -539,7 +539,13 @@ code, pre { font-family: var(--mono); }
 .audit-trail a { color: var(--ink); }
 .hero-copy .audit-trail { margin: 24px 0 0; background: rgb(21 21 23 / 70%); }
 
-.live-activity { margin-top: 40px; }
+.live-activity, .job-books { margin-top: 40px; }
+.books-row { grid-template-columns: 110px minmax(0, 1.6fr) 78px 78px 78px 78px minmax(0, 1fr) !important; }
+.books-tx { display: flex; flex-wrap: wrap; gap: 6px; }
+.books-tx a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 760px) {
+  .books-row { grid-template-columns: 1fr 1fr !important; }
+}
 .live-activity-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .live-activity-head h2 { margin: 0; font-size: 20px; }
 .live-activity-head a { color: var(--muted); font-size: 14px; }
