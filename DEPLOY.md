@@ -22,6 +22,8 @@ cp .env.example .env    # fill the 5 values: DOMAIN, OPERATOR_ID, OPERATOR_KEY, 
 
 The bootstrap step writes everything else into `.env`. Back up `.env` afterwards: its `MASTER_KEY` decrypts the agents' wallet keys.
 
+Only `market` reads the whole `.env`. `supplier` and `report-agent` get an explicit `environment:` list in `docker-compose.yml`, so they never see `OPERATOR_KEY`, `MASTER_KEY` or the test buyer key. If you add a setting one of them reads, add it to that list too, then run `docker compose up -d`.
+
 ## 3. Run
 
 If `docker compose` says `unknown flag`, your Docker is older: use `docker-compose` wherever this guide says `docker compose`.

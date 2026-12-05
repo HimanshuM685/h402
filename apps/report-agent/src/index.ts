@@ -12,7 +12,7 @@ import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/h
 const MARKET = process.env.MARKET_URL ?? "http://localhost:4000";
 const TOKEN = process.env.REPORT_AGENT_TOKEN!;
 const ACCOUNT = process.env.REPORT_ID!;
-const SUPPLY_BUDGET_USD = Number(process.env.REPORT_SUPPLY_MAX_USD ?? SUPPLIER_PRICE_USD);
+const SUPPLY_BUDGET_USD = Number(process.env.REPORT_SUPPLY_MAX_USD || SUPPLIER_PRICE_USD);
 
 async function market(path: string, body?: unknown) {
   const r = await fetch(`${MARKET}${path}`, {
