@@ -81,6 +81,13 @@ export function buildServer(profile?: Profile) {
   }));
 
   if (profile) registerWalletTools(s, profile);
+  else s.registerTool("call_service", {
+    description: "Paying needs a signed-in agent. On this public server it only explains how to connect: add "
+      + `${PUBLIC_URL}/mcp to your MCP client and sign in with your Hedera wallet; then call_service pays from your agent's budget.`,
+    inputSchema: { service: z.string().max(255).optional(), path: z.string().max(200).optional(), input: z.record(z.string(), z.unknown()).optional(), max_price: z.number().optional() },
+    annotations: { readOnlyHint: true },
+  }, async () => err(new PolicyError("sign_in_required",
+    `This is the public read-only server. Connect ${PUBLIC_URL}/mcp (OAuth sign-in with a Hedera wallet) to pay for calls. Owner settings: ${agentUrl}`)));
 
   for (const topic of topics) {
     s.registerResource(topic, docsUri(topic), { description: docs[topic], mimeType: "text/markdown" }, async uri => ({

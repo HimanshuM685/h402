@@ -32,12 +32,14 @@ export function renderWalletLogin(projectId: string, id: string, callback?: stri
   const client = clientName ? escape(merchantText(clientName, 80)) || null : null; // also strips bidi overrides
   return page("Connect wallet", `data-login="${escape(id)}" data-project="${escape(projectId)}"`, `
 <header class="page-intro">
-  <p class="page-label">Agent settings</p>
+  <p class="page-label">${host ? "Connect client" : "Agent settings"}</p>
   <h1>${host ? "Connect your agent" : "Open agent settings"}</h1>
   <p class="lede">${host ? "Link a testnet wallet to use your h402 agent from this MCP client." : "Manage the wallet your AI client pays from, its budget, and which endpoints it may call."}</p>
 </header>
 
-${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client}</strong> (self-reported name), which returns to` : "to"}</span><strong>${host}</strong></p>` : `
+${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client}</strong> (self-reported name), which returns to` : "to"}</span><strong>${host}</strong></p>
+<p class="client-note">${client ?? "This client"} can pay endpoints from your agent's budget for 30 days. Revoke it anytime under Connected clients in <a href="/agent" target="_blank" rel="noopener">agent settings</a>.
+New agents start with a $0 cap: after connecting, open <a href="/agent" target="_blank" rel="noopener">agent settings</a> to create the spending wallet, fund it and set a cap.</p>` : `
 <section class="stack-section" aria-labelledby="about-title">
   <h2 id="about-title">What this is</h2>
   <p>This page is for owners of an h402 agent. Just looking? <a href="${marketplace}">Browse the marketplace</a> or read the <a href="${docs}">MCP guide</a> — no sign-in needed.</p>
@@ -61,6 +63,7 @@ ${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client
     <h2>Scan to pair</h2><p>Scan the QR code in HashPack mobile, or paste the pairing link into your wallet.</p>
     <img id="pairing-qr" alt="WalletConnect pairing QR code" width="224" height="224">
     <button id="copy-link" type="button">Copy pairing link</button>
+    <button id="cancel-pairing" type="button">Cancel</button>
   </div>
   <div id="account-label" hidden>
     <h2>Choose your account</h2><p>Use the same account to reopen your agent in another client.</p>

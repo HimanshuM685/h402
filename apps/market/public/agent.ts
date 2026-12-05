@@ -18,8 +18,12 @@ function connectWalletClient() {
     projectId: document.body.dataset.project!,
     metadata: { name: "h402", description: "Connect your Hedera testnet account to h402.", url: location.origin,
       icons: [new URL(logoPath, location.origin).href] },
-  }), 15_000, `Couldn't reach WalletConnect. Check WALLETCONNECT_PROJECT_ID and that ${location.host} is in the Reown project's allowed domains.`)
-    .catch(error => { walletClient = undefined; throw error; });
+  }), 15_000, "Couldn't reach WalletConnect. Check your connection and try again.")
+    .catch(error => {
+      walletClient = undefined;
+      console.warn(`WalletConnect init failed. Operator: check WALLETCONNECT_PROJECT_ID and that ${location.host} is in the Reown project's allowed domains.`, error);
+      throw error;
+    });
 }
 
 function feedback(message = "", kind: "info" | "error" | "success" = "info") {
@@ -32,8 +36,12 @@ async function request<T>(url: string, body?: object): Promise<T> {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || data === null) throw new Error(data?.error ?? "The request failed. Try again.");
-  return data;
+  // Signed out (the owner session lasts 30 minutes): reload, and the login keeps ?fund= and #local-… on the way back.
+  if (response.status === 401 && document.body.dataset.dashboard !== undefined) { location.reload(); return new Promise<never>(() => {}); }
+  if (response.ok && data !== null) return data;
+  if (typeof data?.error === "string" && /expired\. Start again\.$/.test(data.error)) { location.reload(); return new Promise<never>(() => {}); }
+  throw new Error(data?.error ?? (response.status === 429 ? "Too many requests. Wait a moment and try again."
+    : response.status >= 500 ? "h402 had a problem. Try again in a moment." : "The request failed. Try again."));
 }
 
 async function run(action: () => Promise<void>, button?: HTMLButtonElement) {
@@ -71,7 +79,8 @@ const startPairing = (client: Awaited<ReturnType<typeof SignClient.init>>, walle
   } }), 15_000, "WalletConnect didn't return a pairing link. Try again.");
 
 async function copy(value: string, message: string) {
-  await navigator.clipboard.writeText(value);
+  try { await navigator.clipboard.writeText(value); }
+  catch { throw new Error("Copy failed. Select the text instead."); }
   feedback(message, "success");
 }
 
@@ -114,6 +123,7 @@ async function login() {
     const copyButton = select<HTMLButtonElement>("copy-link");
     copyButton.onclick = () => void run(() => copy(uri, "Pairing link copied."));
     copyButton.focus();
+    select<HTMLButtonElement>("cancel-pairing").onclick = () => location.reload(); // a fresh login id and pairing
     connectExtension(uri);
     feedback(extensionId ? "Approve pairing in your wallet extension, or scan the QR code." : "Approve pairing in your wallet.");
   }

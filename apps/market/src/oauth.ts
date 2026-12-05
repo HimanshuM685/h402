@@ -41,9 +41,9 @@ export async function startWalletLogin(res: express.Response, client?: OAuthClie
   const id = randomUUID();
   const nonce = secret();
   await sql`INSERT INTO mcp_wallet_logins (id, browser_hash, expires_at, client_id, redirect_uri, pkce, state)
-    VALUES (${id}, ${sha256(nonce)}, now() + interval '5 minutes', ${client?.client_id ?? null},
+    VALUES (${id}, ${sha256(nonce)}, now() + interval '15 minutes', ${client?.client_id ?? null},
       ${params?.redirectUri ?? null}, ${params?.codeChallenge ?? null}, ${params?.state ?? null})`;
-  res.cookie(loginCookie(id), nonce, { ...cookieOptions, maxAge: 300_000 })
+  res.cookie(loginCookie(id), nonce, { ...cookieOptions, maxAge: 900_000 }) // pairing plus signing can take a while
     .type("html").send(renderWalletLogin(walletProjectId!, id, params?.redirectUri, client?.client_name));
 }
 

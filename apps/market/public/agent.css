@@ -190,6 +190,7 @@ label > input { display: block; margin-top: 5px; }
   border-top: 1px solid var(--line);
   max-width: none;
 }
+.client-note { margin: 12px 0 0; color: var(--muted); max-width: none; }
 .connect-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .connect-steps li { display: flex; align-items: start; gap: 12px; padding: 10px 0; }
 .connect-steps li > span {
