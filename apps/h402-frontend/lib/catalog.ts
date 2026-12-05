@@ -64,7 +64,7 @@ export async function getCatalog(query?: string): Promise<Listing[] | null> {
     if (query) url.searchParams.set("q", query);
 
     while (true) {
-      const response = await fetch(url, { cache: "no-store", signal });
+      const response = await fetch(url, { next: { revalidate: 30 }, signal }); // 30 s cache: page views do not each wake the database
       if (!response.ok) return null;
       const batch: unknown = await response.json();
       if (!Array.isArray(batch) || !batch.every(isListing)) return null;
