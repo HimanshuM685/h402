@@ -9,10 +9,10 @@ export function walletChallenge(origin: string, id: string, account: string, exp
   const target = callback ? new URL(callback) : undefined;
   const authorize = target && (target.origin === "null" ? `${target.protocol}//${target.host}` : target.origin);
   return [
-    "Sign in to h4o2",
+    "Sign in to h402",
     `Site: ${origin}`,
     `Account: ${NETWORK}:${account}`,
-    `Authorize: ${authorize ?? "h4o2 agent settings"}`,
+    `Authorize: ${authorize ?? "h402 agent settings"}`,
     `Request: ${id}`,
     `Expires: ${expires.toISOString()}`,
     "This signature connects your account. It does not move funds.",

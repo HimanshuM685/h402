@@ -143,7 +143,7 @@ app.get("/", wrap(async (_req, res) => {
 <title>h402 catalog</title>
 <style>body{font:15px system-ui;margin:2rem auto;max-width:960px;padding:0 16px}td,th{padding:6px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}code{font-size:13px}</style>
 <h1>h402: paid routes on Hedera x402</h1>
-<p>Active listings. Verified ones were activated after a settled h4o2 test payment; Bazaar imports were not. JSON: <a href="/listings">/listings</a></p>
+<p>Active listings. Verified ones were activated after a settled h402 test payment; Bazaar imports were not. JSON: <a href="/listings">/listings</a></p>
 <table><tr><th>ID</th><th>Route</th><th>Price</th><th>Pay to</th><th>Description</th></tr>${trs}</table>`);
 }));
 
@@ -160,7 +160,7 @@ app.use((error: unknown, _req: express.Request, res: express.Response, next: exp
     return;
   }
   console.error("Market request failed", error instanceof Error ? error.stack : error);
-  res.status(500).json({ error: "h4o2 could not complete the request. Try again." });
+  res.status(500).json({ error: "h402 could not complete the request. Try again." });
 });
 // Use the same database connection as the routes, and serve requests only after the schema is ready.
 await applySchema();

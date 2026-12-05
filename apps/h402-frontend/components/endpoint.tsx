@@ -43,7 +43,7 @@ export function Endpoint({ listing, showMerchant = true }: { listing: Listing; s
               <span>{networkLabel(listing.network)}</span>
               {listing.bazaar && <a href={bazaarUrl}>Facilitator Bazaar</a>}
             </div>
-            <p className="bazaar-status">{listing.serviceId.startsWith("bazaar:") ? "Listed on Bazaar. Available for discovery." : "Available through the h4o2 MCP."}</p>
+            <p className="bazaar-status">{listing.serviceId.startsWith("bazaar:") ? "Listed on Bazaar. Available for discovery." : "Available through the h402 MCP."}</p>
           </div>
           {listing.bazaar && <div className="detail-item">
             <h3>Bazaar payment options</h3>

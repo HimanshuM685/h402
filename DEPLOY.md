@@ -48,7 +48,7 @@ Set `WALLETCONNECT_PROJECT_ID` in the market’s `.env` to enable wallet sign-in
 
 Add `https://api.DOMAIN/mcp` as a remote HTTP MCP URL in your client. Open the browser authorization flow, pair a testnet HashPack account, and approve the sign-in message. Run `wallet_status` to get the spending wallet address and fund it with testnet USDC. Visit `https://api.DOMAIN/agent` to set a budget, approve an endpoint, and manage connections. Run `get_h402_docs` with topic `facilitator` to read the bundled Hedera x402 and HashScan guide.
 
-The [hosted setup guide](https://h402.007575.xyz/docs/mcp) uses [the public h4o2 MCP](https://api.h402.007575.xyz/mcp). Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API’s HTTPS origin or set `DOMAIN` to the site domain.
+The [hosted setup guide](https://h402.007575.xyz/docs/mcp) uses [the public h402 MCP](https://api.h402.007575.xyz/mcp). Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API’s HTTPS origin or set `DOMAIN` to the site domain.
 
 For controlled demos or clients using a preconfigured credential, the original operator-issued token is still available:
 

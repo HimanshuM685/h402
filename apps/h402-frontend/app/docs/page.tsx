@@ -6,7 +6,7 @@ import { QuickStart } from "../../components/quick-start";
 
 export const metadata: Metadata = {
   title: "Docs",
-  description: "Learn how to browse h4o2, read payment quotes, and publish paid API listings on Hedera.",
+  description: "Learn how to browse h402, read payment quotes, and publish paid API listings on Hedera.",
 };
 
 const toc = [
@@ -49,7 +49,7 @@ export default function Docs() {
           <div>
             <p className="network-label"><span />Hedera testnet</p>
             <h1>Docs</h1>
-            <p className="directory-description">Find paid APIs, understand their quotes, and list an endpoint on h4o2.</p>
+            <p className="directory-description">Find paid APIs, understand their quotes, and list an endpoint on h402.</p>
           </div>
           <div className="docs-intro-actions">
             <Link className="button button-secondary" href="/marketplace">Open marketplace</Link>
@@ -69,12 +69,12 @@ export default function Docs() {
               <h2 id="browse-heading">Browse the marketplace</h2>
               <p>Use <Link href="/marketplace">Endpoints</Link> to search by name, route, merchant, or payout wallet. Expand a result to see its price, full URL, and any request schema or response example supplied by the merchant.</p>
               <p>Use <Link href="/marketplace?view=merchants">Merchants</Link> to open a profile with its payout wallet, website, payment activity, and published endpoints. HashScan opens the wallet’s Hedera account history.</p>
-              <p>The marketplace includes the <a href="https://hedera.007575.xyz/bazaar">facilitator’s Bazaar</a>. Open a listing to see its advertised payment options and check whether the h4o2 MCP can call it.</p>
+              <p>The marketplace includes the <a href="https://hedera.007575.xyz/bazaar">facilitator’s Bazaar</a>. Open a listing to see its advertised payment options and check whether the h402 MCP can call it.</p>
             </section>
 
             <section id="mcp" aria-labelledby="mcp-heading">
               <h2 id="mcp-heading">Connect an agent</h2>
-              <p>Connect h4o2 to Cursor, Claude Code, or Codex. Your agent can find APIs, read the Hedera x402 docs, and pay for approved calls with testnet USDC.</p>
+              <p>Connect h402 to Cursor, Claude Code, or Codex. Your agent can find APIs, read the Hedera x402 docs, and pay for approved calls with testnet USDC.</p>
               <p><Link href="/docs/mcp">Read the MCP setup guide</Link></p>
             </section>
 
@@ -93,7 +93,7 @@ export default function Docs() {
                 <li>Verify the listing. The market checks the quote and completes a test purchase before making the route public. Re-submit and verify again when the listing metadata changes.</li>
               </ol>
               <CodeExample name="Merchant route configuration" code={listingExample} />
-              <p>Use the repository’s CLI to activate routes for h4o2 MCP payments. <a href="https://github.com/HimanshuM685/h402#setup">View CLI setup on GitHub</a></p>
+              <p>Use the repository’s CLI to activate routes for h402 MCP payments. <a href="https://github.com/HimanshuM685/h402#setup">View CLI setup on GitHub</a></p>
             </section>
 
             <section id="protocol" aria-labelledby="protocol-heading">
@@ -108,7 +108,7 @@ export default function Docs() {
           </article>
         </div>
       </main>
-      <footer className="directory-footer"><Link href="/">h4o2</Link><span>Hedera for You 2</span></footer>
+      <footer className="directory-footer"><Link href="/">h402</Link><span>x402 payments on Hedera</span></footer>
     </div>
   );
 }

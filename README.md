@@ -4,16 +4,16 @@ A marketplace for paid HTTP routes on Hedera. Merchants list routes that charge 
 
 Agents call the endpoints. People connect the MCP, fund the agent’s wallet, and review the results.
 
-## h4o2 marketplace plan
+## h402 marketplace plan
 
-h4o2 (Hedera for You 2) is the public directory for paid Hedera APIs. The browser app lives in `apps/h402-frontend`. It uses the market’s active catalog and is available without a user account.
+h402 is the public directory for paid Hedera APIs. The browser app lives in `apps/h402-frontend`. It uses the market’s active catalog and is available without a user account.
 
 - [x] Create a dedicated Next.js frontend workspace.
 - [x] Connect endpoint names and merchant wallet search to the existing catalog interface.
 - [x] Build the landing page and interactive prism.
 - [x] Build the searchable endpoint directory and details.
 - [x] Verify the frontend against a local catalog and document deployment.
-- [x] Review GoPlausible and x402scan merchant discovery and adopt lowercase h4o2 branding.
+- [x] Review GoPlausible and x402scan merchant discovery and adopt lowercase h402 branding.
 - [x] Add a wallet-centered merchant directory, sorting, and improved catalog navigation.
 - [x] Add a Docs page for the catalog, route metadata, and verification flow.
 - [x] Add a public MCP setup guide with client configuration, testnet funding, spending controls, examples, and a tool reference.
@@ -41,7 +41,7 @@ pnpm install --frozen-lockfile
 MARKET_API_URL=http://127.0.0.1:4000 pnpm --filter @h402/frontend dev
 ```
 
-Open `http://localhost:3000` for the landing page, `/marketplace` for the directory, or `/docs` for the public guide. The directory reads the [hosted Bazaar](https://hedera.007575.xyz/bazaar) alongside the market’s active `GET /listings` catalog. It merges matching endpoints by network, HTTP method, URL, and payout account. Bazaar-only routes are visible for discovery. A route needs h4o2 verification before the MCP can call it. Search by endpoint name, merchant name, payout account, or route, or switch to Merchants to browse by payout wallet.
+Open `http://localhost:3000` for the landing page, `/marketplace` for the directory, or `/docs` for the public guide. The directory reads the [hosted Bazaar](https://hedera.007575.xyz/bazaar) alongside the market’s active `GET /listings` catalog. It merges matching endpoints by network, HTTP method, URL, and payout account. Bazaar-only routes are visible for discovery. A route needs h402 verification before the MCP can call it. Search by endpoint name, merchant name, payout account, or route, or switch to Merchants to browse by payout wallet.
 
 ### Name a merchant endpoint
 
@@ -126,12 +126,12 @@ These values are set in one place: `packages/shared/src/pins.ts`.
 
 ### Hosted testnet configuration
 
-Use `FACILITATOR_URL=https://hedera.007575.xyz` for the market and for merchants settling through this deployment. Use the root URL. The payment quote and payload carry the network. Derive the fee payer from `/supported` for that network. The live fee payer observed on December 5, 2026 was `0.0.11722455`. The hosted facilitator manages its own signing key and HBAR. h4o2 still needs its own operator account for wallet provisioning and USDC association, and the agent wallet needs testnet USDC to spend. [Network reference](https://hedera.007575.xyz/docs/network-reference) · [Testnet setup](https://hedera.007575.xyz/docs/quickstart-testnet)
+Use `FACILITATOR_URL=https://hedera.007575.xyz` for the market and for merchants settling through this deployment. Use the root URL. The payment quote and payload carry the network. Derive the fee payer from `/supported` for that network. The live fee payer observed on December 5, 2026 was `0.0.11722455`. The hosted facilitator manages its own signing key and HBAR. h402 still needs its own operator account for wallet provisioning and USDC association, and the agent wallet needs testnet USDC to spend. [Network reference](https://hedera.007575.xyz/docs/network-reference) · [Testnet setup](https://hedera.007575.xyz/docs/quickstart-testnet)
 
-| Item | Hosted facilitator contract and h4o2 implications |
+| Item | Hosted facilitator contract and h402 implications |
 |---|---|
 | Network | Live `/supported` advertises `hedera:testnet`, x402 v2 `exact`, and `bazaar`. `/health` reported testnet `ok` and mainnet `not_configured`. `/assets` includes a mainnet asset table for reference. Use `/supported` to decide which networks can actually settle. |
-| Assets | Testnet USDC is `0.0.429274`, with six decimals. Both payer and payee need USDC association. Native HBAR uses `0.0.0` and eight decimals in tinybars. Keep the first h4o2 integration pinned to testnet USDC. |
+| Assets | Testnet USDC is `0.0.429274`, with six decimals. Both payer and payee need USDC association. Native HBAR uses `0.0.0` and eight decimals in tinybars. Keep the first h402 integration pinned to testnet USDC. |
 | Amount and fees | The documented floor is `10000` atomic USDC ($0.01) or `1000000` tinybars (0.01 HBAR). The signed transaction may authorize at most 2 HBAR in network fees. Its Hedera validity window can be at most 180 seconds. The facilitator’s operating floor is 5 HBAR. |
 | Rate limits | The docs list 120 requests per minute per IP, 30 per payer, 120 per payee, and 1,200 overall. Back off on `429` or `503` using `Retry-After` when the merchant passes it through. The facilitator documents these as pre-submission refusals. |
 | Settlement | Protocol failures can arrive as HTTP `200` with `isValid: false` or `success: false`. `settlement_pending` carries a submitted transaction ID. Reconcile the locally recorded transaction with the Hedera mirror before signing a replacement. |
@@ -142,7 +142,7 @@ The built-in `/search` and `/extract` endpoints each cost $0.01, and `/report` c
 
 ### Bazaar, metadata, and settlement records
 
-The facilitator can discover a merchant’s endpoint after its first settled payment or through `POST /discovery/register`. For upfront registration, send `payTo`, optional `network: "testnet"`, and public HTTPS endpoint URLs or `{ url, method }` entries for `GET` or `POST`. The guide documents a limit of 25 concrete endpoints per registration. The facilitator fetches a live 402 and checks which account and network it advertises. Route metadata supplies `serviceName`, `iconUrl`, `description`, `tags`, and MIME type. Use the Bazaar extension for request and response examples and schemas. A merchant can put its PNG logo at the route’s `iconUrl`. The facilitator groups merchants by payout account. h4o2 currently maps its route `name` to `serviceName` for the endpoint title. Directly reusing that value as a merchant display name needs an explicit mapping. [Bazaar guide](https://hedera.007575.xyz/docs/bazaar) · [Current h4o2 middleware](packages/merchant/src/index.ts)
+The facilitator can discover a merchant’s endpoint after its first settled payment or through `POST /discovery/register`. For upfront registration, send `payTo`, optional `network: "testnet"`, and public HTTPS endpoint URLs or `{ url, method }` entries for `GET` or `POST`. The guide documents a limit of 25 concrete endpoints per registration. The facilitator fetches a live 402 and checks which account and network it advertises. Route metadata supplies `serviceName`, `iconUrl`, `description`, `tags`, and MIME type. Use the Bazaar extension for request and response examples and schemas. A merchant can put its PNG logo at the route’s `iconUrl`. The facilitator groups merchants by payout account. h402 currently maps its route `name` to `serviceName` for the endpoint title. Directly reusing that value as a merchant display name needs an explicit mapping. [Bazaar guide](https://hedera.007575.xyz/docs/bazaar) · [Current h402 middleware](packages/merchant/src/index.ts)
 
 | Endpoint | Use |
 |---|---|
@@ -150,15 +150,15 @@ The facilitator can discover a merchant’s endpoint after its first settled pay
 | `GET /discovery/search?query=report` | Keyword search over verified resources. Results are in `resources`. |
 | `GET /api/bazaar?network=testnet` and `GET /api/bazaar/:payTo?network=testnet` | Merchant names, websites, icons, listings, and facilitator-specific settlement statistics. The human-facing pages live under `/bazaar`. |
 | `GET /api/stats`, `GET /api/logs`, `/logs` | Aggregate and per-payment views. The API documents HashScan links and the facilitator’s HBAR fees. Keep settlement totals separate by asset. |
-| `GET /api/registry` | Network-specific HCS-2 topic pointers. The documented registry publishes entries for verified endpoints and removes them with HCS-2 delete events. h4o2’s marketplace audit outbox is a separate feed. |
+| `GET /api/registry` | Network-specific HCS-2 topic pointers. The documented registry publishes entries for verified endpoints and removes them with HCS-2 delete events. h402’s marketplace audit outbox is a separate feed. |
 
 As of December 5, 2026 the public Bazaar lists 4 verified testnet endpoints, including h402's built-in routes. `/api/stats` reports 7 settled testnet payments (0.11 USDC, no failures) from 3 payers, and the [marketplace](https://h402.007575.xyz/marketplace) shows them live, split by h402's own accounts and outside payers. `/api/registry` still returns a null HCS-2 topic; h402's own audit topic is listed under Verification. [API reference](https://hedera.007575.xyz/docs/api-reference) · [HCS-2 registry docs](https://hedera.007575.xyz/docs/hcs-registry) · [Live registry response](https://hedera.007575.xyz/api/registry)
 
-The hosted service is enough for the first integration. The facilitator’s separate self-hosting guide documents Node 22+, pnpm, an HBAR-funded fee payer, optional Postgres for Bazaar and logs, and optional WalletConnect on its `/test` page. h4o2’s Postgres remains required for its own profiles, catalog, keys, budgets, and receipts. The deployment guide on upstream `main` describes the existing Amnt Compose stack. Updating that stack is separate from using the hosted URL for the testnet smoke test. [Facilitator self-hosting](https://hedera.007575.xyz/docs/self-host) · [Existing h4o2 deploy guide](https://github.com/HimanshuM685/h402/blob/cad032b7539bba36eeb1a64835300de071072f71/DEPLOY.md)
+The hosted service is enough for the first integration. The facilitator’s separate self-hosting guide documents Node 22+, pnpm, an HBAR-funded fee payer, optional Postgres for Bazaar and logs, and optional WalletConnect on its `/test` page. h402’s Postgres remains required for its own profiles, catalog, keys, budgets, and receipts. The deployment guide on upstream `main` describes the existing Amnt Compose stack. Updating that stack is separate from using the hosted URL for the testnet smoke test. [Facilitator self-hosting](https://hedera.007575.xyz/docs/self-host) · [Existing h402 deploy guide](https://github.com/HimanshuM685/h402/blob/cad032b7539bba36eeb1a64835300de071072f71/DEPLOY.md)
 
 ## MCP
 
-@notlevi911 owns the MCP and marketplace integration with Himanshu’s hosted facilitator. h4o2 exposes a remote Streamable HTTP MCP at `/mcp`. The public marketplace has no sign-in. The MCP and the owner-only settings page use wallet authentication.
+@notlevi911 owns the MCP and marketplace integration with Himanshu’s hosted facilitator. h402 exposes a remote Streamable HTTP MCP at `/mcp`. The public marketplace has no sign-in. The MCP and the owner-only settings page use wallet authentication.
 
 The [hosted MCP setup guide](https://h402.007575.xyz/docs/mcp) uses `https://api.h402.007575.xyz/mcp` and links to [Agent settings](https://api.h402.007575.xyz/agent). The guide defaults to those public URLs. For a separate HTTPS deployment, set the frontend’s `PUBLIC_URL` or `DOMAIN` to use that deployment’s market origin.
 
@@ -174,15 +174,15 @@ Judges and reviewers can ask for a 24-hour bearer token (operator runs `pnpm tok
 
 ### Connect from a harness and make a paid call
 
-1. Add `https://api.<DOMAIN>/mcp` in an OAuth-capable MCP client. In the browser, connect a **Hedera testnet** account in HashPack through WalletConnect and sign the one-time h4o2 message. h4o2 verifies control of the selected account against Hedera’s testnet mirror. No Google sign-in or host email is required.
-2. h4o2 creates or looks up the default agent by the verified Hedera account. Claude Code, Cursor, and other compatible clients receive separate access credentials. Reconnecting with the same account reopens the same agent, testnet spending wallet, budget, endpoint approvals, and receipts across chats and harnesses. The internal agent ID belongs to the h4o2 profile.
+1. Add `https://api.<DOMAIN>/mcp` in an OAuth-capable MCP client. In the browser, connect a **Hedera testnet** account in HashPack through WalletConnect and sign the one-time h402 message. h402 verifies control of the selected account against Hedera’s testnet mirror. No Google sign-in or host email is required.
+2. h402 creates or looks up the default agent by the verified Hedera account. Claude Code, Cursor, and other compatible clients receive separate access credentials. Reconnecting with the same account reopens the same agent, testnet spending wallet, budget, endpoint approvals, and receipts across chats and harnesses. The internal agent ID belongs to the h402 profile.
 3. Run `wallet_status` to provision the spending wallet if needed. Send testnet USDC (`0.0.429274`) from HashPack or the [Circle faucet](https://faucet.circle.com/) to that address. The spending wallet has its own encrypted ECDSA key and a USDC association. Your HashPack key stays in HashPack.
 4. Open `https://api.<DOMAIN>/agent`, set the total spending cap, and approve the marketplace endpoint version. Wallet-linked agents start with a zero budget and no approvals. You can revoke endpoint approvals or client access from the same page.
 5. Ask the agent to find the endpoint and call it. `call_service` enforces the approved terms and the remaining budget before sending payment. It returns the result and the Hedera receipt. Keep the same idempotency key when retrying an uncertain purchase.
 
 The plan allows one default agent per verified account in this release. The account-to-profile mapping is separate from the agent ID. Additional agents and wallet recovery are follow-up work. ERC-8004 registration is optional and can start with public merchant or service identity. A buyer can pay without publishing an on-chain agent profile. [HashPack WalletConnect](https://docs.hashpack.app/dapp-developers/walletconnect) · [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) · [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004)
 
-Use **Fund from HashPack** in Agent settings or ask your MCP client to request a deposit. The MCP returns a 15-minute link bound to the agent and wallet owner. Sign the exact transfer in HashPack. HBAR and eligible testnet fungible tokens can be deposited, and a new token may require a separate association approval. Only testnet USDC pays for h4o2 API calls. Deposits leave the existing spending cap in place.
+Use **Fund from HashPack** in Agent settings or ask your MCP client to request a deposit. The MCP returns a 15-minute link bound to the agent and wallet owner. Sign the exact transfer in HashPack. HBAR and eligible testnet fungible tokens can be deposited, and a new token may require a separate association approval. Only testnet USDC pays for h402 API calls. Deposits leave the existing spending cap in place.
 
 ### Tools and bundled documentation
 
@@ -212,10 +212,10 @@ The versioned markdown resources are `h402://docs/v1/buyer`, `h402://docs/v1/mer
 - [x] Add owner-controlled budgets and endpoint approvals, wallet status, receipts, and bundled facilitator and merchant documentation.
 - [x] Expose the facilitator’s Bazaar as a read-only source of discovery candidates in MCP.
 - [ ] Complete the live test from two different harnesses with a real HashPack testnet account, funded agent wallet, and active merchant. Confirm the same agent ID, remaining budget, and HashScan receipt after reconnecting.
-- [x] Display Bazaar entries in the public directory with merchant metadata, payment options, and h4o2 MCP availability.
+- [x] Display Bazaar entries in the public directory with merchant metadata, payment options, and h402 MCP availability.
 - [ ] Evaluate ERC-8004 for public merchant identity and Hedera Agent Accounts for delegated spending.
 
-`EXTRA_FACILITATOR_URLS` extends the list of fee payers h4o2 trusts. Set `FACILITATOR_URL` on the merchant to choose where it verifies and settles. The current code has no automatic failover between facilitator URLs. [Fee-payer lookup](packages/shared/src/facilitators.ts) · [Merchant config](packages/merchant/src/index.ts)
+`EXTRA_FACILITATOR_URLS` extends the list of fee payers h402 trusts. Set `FACILITATOR_URL` on the merchant to choose where it verifies and settles. The current code has no automatic failover between facilitator URLs. [Fee-payer lookup](packages/shared/src/facilitators.ts) · [Merchant config](packages/merchant/src/index.ts)
 
 ## Setup
 

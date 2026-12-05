@@ -152,7 +152,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
   }
 
   async function mcp(token: string) {
-    const client = new Client({ name: "h4o2 integration test", version: "1" });
+    const client = new Client({ name: "h402 integration test", version: "1" });
     await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp"), {
       requestInit: { headers: { Authorization: `Bearer ${token}` } },
     }));

@@ -41,7 +41,7 @@ export async function discoverFacilitatorServices(query: string, limit: number) 
     if (!response.ok) throw new Error("Bazaar returned an error");
     data = responseSchema.parse(await response.json());
   } catch {
-    throw new PolicyError("facilitator_unavailable", "Could not load the facilitator’s Bazaar. Search the h4o2 catalog or retry later.");
+    throw new PolicyError("facilitator_unavailable", "Could not load the facilitator’s Bazaar. Search the h402 catalog or retry later.");
   }
   const candidates = (data.items ?? data.resources ?? []).flatMap(entry => {
     const item = resource.safeParse(entry);
@@ -55,7 +55,7 @@ export async function discoverFacilitatorServices(query: string, limit: number) 
   }).slice(0, limit);
   return {
     network: NETWORK, candidates, partialResults: data.partialResults ?? false,
-    payment: "These facilitator listings are discovery candidates. Use search_services for payable h4o2 listings (verified=true were test-bought by h4o2; Bazaar imports show verified=false).",
+    payment: "These facilitator listings are discovery candidates. Use search_services for payable h402 listings (verified=true were test-bought by h402; Bazaar imports show verified=false).",
   };
 }
 

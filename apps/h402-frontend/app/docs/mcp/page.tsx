@@ -7,7 +7,7 @@ import { Header } from "../../../components/header";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "MCP setup",
-  description: "Connect h4o2 to Cursor, Claude Code, or Codex. Set up a testnet wallet and let your agent find and pay for approved APIs on Hedera.",
+  description: "Connect h402 to Cursor, Claude Code, or Codex. Set up a testnet wallet and let your agent find and pay for approved APIs on Hedera.",
 };
 
 const toc = [
@@ -60,7 +60,7 @@ export default function McpDocs() {
           <div>
             <p className="network-label"><span />Hedera testnet</p>
             <h1>Connect your agent</h1>
-            <p className="directory-description">Use h4o2 from your AI client to find APIs, read the Hedera x402 docs, and pay for calls you’ve approved.</p>
+            <p className="directory-description">Use h402 from your AI client to find APIs, read the Hedera x402 docs, and pay for calls you’ve approved.</p>
           </div>
           <a className="button button-secondary" href={settings}>Open agent settings</a>
         </div>
@@ -123,8 +123,8 @@ export default function McpDocs() {
             <section id="wallet" aria-labelledby="wallet-heading">
               <h2 id="wallet-heading">Set up your spending wallet</h2>
               <ol>
-                <li>In the browser, connect HashPack. Scan the WalletConnect QR code in HashPack mobile or copy the pairing link into your wallet. Select your Hedera testnet account and sign the h4o2 sign-in message, then return to your client.</li>
-                <li>Ask your agent to run <code>wallet_status</code>. On first use, h4o2 creates a separate spending account and shows its address and stable h4o2 agent ID. Your HashPack account is the key to signing in. Its private key stays in HashPack.</li>
+                <li>In the browser, connect HashPack. Scan the WalletConnect QR code in HashPack mobile or copy the pairing link into your wallet. Select your Hedera testnet account and sign the h402 sign-in message, then return to your client.</li>
+                <li>Ask your agent to run <code>wallet_status</code>. On first use, h402 creates a separate spending account and shows its address and stable h402 agent ID. Your HashPack account is the key to signing in. Its private key stays in HashPack.</li>
                 <li>Send testnet USDC (token <code>0.0.429274</code>) directly to the spending account, use the <a href="https://faucet.circle.com/">Circle testnet faucet</a>, or select <strong>Fund from HashPack</strong> in <a href={settings}>Agent settings</a>.</li>
                 <li>Open <a href={settings}>Agent settings</a> and save a total spending cap. Your wallet starts with a cap of zero. You can also manage approved endpoints and revoke individual client connections here.</li>
               </ol>
@@ -164,7 +164,7 @@ export default function McpDocs() {
           </article>
         </div>
       </main>
-      <footer className="directory-footer"><Link href="/">h4o2</Link><span>Hedera for You 2</span></footer>
+      <footer className="directory-footer"><Link href="/">h402</Link><span>x402 payments on Hedera</span></footer>
     </div>
   );
 }

@@ -187,7 +187,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
 
         <LiveActivity activity={activity} />
       </main>
-      <footer className="directory-footer"><Link href="/">h4o2</Link><span>Hedera for You 2</span></footer>
+      <footer className="directory-footer"><Link href="/">h402</Link><span>x402 payments on Hedera</span></footer>
     </div>
   );
 }
