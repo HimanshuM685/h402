@@ -1,0 +1,57 @@
+import Link from "next/link";
+import { bazaarUrl } from "../lib/bazaar";
+import { endpointPath, endpointTitle, listingPrice, merchantProfileHref, networkLabel, offerLabel, walletExplorer, type Listing } from "../lib/catalog";
+import { CopyButton } from "./copy-button";
+import { ChevronIcon } from "./icons";
+
+export function Endpoint({ listing, showMerchant = true }: { listing: Listing; showMerchant?: boolean }) {
+  const name = endpointTitle(listing);
+  const explorer = walletExplorer(listing.network, listing.payTo);
+
+  return (
+    <details className="endpoint">
+      <summary className={showMerchant ? "catalog-grid endpoint-summary" : "catalog-grid endpoint-summary merchant-endpoint-grid"} aria-label={`Endpoint details for ${name}`}>
+        <div className="endpoint-name">
+          <span className="endpoint-title">{name}</span>
+          <span className="endpoint-description">{listing.description}</span>
+          <span className="mobile-route"><span className="method-tag">{listing.method}</span><code>{endpointPath(listing)}</code></span>
+        </div>
+        <div className="endpoint-route"><span className="method-tag">{listing.method}</span><code>{endpointPath(listing)}</code></div>
+        {showMerchant && <div className="endpoint-merchant"><span>{listing.merchant}</span><code>{listing.payTo}</code></div>}
+        <div className="endpoint-price">{listingPrice(listing)}</div>
+        <ChevronIcon className="row-chevron" width="17" height="17" />
+      </summary>
+      <div className="endpoint-details">
+        <div className="detail-grid">
+          <div className="detail-item">
+            <h3>Endpoint URL</h3>
+            <div className="detail-value"><code>{listing.url}</code><CopyButton value={listing.url} label={`Copy endpoint URL for ${name}`} /></div>
+          </div>
+          <div className="detail-item">
+            <h3>Payout wallet</h3>
+            <div className="detail-value"><code>{listing.payTo}</code><CopyButton value={listing.payTo} label={`Copy payout wallet for ${name}`} /></div>
+            <div className="detail-links">
+              {showMerchant && <Link href={merchantProfileHref(listing.network, listing.payTo)}>View merchant profile</Link>}
+              {explorer && <a href={explorer} target="_blank" rel="noreferrer">View on HashScan</a>}
+            </div>
+          </div>
+          {listing.inputSchema != null && <div className="detail-item"><h3>Request schema</h3><pre>{JSON.stringify(listing.inputSchema, null, 2)}</pre></div>}
+          {listing.outputExample != null && <div className="detail-item"><h3>Response example</h3><pre>{JSON.stringify(listing.outputExample, null, 2)}</pre></div>}
+          <div className="detail-item">
+            <h3>Network and availability</h3>
+            <div className="detail-links">
+              <span>{networkLabel(listing.network)}</span>
+              {listing.bazaar && <a href={bazaarUrl}>Facilitator Bazaar</a>}
+            </div>
+            <p className="bazaar-status">{listing.serviceId.startsWith("bazaar:") ? "Listed on Bazaar. Available for discovery." : "Available through the h4o2 MCP."}</p>
+          </div>
+          {listing.bazaar && <div className="detail-item">
+            <h3>Bazaar payment options</h3>
+            <ul className="bazaar-offers">{listing.bazaar.offers.map(offer =>
+              <li key={`${offer.asset}/${offer.amount}`}>{offerLabel(offer)}</li>)}</ul>
+          </div>}
+        </div>
+      </div>
+    </details>
+  );
+}

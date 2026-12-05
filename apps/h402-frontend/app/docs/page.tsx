@@ -64,7 +64,7 @@ export default function Docs() {
             <section id="browse" aria-labelledby="browse-heading">
               <h2 id="browse-heading">Browse the marketplace</h2>
               <p>Use <Link href="/marketplace">Endpoints</Link> to search by name, route, merchant, or payout wallet. Expand a result to see its price, full URL, and any request schema or response example supplied by the merchant.</p>
-              <p>Use <Link href="/marketplace?view=merchants">Merchants</Link> to look up a payout wallet and browse the endpoints that pay to it. HashScan opens the wallet’s Hedera account history.</p>
+              <p>Use <Link href="/marketplace?view=merchants">Merchants</Link> to open a profile with its payout wallet, website, payment activity, and published endpoints. HashScan opens the wallet’s Hedera account history.</p>
               <p>The marketplace includes the <a href="https://hedera.007575.xyz/bazaar">facilitator’s Bazaar</a>. Open a listing to see its advertised payment options and check whether the h4o2 MCP can call it.</p>
             </section>
 

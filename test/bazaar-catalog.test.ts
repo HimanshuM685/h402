@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { getBazaarCatalog } from "../apps/h402-frontend/lib/bazaar.ts";
-import { groupMerchants, listingPrice, mergeCatalog } from "../apps/h402-frontend/lib/catalog.ts";
+import { getBazaarCatalog, getBazaarMerchant } from "../apps/h402-frontend/lib/bazaar.ts";
+import { groupMerchants, listingPrice, mergeCatalog, merchantProfileHref, offerLabel } from "../apps/h402-frontend/lib/catalog.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,4 +42,29 @@ it("preserves the healthy Bazaar network when another feed fails", async () => {
       ? new Response(null, { status: 503 })
       : Response.json({ items: [], pagination: { total: 0, offset: 0 } }));
   expect(await getBazaarCatalog()).toEqual({ available: true, incomplete: true, listings: [] });
+});
+
+it("loads a single merchant's artwork, endpoint, and payment activity", async () => {
+  const payTo = "0.0.1001";
+  const resource = "https://seller.example/search";
+  const logo = "https://seller.example/logo.png";
+  const banner = "https://seller.example/banner.png";
+  vi.stubGlobal("fetch", vi.fn(async (url: URL) => {
+    if (url.pathname === "/assets") return Response.json({ networks: [] });
+    expect(url.pathname + url.search).toBe("/api/bazaar/0.0.1001?network=testnet");
+    return Response.json({
+      merchant: { payTo, name: "Bazaar Seller", iconUrl: logo, bannerUrl: banner, payments: 4, uniquePayers: 3,
+        turnover: [{ asset: "0.0.429274", volume: "40000" }] },
+      endpoints: [{ resource, method: "GET", accepts: [{ payTo, network: "hedera:testnet", asset: "0.0.429274", amount: "10000" }] }],
+      recent: [{ txId: "0.0.1002@1700000000.123456789", asset: "0.0.429274", amount: "10000", resource }],
+    });
+  }));
+  const merchant = await getBazaarMerchant("testnet", payTo);
+  expect(merchant).toMatchObject({
+    name: "Bazaar Seller", icon: logo, banner, payments: 4, uniquePayers: 3,
+    listings: [{ payTo, url: resource, method: "GET" }],
+    recent: [{ route: "/search", explorer: "https://hashscan.io/testnet/transaction/0.0.1002%401700000000.123456789" }],
+  });
+  expect(merchant?.turnover.map(offerLabel)).toEqual(["0.04 USDC"]);
+  expect(merchantProfileHref("hedera:testnet", payTo)).toBe("/marketplace/merchants/testnet/0.0.1001");
 });

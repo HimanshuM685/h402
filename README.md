@@ -25,6 +25,8 @@ h4o2 (Hedera for You 2) is the public directory for paid Hedera APIs. The browse
 - [x] Set both built-in supplier routes to the hosted facilitator’s 0.01 USDC minimum.
 - [ ] Verify a real testnet payment through the hosted facilitator.
 - [x] Show the hosted facilitator’s Bazaar merchants and endpoints in the public marketplace.
+- [x] Open a dedicated profile from each merchant name and View endpoints button. Profiles show Bazaar branding when published, payout details, recent payments, and the merchant’s endpoints.
+- [x] Add brief route and directory-view transitions with a reduced-motion fallback.
 
 The production build and browser checks passed against a local catalog with three activated routes. The local run used a simulated facilitator and inference provider. Browser checks covered desktop and mobile layouts, search and filters, wallet copy, and the prism’s 2D fallback.
 
@@ -188,7 +190,7 @@ The versioned markdown resources are `h402://docs/v1/buyer`, `h402://docs/v1/mer
 
 ### Deployment and security
 
-- Run the market container behind HTTPS with `WALLETCONNECT_PROJECT_ID` set and allow the API origin (for example `https://api.<DOMAIN>`) in the WalletConnect project. Apply the existing idempotent Postgres schema before starting the new market service. See [deployment instructions](DEPLOY.md). The agent settings page is served by the market API. The public Next.js frontend stays separate and receives no signing secrets.
+- Run the market container behind HTTPS with `WALLETCONNECT_PROJECT_ID` set and allow the API origin (for example `https://api.<DOMAIN>`) in the WalletConnect project. The market applies the idempotent Postgres schema before serving requests. The migration script can also be run during rollout. The agent settings page is served by the market API. The public Next.js frontend stays separate and receives no signing secrets. [Deployment instructions](DEPLOY.md)
 - The market serves OAuth discovery, dynamic client registration, and authorization code exchange with S256 PKCE. Wallet proofs and authorization codes are short-lived and single-use. The browser login and owner settings use separate HttpOnly cookies. The OAuth tokens are backed by hashed, revocable Postgres grants with rotating refresh tokens. Wallet-linked settings require owner browser authentication, so the agent’s MCP credential cannot raise its budget or add an approval.
 - The signer retains the testnet spending keys with AES-256-GCM using the deployment’s `MASTER_KEY`. Store the key and managed database credentials securely and back up the key for recovery. For real funds, evaluate Hedera’s non-custodial [Agent Accounts](https://hedera.com/blog/introducing-hedera-agent-accounts/) as an alternative to the hosted signer, or isolate signer permissions and use a managed KMS. The current integration is testnet only.
 - The signer checks the latest approved listing version, budget, and live quote, then checks the signed transfer before sending it. An already submitted transaction can still settle after revocation. Legacy operator-issued tokens remain available for the report agent and controlled demos under their existing budget policy.

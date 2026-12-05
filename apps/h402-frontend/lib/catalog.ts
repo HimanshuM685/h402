@@ -54,13 +54,14 @@ function isListing(value: unknown): value is Listing {
     /^\d+$/.test(listing.serviceId!);
 }
 
-export async function getCatalog(): Promise<Listing[] | null> {
+export async function getCatalog(query?: string): Promise<Listing[] | null> {
   try {
     const url = new URL("/listings", process.env.MARKET_API_URL ?? "http://127.0.0.1:4000");
     const limit = 50;
     const signal = AbortSignal.timeout(5000);
     const catalog: Listing[] = [];
     url.searchParams.set("limit", String(limit));
+    if (query) url.searchParams.set("q", query);
 
     while (true) {
       const response = await fetch(url, { cache: "no-store", signal });
@@ -135,6 +136,13 @@ export function catalogHref(filters: CatalogFilters = {}) {
   }
   return params.size ? `/marketplace?${params}` : "/marketplace";
 }
+
+export function merchantProfileHref(network: string, address: string) {
+  const environment = network === "hedera:mainnet" ? "mainnet" : "testnet";
+  return `/marketplace/merchants/${environment}/${encodeURIComponent(address)}`;
+}
+
+export const networkLabel = (network: string) => network === "hedera:mainnet" ? "Hedera mainnet" : "Hedera testnet";
 
 export function endpointTitle(listing: Listing) {
   if (listing.name?.trim()) return listing.name;

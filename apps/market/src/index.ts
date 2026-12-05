@@ -1,4 +1,5 @@
 import express from "express";
+import { applySchema } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
 import { addListing, createMerchant, disableListing, merchantByToken, searchListings, verifyMerchant } from "./catalog.ts";
 import { startHcsWorker } from "./hcs.ts";
@@ -85,6 +86,8 @@ app.use((error: unknown, _req: express.Request, res: express.Response, next: exp
   console.error("Market request failed", error instanceof Error ? error.stack : error);
   res.status(500).json({ error: "h4o2 could not complete the request. Try again." });
 });
+// Use the same database connection as the routes, and serve requests only after the schema is ready.
+await applySchema();
 app.listen(port, () => console.log(`market on :${port}`));
 startHcsWorker();
 startReconciler();

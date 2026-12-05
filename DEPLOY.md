@@ -68,7 +68,7 @@ docker compose up -d
 docker compose run --rm market npx tsx scripts/bootstrap.ts verify
 ```
 
-The services share the built image. The additive schema update installs wallet funding requests before the new server starts. The final command also re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC. Activation test purchases for the built-in `supplier.DOMAIN` and `report.DOMAIN` routes are capped at $0.10. `TEST_PURCHASE_MAX_USD` (default `0.01`) caps routes from outside merchants. If an earlier bootstrap wrote `TEST_PURCHASE_MAX_USD=0.10` into `.env`, remove that line.
+The services share the built image. The additive schema update installs wallet funding requests. The market also applies the same schema against its configured database before opening its HTTP port. The final command re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC. Activation test purchases for the built-in `supplier.DOMAIN` and `report.DOMAIN` routes are capped at $0.10. `TEST_PURCHASE_MAX_USD` (default `0.01`) caps routes from outside merchants. If an earlier bootstrap wrote `TEST_PURCHASE_MAX_USD=0.10` into `.env`, remove that line.
 
 ### From the earlier Caddy setup (`deploy/docker-compose.yml`)
 
@@ -106,6 +106,7 @@ docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /o
 |---|---|
 | certbot fails | The DNS records don't point at this VM yet, or ports 80/443 are closed in the cloud firewall. On a re-run, the script restores the previous h402 site so TLS keeps working. |
 | `verify`: `challenge not found` | Run `docker compose up -d` again. The supplier and report agent read their challenge from `.env` at start. |
+| `relation "wallet_funding_requests" does not exist` | From the deployed checkout, run `docker compose exec -T market npx tsx scripts/migrate.ts` against the market’s configured database. Retry the funding request after the command prints `schema applied`. |
 | `verify`: `test purchase failed` / `INSUFFICIENT_TOKEN_BALANCE` | Fund TESTBUYER (and REPORT) at the faucet. |
 | `bad_fee_payer` or the facilitator times out | Check `curl https://hedera.007575.xyz/supported`. To use another facilitator, set `FACILITATOR_URL=` in `.env`. |
 | `verify`: `invalid_exact_hedera_payload_preflight_failed` | TESTBUYER has 0 USDC. Fund it at the faucet. |
