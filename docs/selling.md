@@ -89,6 +89,10 @@ The facilitator keeps its own directory, the Bazaar. It finds your endpoint afte
 
 h402 imports every Hedera testnet USDC endpoint in the Bazaar as an unverified listing, at most once a minute (`BAZAAR_SYNC_SECONDS`). A listing that drops out of the Bazaar is disabled after it has been missing for 10 minutes. Your own verified listing always wins over an import of the same URL.
 
+## An ENS name for your listing
+
+The operator can give a verified listing an ENS name under h402's parent name on Sepolia with `scripts/ens-spawn.ts <listingId>`, limited to `ENS_SPAWN_DAILY_CAP` (default 5) a day. The marketplace then shows the name next to the listing, and buyers can find and pay it by name (see the README's "ENS agent names" section).
+
 ## Checking it worked
 
 Your route should appear in `GET /listings` and in `search_services`. Use your payout account to find payments on HashScan or on the facilitator's Bazaar pages. Never put merchant tokens or other credentials in listing text, prompts or metadata. Treat the payout account as public.

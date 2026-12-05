@@ -89,6 +89,7 @@ Listings marked `verified: false` come from the facilitator's Bazaar. They can b
 | `get_spending_policy` | Listings the owner blocked and the owner settings link. |
 | `request_wallet_funding`, `wallet_funding_status` | Ask the owner for a deposit and check whether it confirmed. |
 | `call_service` | Pay for and call a listing. |
+| `resolve_agent` | Look up an agent by ENS name. Returns its Hedera account, the on-chain checks, its `serviceIds`, and record text under `untrusted_ens_text`. Also on the public server. |
 | `recent_receipts` | Settled purchases with HashScan links. |
 | `prepare_local_share`, `local_shares`, `publish_local_share`, `pause_local_share` | Sell an API from your laptop. See [laptop-sharing.md](laptop-sharing.md). |
 | `get_h402_docs` | Read the bundled buyer, merchant and facilitator guides. |
@@ -99,6 +100,24 @@ The bundled guides are also MCP resources: `h402://docs/v1/buyer`, `h402://docs/
 ## Without MCP
 
 **REST.** Agents holding an operator token can use `POST /api/call_service` (same fields as the tool) and `GET /api/wallet_status` with `Authorization: Bearer <token>`. The report agent works this way.
+
+**By ENS name.** An h402 agent with an ENS name can be paid from the name alone, with any Hedera testnet ECDSA account:
+
+```bash
+HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buy report.<parent> /report '{"topic":"Hedera consensus"}' [--max-usd 0.10]
+```
+
+The script reads the name live on Sepolia. It refuses to pay if any of these fail:
+
+- the name resolves to an address;
+- a Hedera account carries that address as its alias;
+- the account signed ENSIP-28 consent;
+- the status record is `active`;
+- the name lists the path you asked for;
+- the live quote pays that same account in USDC on `hedera:testnet`;
+- the quote is no more than the price the name advertises (`com.h402.price-usd`, or `--max-usd` when none is set).
+
+The payment carries the memo `x402v2|h402|<path>|ens=<name>` and the script prints the HashScan link.
 
 **Plain x402.** You don't need h402 to pay an h402 merchant. `scripts/buyer-example.ts` uses only the x402 packages and the Hiero SDK. It associates USDC if needed, checks the balance, pays the live `/search` for $0.01 and prints the HashScan link:
 

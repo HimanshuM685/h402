@@ -18,7 +18,7 @@
 3. For wallet-linked agents, check that the owner approved this listing version and that some budget is left.
 4. Fetch the live 402 quote and check it (`policy.ts`): network, asset, scheme and transfer method must match the pins; `payTo` must be the payee recorded when the listing was activated; the amount must be no more than `min(max_price, listing price)`; the fee payer must belong to a known facilitator.
 5. Reserve the budget and claim the purchase in one transaction (`spent + reserved + amount <= limit`). If that fails, nothing is signed.
-6. Sign, then decode the signed bytes and check they move exactly `amount` USDC from the agent to `payTo` and nothing else (no HBAR, no other tokens, no other operations). Store the transaction ID with state `signed` before sending.
+6. Sign, then decode the signed bytes and check they move exactly `amount` USDC from the agent to `payTo` and nothing else (no HBAR, no other tokens, no other operations). Store the transaction ID with state `signed` before sending. The transfer also carries the memo `x402v2|h402|<path>`, plus `|ens=<name>` when paid by ENS name. The memo is capped at 100 bytes and the path or name is cut, never the prefix. The memo is not a transfer, so this check does not depend on it.
 7. Send the paid request. No redirects; GET input goes in the query string. The receipt always uses the transaction ID h402 signed, not whatever the merchant reports.
 8. If the route fails or the result is unclear, the purchase stays `signed` and its budget stays held. A Hedera transaction is valid for at most 180 seconds, so a reconciler checks the mirror node: it settles the purchase if the transfer landed, and releases the budget only once it can no longer land. A retry with the same key waits for this instead of paying twice.
 
@@ -34,7 +34,7 @@ h402 accepts a fee payer if one of these facilitators lists it at `/supported`:
 - each URL in `EXTRA_FACILITATOR_URLS` (default `https://facilitator.amnt.io/testnet`)
 - any account in `KNOWN_FEE_PAYERS`
 
-The list is cached for 10 minutes. If a fetch fails, the last good answer for that facilitator is kept. A merchant chooses where it settles with its own `FACILITATOR_URL`. There is no automatic failover between facilitators.
+The list is cached for 10 minutes. If a fetch fails, the last good answer for that facilitator is kept. If a facilitator has never answered since start-up, the list is incomplete: Agent earnings shows a note and `pnpm ledger` prints a warning instead of quietly treating that facilitator's settlements as ordinary transfers. A merchant chooses where it settles with its own `FACILITATOR_URL`. There is no automatic failover between facilitators.
 
 ## The hosted facilitator
 

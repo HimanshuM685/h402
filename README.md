@@ -27,13 +27,17 @@ To make paid calls, add `https://api.h402.007575.xyz/mcp` in an OAuth-capable cl
 
 `wallet_status` returns an [HCS-14](https://hol.org/docs/standards/hcs-14/) Universal Agent ID (UAID) derived from the agent's spending account. Reconnecting from any MCP client preserves it. The wallet owner can choose **Publish on Hedera** in Agent settings to put an h402 attestation on the public HCS topic. After consensus, the public record links the UAID, MCP URL, and the exact Hedera mirror message. This uses the deployment's existing `HCS_TOPIC_ID` and outbox, with no new database migration.
 
-**Agent earnings** in Agent settings shows seven days of settled x402 calls bought and sold, P&L, and HashScan receipts for the agent's spending account. x402 P&L is sales minus supplier payments. Funding and known test sales are shown separately, and recorded costs are reflected in a second margin figure. Use that same agent account as the payout address when publishing a seller endpoint. The [verification guide](docs/verification.md) covers the downloadable hackathon ledger.
+**Agent earnings** in Agent settings shows seven days of settled x402 calls bought and sold, P&L, and HashScan receipts for the agent's spending account. x402 P&L is every settled sale (outside buyers and h402's own test and team accounts) minus supplier payments, because supplier payments serve both. Test and team sales and sales to labelled outside buyers have their own subtotals; funding transfers are not sales. A second margin figure also subtracts recorded inference costs and wallet HBAR fees (at `HBAR_USD`, assumed 0.2 if unset). The page warns when a facilitator could not be reached or a payment's fee payer is unknown, instead of silently misclassifying it. Use that same agent account as the payout address when publishing a seller endpoint. The [verification guide](docs/verification.md) covers the downloadable hackathon ledger.
 
 Judges and reviewers can ask for a 24-hour bearer token instead (the operator runs `pnpm token:judge`). It has a $0.10 budget and skips the HashPack sign-in.
 
 ## ENS agent names
 
-Each h402 agent has an ENS name under the operator's parent name on Sepolia (ENSv2), so a buyer can find, verify and pay it from the name alone: `pnpm buy report.<parent> /report '{"topic":"…"}'` needs no listing id or account. The name resolves to the agent's EVM alias. The Hedera mirror node maps that alias back to its `0.0.x` account, and the account's own key signs consent to be listed under the name. The live 402 quote must pay that same account in USDC, at no more than the price the name advertises. Live page: `https://h402.007575.xyz/agents/report.<parent>` (JSON: `https://api.h402.007575.xyz/ens/agent?name=report.<parent>`).
+Each h402 agent has an ENS name under the operator's parent name on Sepolia (ENSv2), so a buyer can find, verify and pay it from the name alone: `pnpm buy report.<parent> /report '{"topic":"…"}'` needs no listing id or account. The name resolves to the agent's EVM alias. The Hedera mirror node maps that alias back to its `0.0.x` account, and the account's own key signs consent to be listed under the name. The live 402 quote must pay that same account in USDC, at no more than the price the name advertises. To check a name:
+
+- Agent page: `https://h402.007575.xyz/agents/report.<parent>`. `/agents` lists every named agent.
+- JSON: `https://api.h402.007575.xyz/ens/agent?name=report.<parent>`. Lookups: `/ens?name=<name>` (name to account) and `/ens?account=0.0.x` (account to name).
+- ENS app: `https://sepolia.app.ens.domains/report.<parent>`.
 
 | Record | Standard | Value |
 |---|---|---|
@@ -43,6 +47,8 @@ Each h402 agent has an ENS name under the operator's parent name on Sepolia (ENS
 | `accounts[296]`, `accounts[296][0x…]`, `accounts-chains` (data) | ENSIP-28 | the alias, plus an EIP-712 consent signed by the account's Hedera ECDSA key (valid 90 days) |
 | `agent-registration[<ERC-7930 registry>][<agentId>]` | ENSIP-25 | `1`; the ERC-8004 IdentityRegistry entry on Sepolia points to `/ens/agents/<label>.json`, which lists the ENS name |
 | `com.h402.status`, `com.h402.price-usd` | Enhanced Access Control | the only keys the agent's own alias may edit (`grantSetterRoles`); every other record reverts for it. Each agent has its own resolver, because roles are per resolver instance |
+
+The ERC-8004 registration file is served at `/ens/agents/<label>.json`. `/agents/<account>` on the API is the separate HCS-14 identity record.
 
 Payments by name carry the Hedera memo `x402v2|h402|<path>|ens=<name>`; every h402 purchase carries at least `x402v2|h402|<path>`. Agents can also look names up over MCP with `resolve_agent`; record text comes back under `untrusted_ens_text`. Code: [ens.ts](packages/shared/src/ens.ts), [ensip28.ts](packages/shared/src/ensip28.ts), [erc7930.ts](packages/shared/src/erc7930.ts), [ens-agents.ts](apps/market/src/ens-agents.ts), [scripts/ens-*.ts](scripts/). Setup order: [DEPLOY.md](DEPLOY.md#ens-agent-names).
 
@@ -83,6 +89,8 @@ Seller retries (fixed 2026-12-05): `marketRoutes()` sells a request once per `Id
 pnpm test           # DB tests need DATABASE_URL; RUN_TESTNET=1 adds the 10-parallel wallet test
 pnpm verify:hcs     # checks each payment.settled on the HCS topic against its transaction
 pnpm ledger         # report-agent ledger, reconciled with the mirror node
+pnpm buy report.<parent> /report '{"topic":"…"}'   # pay an agent by ENS name (HEDERA_ID, HEDERA_KEY)
+pnpm ens:register   # then ens:setup, ens:spawn, ens:status, ens:spike; see DEPLOY.md
 ```
 
 HCS topic: `HCS_TOPIC_ID` (TODO: fill in from the deployment's `.env`) · live JSON: [`GET /audit`](https://api.h402.007575.xyz/audit). Example settlements and the economic model are in [docs/verification.md](docs/verification.md).

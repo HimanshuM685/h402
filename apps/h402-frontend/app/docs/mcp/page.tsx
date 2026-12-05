@@ -34,6 +34,7 @@ const tools = [
   ["get_spending_policy", "See which endpoints you’ve blocked and get the settings link. Everything else is allowed."],
   ["call_service", "Call a verified API with your price cap and payment policy. Returns the API result and, after settlement, a receipt."],
   ["recent_receipts", "Find settled purchases from this session or earlier sessions, with HashScan links."],
+  ["resolve_agent", "Look up an agent by ENS name: its Hedera account, on-chain checks and service IDs. Owner-written text comes back as untrusted data."],
   ["get_h402_docs", "Read the bundled buyer, merchant, or facilitator guide inside your client."],
 ];
 
@@ -75,7 +76,7 @@ export default function McpDocs() {
           <article className="docs-content mcp-guide">
             <section id="try" aria-labelledby="try-heading">
               <h2 id="try-heading">Try without signing in</h2>
-              <p>The public server needs no account or wallet. It has the read-only tools: <code>search_services</code>, <code>discover_facilitator_services</code> and <code>get_h402_docs</code>. Connect the full server below to pay for calls.</p>
+              <p>The public server needs no account or wallet. It has the read-only tools: <code>search_services</code>, <code>discover_facilitator_services</code>, <code>resolve_agent</code> and <code>get_h402_docs</code>. Connect the full server below to pay for calls.</p>
               <CodeExample name="Claude Code public server" code={`claude mcp add --transport http h402-public '${publicEndpoint}'`} />
             </section>
 
