@@ -234,7 +234,15 @@ pnpm verify:hcs                 # reads the topic from the mirror; checks each p
 pnpm ledger --publish           # report-agent ledger, reconciled with the mirror, ledger hash posted to HCS
 ```
 
-HCS topic: `TBD` · Example transactions: `TBD`
+HCS topic: `HCS_TOPIC_ID` (TODO: fill in from the deployment's `.env`) · [HashScan topic](https://hashscan.io/testnet/topic/HCS_TOPIC_ID) · live JSON: [`GET /audit`](https://api.h402.007575.xyz/audit)
+
+Example settlements through the hosted facilitator (fee payer `0.0.11722455`):
+
+- `/report`, 0.05 USDC: [0.0.11722455@1796420589.895249178](https://hashscan.io/testnet/transaction/0.0.11722455%401796420589.895249178)
+- `/search`, 0.01 USDC: [0.0.11722455@1796423061.384750657](https://hashscan.io/testnet/transaction/0.0.11722455%401796423061.384750657)
+- `/extract`, 0.01 USDC: [0.0.11722455@1796420575.536834634](https://hashscan.io/testnet/transaction/0.0.11722455%401796420575.536834634)
+- `/search` bought by the report agent with its earnings: [0.0.11722455@1796420594.346157792](https://hashscan.io/testnet/transaction/0.0.11722455%401796420594.346157792)
+- All settlements: [facilitator logs](https://hedera.007575.xyz/logs) and the Live activity panel on [/marketplace](https://h402.007575.xyz/marketplace)
 
 ## Economic model (report agent)
 

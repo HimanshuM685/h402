@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { Header } from "../components/header";
 import { Prism } from "../components/prism";
+import { AuditTrail } from "../components/audit-trail";
+import { getAudit } from "../lib/audit";
 
-export default function Home() {
+export default async function Home() {
+  const audit = await getAudit();
   return (
     <div className="hero">
       <Prism />
@@ -17,6 +20,7 @@ export default function Home() {
             <Link className="button button-primary" href="/marketplace">Explore marketplace</Link>
             <Link className="button button-quiet" href="/docs">How it works</Link>
           </div>
+          <AuditTrail audit={audit} />
         </div>
       </main>
       <footer className="hero-footer">

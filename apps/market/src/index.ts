@@ -1,5 +1,5 @@
 import express from "express";
-import { applySchema } from "../../../packages/shared/src/db.ts";
+import { applySchema, sql } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
 import { addListing, createMerchant, disableListing, merchantByToken, searchListings, verifyMerchant } from "./catalog.ts";
 import { kickHcs, startHcsWorker } from "./hcs.ts";
@@ -64,7 +64,27 @@ mountOAuth(app);
 mountMcp(app);
 
 // Public catalog
-app.get("/listings", wrap(async req => {
+// Public audit trail: the HCS topic every listing change and settlement is posted to.
+// Cached so judges and monitors polling it do not keep Neon awake.
+let audit: { at: number; value: unknown } | undefined;
+app.get("/audit", wrap(async () => {
+  if (audit && Date.now() - audit.at < 60_000) return audit.value;
+  const topicId = process.env.HCS_TOPIC_ID || null;
+  const [row] = await sql`SELECT max(seq) AS seq, max(published_at) AS at FROM outbox WHERE published_at IS NOT NULL`;
+  const value = {
+    topicId,
+    hashscanTopicUrl: topicId ? `https://hashscan.io/testnet/topic/${topicId}` : null,
+    lastSequence: row?.seq == null ? null : Number(row.seq),
+    lastVerifiedAt: row?.at ? new Date(row.at).toISOString() : null,
+  };
+  audit = { at: Date.now(), value };
+  return value;
+}));
+
+app.get("/listings", (_req, res, next) => {
+  if (process.env.HCS_TOPIC_ID) res.set("X-HCS-Topic", process.env.HCS_TOPIC_ID);
+  next();
+}, wrap(async req => {
   const { q, max_price: maxPrice, after, method, limit, verified } = req.query;
   const cursor = typeof after === "string" && /^[1-9]\d{0,18}$/.test(after) && BigInt(after) <= 9223372036854775807n
     ? after : undefined;

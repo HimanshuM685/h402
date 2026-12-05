@@ -525,3 +525,9 @@ code, pre { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
 .prism-stage canvas[hidden] { display: none; }
+
+.audit-trail { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 0 0 22px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); color: var(--muted); font-size: 14px; }
+.audit-trail .audit-label { color: var(--ink); font-weight: 550; }
+.audit-trail code { color: var(--ink); }
+.audit-trail a { color: var(--ink); }
+.hero-copy .audit-trail { margin: 24px 0 0; background: rgb(21 21 23 / 70%); }
