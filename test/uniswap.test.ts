@@ -30,6 +30,7 @@ describe("uniswap quote client", () => {
     expect(JSON.parse(init.body)).toEqual({
       type: "EXACT_INPUT", amount: "1000000000000000000", tokenInChainId: 8453, tokenOutChainId: 8453,
       tokenIn: "0x0000000000000000000000000000000000000000", tokenOut: BASE_USDC, swapper: QUOTE_SWAPPER,
+      protocols: ["V2", "V3", "V4"],
     });
     expect(out).toMatchObject({
       requestId: "req-1", routing: "CLASSIC", chain: "base", chainId: 8453,

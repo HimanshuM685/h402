@@ -11,8 +11,8 @@ Notes from building h402's quote agent (`apps/quote-agent`, client in `packages/
 
 ## Friction
 
-- A `swapper` address is required even for a price-only quote. We send a fixed placeholder; a documented quote-only mode would make that explicit.
-- The response shape depends on `routing` (CLASSIC, DUTCH_V2, PRIORITY, bridges…). For a paid quote we refuse anything except CLASSIC so the fields we sell are always present; a request flag to force CLASSIC would save a wasted call.
+- A `swapper` address is required even for a price-only quote. We send a fixed placeholder (`0x…dEaD`); a documented quote-only mode would make that explicit.
+- The response shape depends on `routing` (CLASSIC, DUTCH_V2, PRIORITY, bridges…). For a paid quote we want only CLASSIC so the fields we sell are always present. Without `protocols`, ETH to USDC on Base often came back as UniswapX; we now send `protocols: ["V2", "V3", "V4"]`. The sunset of `routingPreference: "CLASSIC"` made this easy to miss.
 - `x-universal-router-version` changes which fields come back; we pin `2.1.2`. It would help to see in the docs which fields depend on that header.
 - Testnet coverage (Sepolia, Base Sepolia, Unichain Sepolia) is useful for agents that pay on testnets, but which testnets and tokens have liquidity is not obvious from the docs. We return Uniswap's own error text to the buyer and do not charge them.
 - Error bodies use `errorCode` and `detail`; documenting the full list (and which are retryable) would let agents decide between "fix your input" and "try later" without guessing from status codes.

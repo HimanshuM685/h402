@@ -2,8 +2,10 @@
 // Quotes only: nothing here signs, swaps or writes on chain. Never log the API key.
 export const UNISWAP_QUOTE_URL = "https://trade-api.gateway.uniswap.org/v1/quote";
 const NATIVE = "0x0000000000000000000000000000000000000000";
-// Placeholder swapper: a quote needs one, and we never build a swap from it.
-export const QUOTE_SWAPPER = "0x0000000000000000000000000000000000000001";
+// Placeholder swapper: a quote needs one, and we never build a swap from it. A plain address, not 0x…01 (a precompile).
+export const QUOTE_SWAPPER = "0x000000000000000000000000000000000000dEaD";
+// AMM pools only (Uniswap's equivalent of the old CLASSIC preference): UniswapX answers have none of the fields we sell.
+export const QUOTE_PROTOCOLS = ["V2", "V3", "V4"];
 
 type Token = { address: string; decimals: number };
 type Chain = { id: number; slug: string; tokens: Record<string, Token> };
@@ -150,6 +152,7 @@ export async function uniswapQuote(input: unknown, opts: { apiKey: string; fetch
       tokenIn: r.tokenIn.address,
       tokenOut: r.tokenOut.address,
       swapper: r.swapper,
+      protocols: QUOTE_PROTOCOLS,
     }),
     signal: AbortSignal.timeout(15_000),
   });
