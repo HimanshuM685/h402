@@ -99,6 +99,7 @@ export default function Docs() {
             <section id="ens" aria-labelledby="ens-heading">
               <h2 id="ens-heading">Get an ENS name</h2>
               <p>Every verified merchant gets a name such as <code>jokes.h402agents.eth</code> on Ethereum Sepolia. It points to your Hedera payout account, so buyers can check on chain where their USDC goes, and agents can pay you by name instead of a service ID.</p>
+              <p>Names are for always-on merchant endpoints only. A local endpoint shared from a laptop is temporary and goes offline, so it is not a merchant and never gets an ENS name. Buyers use its service ID.</p>
               <ol>
                 <li><strong>Publish and verify an endpoint</strong> as shown <a href="#publish">above</a>. Keep the merchant token it prints.</li>
                 <li><strong>Optional: choose your label.</strong> Without a claim, the name is made from your service name when verification passes. To pick it yourself, claim it before or after verifying, as long as no name exists yet:

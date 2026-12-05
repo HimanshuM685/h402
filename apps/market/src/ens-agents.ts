@@ -33,11 +33,13 @@ export async function aliasOf(accountId: string) {
  * quoting the same account must not add routes to the name.
  * ponytail: before a name exists, the first lister wins; it still cannot get Verified without the payee key's consent.
  */
+// Names are for always-on merchant endpoints only. A local share (an API on someone's laptop, temporary and often
+// offline) is not a merchant: it never gets a name, and a name never lists or pays one. Every query below says so.
 const listingsOf = (accountId: string) => sql`SELECT l.id::text AS id, l.method, l.url, l.description, l.display_name, l.input_schema,
   l.price_atomic, m.name AS merchant FROM listings l JOIN merchants m ON m.id = l.merchant_id
-  WHERE l.pay_to = ${accountId} AND l.status = 'active' AND l.source = 'h402'
+  WHERE l.pay_to = ${accountId} AND l.status = 'active' AND l.source = 'h402' AND NOT EXISTS (SELECT 1 FROM local_shares s WHERE s.listing_id = l.id)
     AND l.merchant_id = coalesce((SELECT merchant_id FROM ens_names WHERE pay_to = ${accountId}),
-      (SELECT merchant_id FROM listings WHERE pay_to = ${accountId} AND status = 'active' AND source = 'h402' ORDER BY id LIMIT 1))
+      (SELECT merchant_id FROM listings WHERE pay_to = ${accountId} AND status = 'active' AND source = 'h402' AND NOT EXISTS (SELECT 1 FROM local_shares s WHERE s.listing_id = listings.id) ORDER BY id LIMIT 1))
   ORDER BY l.id`;
 
 /** ENSIP-26 agent-context: Markdown plus one JSON block. Price is left out (it lives in com.h402.price-usd). */
@@ -203,7 +205,7 @@ export async function claimLabel(merchantId: string | number, raw: string) {
     if ((e as { code?: string }).code === "23505") throw Object.assign(new Error(`${label}.${parentName()} is taken`), { status: 409 });
     throw e;
   }
-  const [l] = await sql`SELECT pay_to FROM listings WHERE merchant_id = ${merchantId} AND status = 'active' AND source = 'h402' ORDER BY id LIMIT 1`;
+  const [l] = await sql`SELECT pay_to FROM listings WHERE merchant_id = ${merchantId} AND status = 'active' AND source = 'h402' AND NOT EXISTS (SELECT 1 FROM local_shares s WHERE s.listing_id = listings.id) ORDER BY id LIMIT 1`;
   if (l) queueSpawn(l.pay_to);
   return { claimedLabel: label, name: `${label}.${parentName()}`,
     message: l ? "Your name is being created. Check GET /merchant/ens in a minute." : "Reserved. Your name is created when your first listing is verified." };
@@ -224,8 +226,8 @@ async function freeLabel(base: string, listingId: string) {
  */
 export async function spawnName(payTo: string) {
   const [l] = await sql`SELECT l.id::text AS id, l.merchant_id, l.display_name, m.name AS merchant, m.ens_label FROM listings l JOIN merchants m ON m.id = l.merchant_id
-    WHERE l.pay_to = ${payTo} AND l.status = 'active' AND l.source = 'h402' ORDER BY l.id LIMIT 1`;
-  if (!l) throw new Error(`${payTo} has no active h402-verified listing`);
+    WHERE l.pay_to = ${payTo} AND l.status = 'active' AND l.source = 'h402' AND NOT EXISTS (SELECT 1 FROM local_shares s WHERE s.listing_id = l.id) ORDER BY l.id LIMIT 1`;
+  if (!l) throw new Error(`${payTo} has no active always-on listing (local endpoints do not get ENS names)`);
   const [known] = await sql`SELECT * FROM ens_names WHERE pay_to = ${payTo}`;
   const alias = await aliasOf(payTo);
   let name: string, label: string;
@@ -281,7 +283,7 @@ export function queueSpawn(payTo: string) {
 export async function backfillNames() {
   if (!canSpawn()) return;
   const rows = await sql`SELECT DISTINCT l.pay_to FROM listings l LEFT JOIN ens_names e ON e.pay_to = l.pay_to
-    WHERE l.status = 'active' AND l.source = 'h402' AND e.pay_to IS NULL`;
+    WHERE l.status = 'active' AND l.source = 'h402' AND e.pay_to IS NULL AND NOT EXISTS (SELECT 1 FROM local_shares s WHERE s.listing_id = l.id)`;
   for (const r of rows) queueSpawn(r.pay_to);
 }
 
@@ -302,7 +304,7 @@ export async function merchantEns(merchantId: string | number) {
     if (!canSpawn()) return { name: null, message: "Automatic ENS names are off on this server." };
     const [m] = await sql`SELECT ens_label FROM merchants WHERE id = ${merchantId}`;
     const claimedLabel = m?.ens_label ?? null;
-    const [l] = await sql`SELECT pay_to FROM listings WHERE merchant_id = ${merchantId} AND status = 'active' AND source = 'h402' ORDER BY id LIMIT 1`;
+    const [l] = await sql`SELECT pay_to FROM listings WHERE merchant_id = ${merchantId} AND status = 'active' AND source = 'h402' AND NOT EXISTS (SELECT 1 FROM local_shares s WHERE s.listing_id = listings.id) ORDER BY id LIMIT 1`;
     if (!l) return { name: null, claimedLabel, nextStep: claimedLabel ? "verify your listing; the name is created then" : "claim a label (POST /merchant/ens) or verify your listing to get an automatic name",
       message: claimedLabel ? `Reserved ${claimedLabel}.${parentName()}: it is created after your first listing is verified.` : "No name yet: one is created after your first listing is verified." };
     queueSpawn(l.pay_to); // retry a spawn that hit the daily cap or failed
