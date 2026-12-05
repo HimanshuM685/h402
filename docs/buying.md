@@ -119,8 +119,9 @@ The script reads the name live on Sepolia. It refuses to pay if any of these fai
 
 The payment carries the memo `x402v2|h402|<path>|ens=<name>` and the script prints the HashScan link.
 
-**Plain x402.** You don't need h402 to pay an h402 merchant. `scripts/buyer-example.ts` uses only the x402 packages and the Hiero SDK. It associates USDC if needed, checks the balance, pays the live `/search` for $0.01 and prints the HashScan link:
+**Plain x402.** You don't need h402 to pay an h402 merchant. `scripts/buyer-example.ts` uses only the x402 packages and the Hiero SDK. It associates USDC if needed, checks the balance, pays the report agent $0.10 for a cited report and prints the report, its books and the HashScan link. Pass a URL and JSON body to buy something else, for example the supplier's $0.01 `/search`:
 
 ```bash
 HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buyer:example
+HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buyer:example https://supplier.h402.007575.xyz/search '{"query":"How does x402 settle on Hedera?"}'
 ```

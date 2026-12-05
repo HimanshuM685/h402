@@ -20,7 +20,7 @@ const CONSENT_DAYS = 90;
 // Each agent gets its own resolver: EAC roles are per resolver instance, so a delegated key stays scoped to one name.
 const agents = [
   { label: "report", idEnv: "REPORT_ID", keyEnv: "REPORT_KEY", salt: "1", delegated: [STATUS_KEY, PRICE_KEY], price: true },
-  { label: "supplier", idEnv: "SUPPLIER_ID", keyEnv: "SUPPLIER_KEY", salt: "2", delegated: [STATUS_KEY], price: false },
+  { label: "supplier", idEnv: "SUPPLIER_ID", keyEnv: "SUPPLIER_KEY", salt: "2", delegated: [STATUS_KEY, PRICE_KEY], price: true },
 ];
 
 async function setup() {

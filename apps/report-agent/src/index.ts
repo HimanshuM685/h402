@@ -77,6 +77,14 @@ app.use(marketRoutes({
   },
 }));
 
+app.get("/", (_req, res) => {
+  res.json({
+    name: "h402 report agent",
+    pay: `POST /report {"topic": "..."} costs ${REPORT_PRICE_STR} in testnet USDC over x402 (Hedera); unpaid requests get a 402 quote`,
+    books: "GET /books lists each job's revenue, data costs, inference and margin",
+    payTo: ACCOUNT,
+  });
+});
 app.get("/books", async (req, res) => {
   const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : 20;
   res.json(await listJobBooks(Number.isFinite(limit) ? limit : 20));

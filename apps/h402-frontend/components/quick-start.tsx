@@ -1,8 +1,8 @@
 import { CodeExample } from "./code-example";
 
-const quote = `curl -i -X POST https://supplier.h402.007575.xyz/search \\
+const quote = `curl -i -X POST https://report.h402.007575.xyz/report \\
   -H 'Content-Type: application/json' \\
-  -d '{"query":"How does x402 settle on Hedera?"}'`;
+  -d '{"topic":"How does x402 settle on Hedera?"}'`;
 
 const buy = `git clone https://github.com/HimanshuM685/h402 && cd h402 && pnpm install
 HEDERA_ID=0.0.xxxx HEDERA_KEY=<ecdsa hex> pnpm buyer:example`;
@@ -20,7 +20,7 @@ export function QuickStart({ id = "try" }: { id?: string }) {
         <li>Run the script below once. It associates the account with testnet USDC (<code>0.0.429274</code>) and stops, because the balance is still empty.
           <CodeExample name="Paid call" code={buy} wrap />
         </li>
-        <li>Send the account testnet USDC from <a href="https://faucet.circle.com">faucet.circle.com</a>, choosing Hedera Testnet. Run the script again: it pays $0.01 for one search and prints the HashScan link of the settlement.</li>
+        <li>Send the account testnet USDC from <a href="https://faucet.circle.com">faucet.circle.com</a>, choosing Hedera Testnet. Run the script again: it pays $0.10 for a cited report from the report agent and prints the report, its citations, the job’s books and the HashScan link of the settlement.</li>
       </ol>
     </section>
   );
