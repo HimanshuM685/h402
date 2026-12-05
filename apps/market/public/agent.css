@@ -114,7 +114,7 @@ meter::-moz-meter-bar { background: var(--accent); }
 .budget-panel #quickstart { grid-column: 1 / -1; justify-self: start; max-width: 100%; }
 .dashboard-section { min-width: 0; margin-top: 32px; padding: 19px 0 0; border-top: 1px solid var(--line); }
 .earnings-period { margin: 3px 0 0; font-size: .875rem; }
-.earnings-status:empty { display: none; }
+.earnings-status:empty { margin: 0; } /* stays in the accessibility tree so later updates are announced */
 .earnings-summary { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); border-block: 1px solid var(--line); margin-top: 16px; }
 .earnings-margin { min-width: 0; display: grid; align-content: start; padding: 24px clamp(12px, 3vw, 30px) 24px 0; }
 .earnings-margin .metric { margin-block: 5px 10px; }

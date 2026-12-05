@@ -9,25 +9,24 @@ import { canonical, sha256 } from "../packages/shared/src/canon.ts";
 import { enqueue, ledgerEvent } from "../packages/shared/src/events.ts";
 import { mirror, mirrorTxId } from "../packages/shared/src/mirror.ts";
 import { USDC, USDC_DECIMALS, hashscanTx } from "../packages/shared/src/pins.ts";
-import { knownFeePayers } from "../packages/shared/src/facilitators.ts";
+import { feePayersComplete, knownFeePayers } from "../packages/shared/src/facilitators.ts";
+import { classifyUsdc, hbarUsd, ourAccounts } from "../packages/shared/src/usdc-moves.ts";
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const account = process.env.REPORT_ID!;
 const from = new Date(arg("--from") ?? Date.now() - 3 * 86_400_000);
 const to = new Date(arg("--to") ?? Date.now());
-const HBAR_USD = Number(process.env.HBAR_USD ?? 0.2); // assumption, stated in output
+const { rate: HBAR_USD, assumed: hbarAssumed } = hbarUsd(); // stated in output
 const usd = (atomic: number) => atomic / 10 ** USDC_DECIMALS;
 const ts = (d: Date) => (d.getTime() / 1000).toFixed(9);
 
 // Known facilitator fee payers => a transfer they paid for is an x402 settlement.
 const facilitators = await knownFeePayers();
 if (!facilitators.size) throw new Error("no facilitator fee payers known (facilitator down?); set KNOWN_FEE_PAYERS");
+if (!feePayersComplete()) console.warn("warning: a facilitator was unreachable; its settlements may be classified as deposits/outflows");
 
 const labels = new Map<string, string>((await sql`SELECT account_id, label FROM counterparties`).map(r => [r.account_id, r.label]));
-for (const k of ["OPERATOR_ID", "TESTBUYER_ID", "SUPPLIER_ID"]) {
-  const v = process.env[k];
-  if (v && !labels.has(v)) labels.set(v, "ours");
-}
+for (const v of ourAccounts()) if (!labels.has(v)) labels.set(v, "ours");
 
 // 1. pull every transaction touching the account in the window
 const txs: any[] = [];
@@ -41,21 +40,20 @@ while (next) {
 type Row = { kind: string; counterparty?: string; label?: string; amountUsd: number; txId: string; hashscan: string; at: string; matched?: boolean };
 const rows: Row[] = [];
 let feesTinybar = 0;
+let unknownFeePayer = 0;
 for (const t of txs) {
-  const payer = t.transaction_id.split("-")[0];
-  if (payer === account) feesTinybar += Number(t.charged_tx_fee ?? 0); // failed transactions still pay fees
-  if (t.result !== "SUCCESS") continue;
+  const move = classifyUsdc(t, account, facilitators);
+  feesTinybar += Number(move.feeTinybar); // failed transactions still pay fees
+  if (!move.net) continue;
+  if (move.unknownFeePayer) unknownFeePayer++;
   const txId = t.transaction_id;
   const at = new Date(Number(t.consensus_timestamp.split(".")[0]) * 1000).toISOString();
-  const moves = (t.token_transfers ?? []).filter((x: any) => x.token_id === USDC);
-  const mine = moves.filter((x: any) => x.account === account).reduce((a: number, x: any) => a + x.amount, 0);
-  if (!mine) continue;
-  const other = moves.find((x: any) => x.account !== account && Math.sign(x.amount) === -Math.sign(mine))?.account;
-  const viaX402 = facilitators.has(payer);
-  const label = labels.get(other) ?? "unlabeled";
-  const kind = mine > 0 ? (viaX402 ? "revenue" : label === "ours" ? "subsidy" : "deposit") : (viaX402 ? "supplier_payment" : "other_outflow");
-  rows.push({ kind, counterparty: other, label, amountUsd: usd(Math.abs(mine)), txId, hashscan: hashscanTx(txId), at });
+  const other = move.counterparty;
+  const label = (other && labels.get(other)) ?? "unlabeled";
+  const kind = move.net > 0n ? (move.settlement ? "revenue" : label === "ours" ? "subsidy" : "deposit") : (move.settlement ? "supplier_payment" : "other_outflow");
+  rows.push({ kind, counterparty: other, label, amountUsd: usd(Math.abs(Number(move.net))), txId, hashscan: hashscanTx(txId), at });
 }
+if (unknownFeePayer) console.warn(`warning: ${unknownFeePayer} x402-shaped transfers paid by an unknown fee payer were not counted as revenue/supplier`);
 // HBAR subsidies (our accounts funding the agent's HBAR)
 for (const t of txs) {
   if (t.result !== "SUCCESS") continue;
@@ -94,7 +92,7 @@ const ledger = {
     revenue_outside: revenueOutside, revenue_ours: +(revenueAll - revenueOutside).toFixed(6), revenue_total: revenueAll,
     supplier_payments: supplier,
     inference_offchain_estimate: inference, inference_calls: inf.n,
-    fees_hbar_usd: feesUsd, fees_note: `agent-paid HBAR fees at assumed ${HBAR_USD} USD/HBAR; x402 settlement fees are paid by the facilitator`,
+    fees_hbar_usd: feesUsd, fees_note: `agent-paid HBAR fees at ${hbarAssumed ? "assumed " : ""}${HBAR_USD} USD/HBAR; x402 settlement fees are paid by the facilitator`,
     subsidies,
   },
   net_margin: +(revenueAll - supplier - inference - feesUsd).toFixed(6),

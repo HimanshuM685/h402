@@ -152,6 +152,7 @@ type Earnings = Awaited<ReturnType<typeof agentEarnings>>;
 const dollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 6 });
 const hbar = new Intl.NumberFormat(undefined, { maximumFractionDigits: 8 });
 let earningsAccount: string | null | undefined;
+let earningsLoad = 0;
 
 function renderEarnings(earnings: NonNullable<Earnings>) {
   const period = select("earnings-period");
@@ -162,17 +163,18 @@ function renderEarnings(earnings: NonNullable<Earnings>) {
   pnl.dataset.tone = !earnings.x402PnlUsd ? "neutral" : earnings.x402PnlUsd > 0 ? "positive" : "negative";
   const { sold, bought } = earnings.settledCalls;
   select("earnings-call-counts").textContent = `${format.format(sold)} ${sold === 1 ? "call" : "calls"} sold · ${format.format(bought)} bought`;
-  select("earnings-note").textContent = earnings.partial
-    ? "The latest 300 transactions are included. P&L and margin need the full history."
-    : `Settled x402 sales minus supplier payments. Funding and test sales are separate.${earnings.feeCostUsd === null ? " Adjusted margin excludes HBAR fees without a conversion rate." : ""}`;
+  select("earnings-note").textContent = [earnings.partial
+    ? `The latest ${format.format(earnings.maxTransactions)} transactions are included. P&L and margin need the full history.`
+    : `Settled x402 sales, including ${format.format(earnings.settledCalls.testSold)} test and team ${earnings.settledCalls.testSold === 1 ? "sale" : "sales"}, minus supplier payments. Funding is separate.`,
+    ...earnings.notes].join(" ");
   const figures = [
     ["x402 sales", money(earnings.salesUsd)],
     ["Sales from labeled outside buyers", money(earnings.outsideSalesUsd)],
     ["Supplier payments", money(earnings.supplierUsd)],
     ["Recorded inference and other costs", earnings.costEntries ? dollars.format(earnings.recordedCostsUsd) : "—"],
-    ["Wallet network fees", `${hbar.format(earnings.feesHbar)} HBAR${earnings.feeCostUsd ? ` (≈ ${dollars.format(earnings.feeCostUsd)})` : ""}`],
+    ["Wallet network fees", `${hbar.format(earnings.feesHbar)} HBAR${earnings.feeCostUsd ? ` (≈ ${dollars.format(earnings.feeCostUsd)}${earnings.hbarUsdAssumed ? ` at an assumed ${earnings.hbarUsd} USD/HBAR` : ""})` : ""}`],
     ["Margin after recorded costs", earnings.marginUsd === null ? "—" : dollars.format(earnings.marginUsd)],
-    ["Test and team sales", money(earnings.testSalesUsd)],
+    ["Test and team sales (in P&L)", money(earnings.testSalesUsd)],
     ["Top-ups and other incoming transfers", money(earnings.otherIncomingUsd)],
     ["Other outgoing transfers", money(earnings.otherOutgoingUsd)],
   ];
@@ -203,33 +205,29 @@ function renderEarnings(earnings: NonNullable<Earnings>) {
   select("earnings-content").hidden = false;
 }
 
-async function showEarnings(account: string | null) {
+// Independent of /agent/settings: the server reads the wallet from the session.
+async function showEarnings() {
+  const load = ++earningsLoad;
   const content = select("earnings-content");
-  if (earningsAccount !== account) {
-    content.hidden = true;
-    select("earnings-period").hidden = true;
-  }
-  earningsAccount = account;
   const refresh = select<HTMLButtonElement>("earnings-refresh");
   const status = select("earnings-status");
   refresh.disabled = true;
-  if (!account) {
-    status.textContent = "Create your spending wallet to track earnings.";
-    return;
-  }
   status.textContent = "Checking Hedera…";
   try {
     const { earnings } = await request<{ earnings: Earnings }>("/agent/earnings");
-    if (earningsAccount !== account) return;
-    if (!earnings) throw new Error("The spending wallet is unavailable.");
+    if (load !== earningsLoad) return;
+    if (!earnings) {
+      content.hidden = true;
+      select("earnings-period").hidden = true;
+      status.textContent = "Create your spending wallet to track earnings.";
+      return;
+    }
     renderEarnings(earnings);
     status.textContent = "";
   } catch (error) {
-    if (earningsAccount === account) {
-      status.textContent = `${(error as Error).message}${content.hidden ? "" : " Showing the previous totals."}`;
-    }
+    if (load === earningsLoad) status.textContent = `${(error as Error).message}${content.hidden ? "" : " Showing the previous totals."}`;
   } finally {
-    if (earningsAccount === account) refresh.disabled = false;
+    if (load === earningsLoad) refresh.disabled = false;
   }
 }
 
@@ -325,7 +323,8 @@ function renderIdentity(identity: Settings["wallet"]["identity"]) {
 async function showSettings(resetBudget = false) {
   settings = await request<Settings>("/agent/settings");
   const { wallet, approved, receipts, connections } = settings;
-  if (earningsAccount !== wallet.accountId) void showEarnings(wallet.accountId);
+  if (earningsAccount !== undefined && earningsAccount !== wallet.accountId) void showEarnings(); // wallet created or changed
+  earningsAccount = wallet.accountId;
   const details = Object.entries({ "Agent ID": wallet.agentId, "Account": wallet.accountId ?? "Pending" }).flatMap(([key, value]) => {
     const dt = document.createElement("dt");
     const dd = document.createElement("dd");
@@ -571,7 +570,8 @@ async function showShares(scroll = false) {
 
 if ("dashboard" in document.body.dataset) {
   bindFunding();
-  select<HTMLButtonElement>("earnings-refresh").onclick = () => void showEarnings(settings.wallet.accountId);
+  select<HTMLButtonElement>("earnings-refresh").onclick = () => void showEarnings();
+  void showEarnings();
   select<HTMLButtonElement>("shares-refresh").onclick = () => void run(() => showShares());
   void showShares(true).catch(() => setList("local-shares", [], "Could not load local endpoints. Refresh to retry."));
   void run(async () => {

@@ -347,11 +347,11 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     expect(earnings).toMatchObject({
       salesUsd: 0.05, outsideSalesUsd: 0.05, testSalesUsd: 0.071, supplierUsd: 0.03, otherIncomingUsd: 1,
       feesHbar: 0.01, feeCostUsd: 0.002, recordedCostsUsd: 0.003, partial: false,
-      settledCalls: { sold: 1, bought: 1 }, x402PnlUsd: 0.02,
+      settledCalls: { sold: 1, testSold: 2, bought: 1 }, x402PnlUsd: 0.091, notes: [], maxTransactions: 300,
       rows: [{ kind: "sale", outside: true, hashscanUrl: expect.stringContaining("hashscan.io/testnet/transaction/") },
         { kind: "supplier" }, { kind: "testSale" }, { kind: "testSale" }, { kind: "otherIncoming" }],
     });
-    expect(earnings.marginUsd).toBeCloseTo(0.015);
+    expect(earnings.marginUsd).toBeCloseTo(0.086);
   });
 
   it("requires owner approval for a deposit and keeps its source, destination and transaction fixed", async () => {

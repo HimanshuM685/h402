@@ -4,11 +4,15 @@ import { FACILITATOR_URL } from "./pins.ts";
 
 const TTL_MS = 600_000;
 const RETRY_MS = 60_000; // after a failed fetch, try again sooner
-let cache: { until: number; set: Set<string> } | undefined;
+let cache: { until: number; set: Set<string>; complete: boolean } | undefined;
 const lastGood = new Map<string, string[]>(); // per facilitator URL
+let lastComplete = false;
+
+/** True when the last knownFeePayers() reached every facilitator (or had a last good answer for each). */
+export const feePayersComplete = () => lastComplete;
 
 export async function knownFeePayers(): Promise<Set<string>> {
-  if (cache && Date.now() < cache.until) return cache.set;
+  if (cache && Date.now() < cache.until) { lastComplete = cache.complete; return cache.set; }
   const urls = [FACILITATOR_URL, ...(process.env.EXTRA_FACILITATOR_URLS ?? "https://facilitator.amnt.io/testnet").split(",").filter(Boolean)];
   const set = new Set<string>((process.env.KNOWN_FEE_PAYERS ?? "").split(",").filter(Boolean));
   let complete = true;
@@ -19,6 +23,7 @@ export async function knownFeePayers(): Promise<Set<string>> {
     else complete = false;
     for (const p of lastGood.get(u) ?? []) set.add(p);
   }
-  if (set.size) cache = { until: Date.now() + (complete ? TTL_MS : RETRY_MS), set };
+  lastComplete = urls.every(u => lastGood.has(u));
+  if (set.size) cache = { until: Date.now() + (complete ? TTL_MS : RETRY_MS), set, complete: lastComplete };
   return set;
 }
