@@ -8,6 +8,8 @@ import { refreshBazaar } from "./discovery.ts";
 import { bearer, mountMcp } from "./mcp.ts";
 import { mountOAuth } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
+import { perIp } from "./limit.ts";
+import { assertPublicHttps } from "./net.ts";
 import { callService, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
 
 const app = express();
@@ -42,10 +44,20 @@ const merchantAuth = async (req: express.Request) => {
   return m;
 };
 
-// Merchant API
-app.post("/merchants", wrap(async req => createMerchant(String(req.body.name), String(req.body.baseUrl))));
+// Merchant API. Registration and verify make the market fetch a URL the caller chose: public https only, and rate-limited.
+const merchantLimit = perIp(5, 3_600_000, "Too many merchant registrations or verifications from this address. Try again in an hour.");
+app.post("/merchants", merchantLimit, wrap(async req => {
+  const url = await assertPublicHttps(String(req.body?.baseUrl ?? ""));
+  const name = String(req.body?.name ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
+  if (!name) throw Object.assign(new Error("name required"), { status: 422 });
+  return createMerchant(name, url.origin);
+}));
 app.post("/merchant/listings", wrap(async req => addListing(await merchantAuth(req), String(req.body.method ?? "POST"), String(req.body.path))));
-app.post("/merchant/verify", wrap(async req => verifyMerchant(await merchantAuth(req))));
+app.post("/merchant/verify", merchantLimit, wrap(async req => {
+  const merchant = await merchantAuth(req);
+  await assertPublicHttps(merchant.base_url);
+  return verifyMerchant(merchant);
+}));
 app.post("/merchant/listings/:id/disable", wrap(async req => disableListing(await merchantAuth(req), Number(req.params.id))));
 
 // Agent API (same bearer as MCP; for agents that do not speak MCP, e.g. the report agent)

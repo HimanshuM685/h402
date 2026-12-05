@@ -8,6 +8,7 @@ import { NETWORK, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/s
 import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { checkSigned } from "./policy.ts";
+import { readCapped } from "./net.ts";
 
 // Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
 // by our test buyer, keep TEST_PURCHASE_MAX_USD.
@@ -75,8 +76,11 @@ export async function addListing(merchant: any, method: string, path: string) {
 
 /** Check the challenge, then test-buy each pending listing; activate those that settle. */
 export async function verifyMerchant(merchant: any) {
-  const res = await fetch(`${merchant.base_url}/.well-known/market-challenge`, { signal: AbortSignal.timeout(10_000) });
-  const served = (await res.text()).split(/\r?\n/).map(s => s.trim());
+  let served: string[] = [];
+  try {
+    const res = await fetch(`${merchant.base_url}/.well-known/market-challenge`, { redirect: "error", signal: AbortSignal.timeout(5_000) });
+    served = (await readCapped(res)).split(/\r?\n/).map(s => s.trim());
+  } catch { /* one generic error below: do not echo fetch details for arbitrary hosts */ }
   if (!served.includes(merchant.challenge)) throw new Error("challenge not found at /.well-known/market-challenge");
   await sql`UPDATE merchants SET verified_at = now() WHERE id = ${merchant.id}`;
   // Claim listings so concurrent verify calls never test-buy the same route twice.
