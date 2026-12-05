@@ -97,6 +97,26 @@ export async function verifyMerchant(merchant: any) {
   return results;
 }
 
+/**
+ * "new": reserved a test purchase under the daily cap. "already": this listing was test-bought at the same price, so
+ * re-verify activates without paying again. Throws when the price changed or the daily cap is spent.
+ */
+async function reserveTestPurchase(listingId: string, amount: string): Promise<"new" | "already"> {
+  const dailyCap = toAtomic(Number(process.env.TEST_PURCHASE_DAILY_CAP_USD ?? 0.20)).toString();
+  return sql.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('h402:test-purchases', 0))`;
+    const [prior] = await tx`SELECT amount_atomic::text AS amount FROM test_purchases WHERE listing_id = ${listingId}`;
+    if (prior) {
+      if (prior.amount === amount) return "already" as const;
+      throw new Error("this listing was already test-bought at a different price; ask the operator to re-verify it");
+    }
+    const [{ spent }] = await tx`SELECT coalesce(sum(amount_atomic), 0)::text AS spent FROM test_purchases WHERE created_at > now() - interval '1 day'`;
+    if (BigInt(spent) + BigInt(amount) > BigInt(dailyCap)) throw new Error("the market's daily test-purchase budget is spent; try again tomorrow");
+    await tx`INSERT INTO test_purchases (listing_id, amount_atomic) VALUES (${listingId}, ${amount})`;
+    return "new" as const;
+  });
+}
+
 async function activate(l: any) {
   const quote = await fetchQuote(buyer(), l.url, l.method, {});
   const accept = quote.accepts.find(a => a.scheme === SCHEME && a.network === NETWORK && a.asset === USDC);
@@ -109,11 +129,23 @@ async function activate(l: any) {
   const cap = TEST_PURCHASE_MAX(l.url);
   if (BigInt(accept.amount) > cap) throw new Error(`price ${toUsd(accept.amount)} USD above test-purchase cap ${toUsd(cap)}`);
   if (!(await knownFeePayers()).has((accept.extra as any)?.feePayer)) throw new Error("quote fee payer is not a known facilitator");
-  const signed = await signQuote(buyer(), quote, accept);
-  const txId = checkSigned(signed, process.env.TESTBUYER_ID!, accept);
-  const r = await sendSigned(buyer(), l.url, l.method, b.exampleInput, signed);
-  if (!delivered(r.status) || !r.settle?.success) {
-    throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
+  // Outside merchants: optional allowlist, one test purchase per listing ever, and a daily total. Built-in routes are
+  // exempt so bootstrap can re-price them.
+  const outside = !builtInOrigins().includes(new URL(l.url).origin);
+  if (outside) {
+    const allow = process.env.MERCHANT_ALLOWLIST?.split(",").map(s => s.trim()).filter(Boolean);
+    if (allow?.length && !allow.includes(new URL(l.url).origin)) throw new Error("this merchant is not on the operator's allowlist");
+  }
+  const reserved = outside ? await reserveTestPurchase(l.id, accept.amount) : "none";
+  let txId: string | undefined;
+  if (reserved !== "already") {
+    const signed = await signQuote(buyer(), quote, accept);
+    txId = checkSigned(signed, process.env.TESTBUYER_ID!, accept);
+    const r = await sendSigned(buyer(), l.url, l.method, b.exampleInput, signed);
+    if (!delivered(r.status) || !r.settle?.success) {
+      if (reserved === "new") await sql`DELETE FROM test_purchases WHERE listing_id = ${l.id}`; // nothing settled: allow a retry
+      throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
+    }
   }
 
   const metadata = {
@@ -131,7 +163,7 @@ async function activate(l: any) {
       WHERE id = ${l.id} AND status = 'verifying' RETURNING id, merchant_id, version`;
     if (!u) throw new Error("listing changed during verification");
     await enqueue(tx as any, listingEvent(l.metadata_hash ? "listing.updated" : "listing.published", { id: u.id, merchantId: u.merchant_id, metadataHash, version: u.version }));
-    await enqueue(tx as any, paymentEvent({ listingId: u.id, txId, asset: accept.asset, amount: accept.amount }));
+    if (txId) await enqueue(tx as any, paymentEvent({ listingId: u.id, txId, asset: accept.asset, amount: accept.amount }));
     return { listingId: Number(u.id), status: "active", version: u.version, metadataHash, testPurchaseTx: txId };
   });
 }

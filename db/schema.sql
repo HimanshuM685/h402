@@ -190,3 +190,10 @@ CREATE TABLE IF NOT EXISTS report_jobs (
   payment_key text PRIMARY KEY,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- Test purchases our TESTBUYER made for outside merchants: one per listing, summed for the daily cap.
+CREATE TABLE IF NOT EXISTS test_purchases (
+  listing_id    bigint PRIMARY KEY REFERENCES listings(id) ON DELETE CASCADE,
+  amount_atomic numeric NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
