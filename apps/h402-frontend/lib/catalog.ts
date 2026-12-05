@@ -60,7 +60,7 @@ function isListing(value: unknown): value is Listing {
 
 export async function getCatalog(query?: string): Promise<Listing[] | null> {
   try {
-    const url = new URL("/listings", process.env.MARKET_API_URL ?? "http://127.0.0.1:4000");
+    const url = new URL("/listings", process.env.MARKET_API_URL || "https://api.h402.007575.xyz");
     const limit = 50;
     const signal = AbortSignal.timeout(5000);
     const catalog: Listing[] = [];

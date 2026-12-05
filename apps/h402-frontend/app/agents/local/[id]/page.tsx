@@ -40,10 +40,10 @@ function PnlChart({ series }: { series: PublicEarnings["series"] }) {
 
 async function Earnings({ id }: { id: string }) {
   const data = await getLocalAgentData<PublicEarnings>(id, "/earnings");
-  if (!data) return null;
   return <section className="merchant-profile-section" aria-labelledby="agent-earnings-title">
     <h2 id="agent-earnings-title">Agent earnings</h2>
-    {data === "unavailable" ? <p className="empty-state">Earnings are temporarily unavailable.</p> : <>
+    {data === null ? <p className="empty-state">Public earnings are hidden for this agent. Its owner can share them from Agent settings once a local endpoint pays the agent’s spending wallet.</p>
+      : data === "unavailable" ? <p className="empty-state">Earnings are temporarily unavailable.</p> : <>
       <p className="agent-note">Local sales minus x402 spending from the agent wallet. Hedera testnet USDC, last {data.days} calendar days (UTC).</p>
       {data.partial && <p className="agent-note">Transaction history is incomplete. P&amp;L and the chart are unavailable.</p>}
       <dl className="agent-pnl-summary">
@@ -71,11 +71,11 @@ export default async function LocalAgentPage({ params }: { params: Promise<{ id:
   const agent = await getLocalAgentData<LocalAgent>(id);
   if (!agent) notFound();
   return <div className="directory">
-    <Header page="agents" />
+    <Header page="marketplace" />
     <RefreshAvailability />
     <main className="directory-main merchant-profile" id="main">
       <nav className="docs-breadcrumb merchant-breadcrumb" aria-label="Breadcrumb">
-        <Link href="/marketplace">Marketplace</Link><span aria-hidden="true">/</span><Link href="/agents">Agents</Link>
+        <Link href="/marketplace">Marketplace</Link><span aria-hidden="true">/</span><Link href="/marketplace/agents">Agents</Link>
       </nav>
       {agent === "unavailable" ? <p className="empty-state">This agent profile is temporarily unavailable.</p> : <>
         <header className="local-agent-profile-head">

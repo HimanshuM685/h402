@@ -6,6 +6,7 @@ import { ChevronIcon, SearchIcon } from "../../components/icons";
 import { Endpoint } from "../../components/endpoint";
 import { EnsIdentity } from "../../components/ens-identity";
 import { MerchantMark } from "../../components/merchant-mark";
+import { MarketplaceViews } from "../../components/marketplace-views";
 import { CatalogFilterForm } from "../../components/catalog-filter-form";
 import { AuditTrail } from "../../components/audit-trail";
 import { getAudit } from "../../lib/audit";
@@ -134,15 +135,9 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
 
         <section aria-labelledby="catalog-heading" className="catalog">
           <h2 id="catalog-heading" className="sr-only">Marketplace directory</h2>
-          <nav className="catalog-views" aria-label="Directory view" data-view={view ?? "endpoints"}>
-            <Link href={catalogHref()} scroll={false} aria-current={!view ? "page" : undefined}>
-              Endpoints {available && <span aria-hidden="true">{catalog.length.toLocaleString("en-US")}</span>}
-            </Link>
-            <Link href={catalogHref({ view: "merchants" })} scroll={false} aria-current={view ? "page" : undefined}>
-              Merchants {available && <span aria-hidden="true">{merchants.length.toLocaleString("en-US")}</span>}
-            </Link>
-            <Link href="/agents">Agents {available && <span aria-hidden="true">{localAgents.length.toLocaleString("en-US")}</span>}</Link>
-          </nav>
+          <MarketplaceViews active={view ?? "endpoints"} counts={available ? {
+            endpoints: catalog.length, merchants: merchants.length, agents: local ? localAgents.length : undefined,
+          } : undefined} />
 
           <CatalogFilterForm view={view ?? "endpoints"} key={`${view}|${q}|${method}|${sort}|${wallet}|${network}`}>
             {view && <input type="hidden" name="view" value={view} />}

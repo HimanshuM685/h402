@@ -232,6 +232,7 @@ code, pre { font-family: var(--mono); }
   background: var(--directory-accent); pointer-events: none;
 }
 .catalog-views[data-view="merchants"]::after { transform: translateX(100%); }
+.catalog-views[data-view="agents"]::after { transform: translateX(200%); }
 .catalog-views a {
   display: flex; justify-content: center; align-items: baseline; gap: 8px; min-height: 42px;
   padding: 11px 13px; color: var(--muted); font-size: 14px;

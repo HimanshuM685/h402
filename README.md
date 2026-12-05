@@ -33,6 +33,8 @@ Both MCP routes advertise the h402 icon during initialization. The wallet connec
 
 **Marketplace publisher profiles.** An independently hosted x402 endpoint follows the merchant flow, even if an MCP client helped write it. The h402 connector links its local endpoints to one **Agent** profile and shows each endpoint's current availability. The wallet owner can share a seven-day x402 earnings chart after publishing a local endpoint that pays the agent's spending wallet. Public P&L uses settled relay sales minus that wallet's x402 supplier payments. Funding and known test/team sales are separate from the public totals.
 
+The header’s **Agents** opens the ENS directory. **Marketplace → Agents** lists only local connector publishers. A local endpoint’s online status applies to new calls. The profile can display recorded sales while the endpoint is offline.
+
 Judges and reviewers can ask for a 24-hour bearer token instead (the operator runs `pnpm token:judge`). It has a $0.10 budget and skips the HashPack sign-in.
 
 ## ENS agent names

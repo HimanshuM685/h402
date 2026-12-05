@@ -9,7 +9,7 @@ import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { verifyWalletMessage, walletChallenge } from "../apps/market/src/wallet-proof.ts";
 import { agentIdentity } from "../packages/shared/src/uaid.ts";
-import { HCS_MAX_ATTEMPTS } from "../packages/shared/src/events.ts";
+import { HCS_MAX_ATTEMPTS, paymentEvent, paymentEventId } from "../packages/shared/src/events.ts";
 
 it("derives a stable HCS-14 AID from the canonical Hedera account fields", () => {
   expect(agentIdentity("0.0.8001").uaid).toBe(
@@ -45,6 +45,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
   const outsideBuyer = `0.0.${Date.now() + 3}`;
   const facilitator = "0.0.2442";
   const earningsSeconds = Math.floor(Date.now() / 1000) - 20;
+  const historicalSale = `${facilitator}@${earningsSeconds}.000000008`;
   const identityTopic = "0.0.9550";
   const nativeFetch = globalThis.fetch;
   let server: Server;
@@ -83,6 +84,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
             { account: counterparty, amount: -amount, token_id: "0.0.429274" }],
         });
         return Promise.resolve(Response.json({ transactions: [
+          transaction(8, facilitator, "0.0.8998", 10_000), // an older h402 purchase with a settlement event
           transaction(7, facilitator, "0.0.8999", 90_000), // a direct sale using the same wallet, outside the relay
           transaction(6, earningsAccount, "0.0.8003", 0, 1_000_000, "FAIL_INVALID"),
           transaction(5, facilitator, outsideBuyer, 50_000),
@@ -131,6 +133,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     if (!sql) return;
     try {
       await sql`DELETE FROM outbox WHERE payload->>'uaid' = ${agentIdentity(identityAccount).uaid}`;
+      await sql`DELETE FROM outbox WHERE event_id = ${paymentEventId(historicalSale)}`;
       await sql`DELETE FROM agent_costs WHERE account_id = ${earningsAccount}`;
       await sql`DELETE FROM counterparties WHERE account_id = ${outsideBuyer}`;
       const [profile] = await sql`SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account}`;
@@ -270,8 +273,9 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     await sql`UPDATE listings SET status = 'active', pay_to = ${localPayee}, price_atomic = 10000 WHERE id = ${shareListing}`;
     await sql`INSERT INTO ens_names (pay_to, label, name) VALUES (${localPayee}, ${"t" + localPayee.slice(4)}, ${"t" + localPayee.slice(4) + ".test.eth"})`;
     try {
-      const listed = await (await get(`/listings?q=${localPayee}`)).json();
-      expect(listed.find((l: { serviceId: string }) => l.serviceId === String(shareListing))).toMatchObject({ ensName: null });
+      const { searchListings } = await import("../apps/market/src/catalog.ts");
+      const listed = await searchListings(localPayee);
+      expect(listed.find(l => l.serviceId === String(shareListing))).toMatchObject({ ensName: null });
     } finally {
       await sql`DELETE FROM ens_names WHERE pay_to = ${localPayee}`;
       await sql`UPDATE listings SET status = 'pending', pay_to = NULL WHERE id = ${shareListing}`;
@@ -363,13 +367,13 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     expect(response.headers.get("cache-control")).toBe("no-store");
     const { earnings } = await response.json();
     expect(earnings).toMatchObject({
-      salesUsd: 0.14, outsideSalesUsd: 0.05, testSalesUsd: 0.071, supplierUsd: 0.03, otherIncomingUsd: 1,
+      salesUsd: 0.15, outsideSalesUsd: 0.05, testSalesUsd: 0.071, supplierUsd: 0.03, otherIncomingUsd: 1,
       feesHbar: 0.01, feeCostUsd: 0.002, recordedCostsUsd: 0.003, partial: false,
-      settledCalls: { sold: 2, testSold: 2, bought: 1 }, x402PnlUsd: 0.181, notes: [], maxTransactions: 300,
-      rows: [{ kind: "sale", outside: false }, { kind: "sale", outside: true, hashscanUrl: expect.stringContaining("hashscan.io/testnet/transaction/") },
+      settledCalls: { sold: 3, testSold: 2, bought: 1 }, x402PnlUsd: 0.191, notes: [], maxTransactions: 300,
+      rows: [{ kind: "sale", outside: false }, { kind: "sale", outside: false }, { kind: "sale", outside: true, hashscanUrl: expect.stringContaining("hashscan.io/testnet/transaction/") },
         { kind: "supplier" }, { kind: "testSale" }, { kind: "testSale" }, { kind: "otherIncoming" }],
     });
-    expect(earnings.marginUsd).toBeCloseTo(0.176);
+    expect(earnings.marginUsd).toBeCloseTo(0.186);
   });
 
   it("lets only the owner publish matched local sales and hides public earnings again on opt-out", async () => {
@@ -400,14 +404,16 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       (${`${facilitator}@${earningsSeconds}.000000005`}, ${share.id}, now()),
       (${`${facilitator}@${earningsSeconds}.000000003`}, ${share.id}, now()),
       (${`${facilitator}@${earningsSeconds}.000000007`}, ${share.id}, NULL)`;
+    const event = paymentEvent({ listingId: String(listing.id), txId: historicalSale, asset: "0.0.429274", amount: "10000" });
+    await sql`INSERT INTO outbox (event_id, payload) VALUES (${event.eventId}, ${sql.json(event as any)})`;
     expect((await optIn()).status).toBe(200);
     const publicEarnings = await get(publicPath + "/earnings");
     expect(publicEarnings.headers.get("cache-control")).toBe("no-store");
     const result = await publicEarnings.json();
-    expect(result).toMatchObject({ salesUsd: 0.05, supplierUsd: 0.03, x402PnlUsd: 0.02, sold: 1, bought: 1,
-      rows: [{ kind: "sale" }, { kind: "supplier" }] });
+    expect(result).toMatchObject({ salesUsd: 0.06, supplierUsd: 0.03, x402PnlUsd: 0.03, sold: 2, bought: 1,
+      rows: [{ kind: "sale", amountUsd: 0.01 }, { kind: "sale", amountUsd: 0.05 }, { kind: "supplier" }] });
     expect(result.series).toHaveLength(7);
-    expect(result.series.at(-1).pnlUsd).toBe(0.02);
+    expect(result.series.at(-1).pnlUsd).toBe(0.03);
     expect(result.rows[0]).not.toHaveProperty("outside");
     expect(result).not.toHaveProperty("otherIncomingUsd");
     expect((await post(publication, { enabled: false }, ownerCookie)).status).toBe(200);

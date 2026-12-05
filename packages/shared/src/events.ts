@@ -11,8 +11,9 @@ export const listingEvent = (type: "listing.published" | "listing.updated" | "li
   version: l.version, ...(l.source ? { source: l.source } : {}), ts: new Date().toISOString(),
 });
 
+export const paymentEventId = (txId: string) => sha256(`payment.settled|${txId}`);
 export const paymentEvent = (p: { listingId: number | string; txId: string; asset: string; amount: string }): HcsEvent => ({
-  v: 1, type: "payment.settled", eventId: sha256(`payment.settled|${p.txId}`), listingId: String(p.listingId),
+  v: 1, type: "payment.settled", eventId: paymentEventId(p.txId), listingId: String(p.listingId),
   txId: p.txId, asset: p.asset, amount: p.amount, ts: new Date().toISOString(),
 });
 

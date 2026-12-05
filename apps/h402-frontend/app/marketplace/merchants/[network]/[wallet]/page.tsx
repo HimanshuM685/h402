@@ -46,7 +46,7 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
   const endpoints = matching.filter(listing => !listing.local?.agentId);
   const localAgents = new Set(matching.flatMap(listing => listing.local?.agentId ? [listing.local.agentId] : []));
   if (!endpoints.length && localAgents.size === 1) redirect(localAgentHref([...localAgents][0]));
-  if (!endpoints.length && localAgents.size > 1) redirect("/agents");
+  if (!endpoints.length && localAgents.size > 1) redirect("/marketplace/agents");
   if (!bazaar && endpoints.length === 0) notFound();
 
   const ens = ensName ?? endpoints.find(l => l.ensName)?.ensName ?? null;

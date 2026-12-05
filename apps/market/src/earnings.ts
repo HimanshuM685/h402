@@ -1,7 +1,8 @@
 import { sql } from "../../../packages/shared/src/db.ts";
+import { paymentEventId } from "../../../packages/shared/src/events.ts";
 import { feePayersComplete, knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { mirror, mirrorTxId } from "../../../packages/shared/src/mirror.ts";
-import { hashscanTx, USDC_DECIMALS } from "../../../packages/shared/src/pins.ts";
+import { hashscanTx, USDC, USDC_DECIMALS } from "../../../packages/shared/src/pins.ts";
 import { classifyUsdc, hbarUsd, ourAccounts, type MirrorTx } from "../../../packages/shared/src/usdc-moves.ts";
 import type { Profile } from "./signer.ts";
 
@@ -69,13 +70,17 @@ async function compute(profileId: string, account: string, publicLocal: boolean)
   const outside = new Set(labels.filter(row => row.label === "outside").map(row => row.account_id));
 
   const moves = transactions.map(tx => ({ tx, move: classifyUsdc(tx, account, payers) }));
-  // Match receipts recorded by the relay to independently confirmed USDC settlements.
+  // Match relay receipts and older h402 settlement records to confirmed Hedera transfers.
   const candidates = publicLocal ? moves.flatMap(({ tx, move }) => move.settlement && move.net > 0n
     ? [tx.transaction_id.replace(/^(\d+\.\d+\.\d+)-(\d+)-(\d+)$/, "$1@$2.$3")]
     : []) : [];
   const claims = candidates.length ? await sql<{ payment_key: string }[]>`SELECT c.payment_key
     FROM local_payment_claims c JOIN local_shares s ON s.id = c.share_id
-    WHERE s.profile_id = ${profileId} AND c.settlement_reported_at IS NOT NULL AND c.payment_key = ANY(${candidates})` : [];
+    WHERE s.profile_id = ${profileId} AND c.settlement_reported_at IS NOT NULL AND c.payment_key = ANY(${candidates})
+    UNION SELECT o.payload->>'txId' AS payment_key FROM outbox o
+    JOIN local_shares s ON s.listing_id::text = o.payload->>'listingId'
+    WHERE s.profile_id = ${profileId} AND o.payload->>'asset' = ${USDC}
+    AND o.event_id = ANY(${candidates.map(paymentEventId)})` : [];
   const matched = new Set(claims.map(row => mirrorTxId(row.payment_key)));
   const rows: { kind: EntryKind; amountUsd: number; outside: boolean; at: number; hashscanUrl: string }[] = [];
   const totals = { sale: 0n, testSale: 0n, supplier: 0n, otherIncoming: 0n, otherOutgoing: 0n, outside: 0n };
