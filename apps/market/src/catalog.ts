@@ -16,7 +16,7 @@ import { merchantText, readCapped } from "./net.ts";
 // TEST_PURCHASE_MAX_USD (default $1) and all of them together at TEST_PURCHASE_DAILY_CAP_USD (default $2 a day).
 // Built-in routes (/report default $0.10) never get less than $0.10.
 const BUILT_IN_TEST_PURCHASE_MAX_USD = 0.10;
-const builtInOrigins = () => process.env.DOMAIN ? [`https://supplier.${process.env.DOMAIN}`, `https://report.${process.env.DOMAIN}`] : [];
+const builtInOrigins = () => process.env.DOMAIN ? [`https://supplier.${process.env.DOMAIN}`, `https://report.${process.env.DOMAIN}`, `https://quote.${process.env.DOMAIN}`] : [];
 const TEST_PURCHASE_MAX = (url: string) => {
   const builtIn = builtInOrigins().includes(new URL(url).origin);
   const outside = Number(process.env.TEST_PURCHASE_MAX_USD ?? 1);
@@ -138,7 +138,8 @@ export async function activate(l: any) {
   const origin = new URL(l.url).origin;
   const outside = !builtInOrigins().includes(origin);
   // Local shares live on the market's own origin and are gated by owner pairing, not the merchant allowlist.
-  if (outside && origin !== new URL(PUBLIC_URL).origin) {
+  const localShare = origin === new URL(PUBLIC_URL).origin;
+  if (outside && !localShare) {
     const allow = process.env.MERCHANT_ALLOWLIST?.split(",").map(s => s.trim()).filter(Boolean);
     if (allow?.length && !allow.includes(origin)) throw new Error("this merchant is not on the operator's allowlist");
   }
@@ -178,8 +179,7 @@ export async function activate(l: any) {
   });
   // An always-on payee gets an ENS name in the background (never blocks or fails activation). A local share is not a
   // merchant: it is temporary and goes offline, so it never gets a name.
-  const [local] = await sql`SELECT 1 FROM local_shares WHERE listing_id = ${l.id}`;
-  if (!local) queueSpawn(accept.payTo);
+  if (!localShare) queueSpawn(accept.payTo);
   return activated;
 }
 

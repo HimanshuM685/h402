@@ -185,8 +185,7 @@ export function mountLocalRelay(app: express.Express) {
   }
 }
 
-// A relay claim alone only means the laptop received a payment attempt. Public earnings also require
-// its matching receipt and an independent consensus record. Recording does not delay the paid response.
+// Keep the matching receipt for relay diagnostics without delaying the paid response.
 function recordRelaySettlement(key: string, header: string) {
   try {
     const receipt = decodePaymentResponseHeader(header);

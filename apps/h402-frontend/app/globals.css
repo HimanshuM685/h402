@@ -823,6 +823,9 @@ body:has(.directory) { background: #000; }
 .local-agent-profile-head h1 { margin: 6px 0; overflow-wrap: anywhere; }
 .local-agent-profile-head > div { min-width: 0; }
 .local-agent-profile-head .merchant-mark { flex: none; }
+.agent-wallet-earnings { margin-block: 24px; }
+.agent-wallet-earnings h3 { margin: 0; font-size: 1rem; }
+.agent-wallet-earnings h3 a { text-decoration: underline; text-underline-offset: 4px; }
 .agent-pnl-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 18px; border-block: 1px solid var(--line); }
 .agent-pnl-summary > div { min-width: 0; padding: 16px 12px; }
 .agent-pnl-summary > div:first-child { padding-inline-start: 0; }

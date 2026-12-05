@@ -8,6 +8,27 @@ const suppliers: SupplierEndpoint[] = [
   { id: "browser", url: "https://tiny.example/browser", method: "POST", maxPriceUsd: 0.03, required: false },
 ];
 
+const withQuote: SupplierEndpoint[] = [
+  ...suppliers,
+  { id: "quote", url: "https://quote.example/quote", method: "POST", maxPriceUsd: 0.01, required: false },
+];
+
+// search + fetch succeed; quote answers per `quote`.
+const buyWith = (steps: string[], inputs: any[], quote: () => any) => vi.fn(async (args: any) => {
+  const step = String(args.idempotencyKey).split(":").pop()!;
+  steps.push(step);
+  inputs.push(args.input);
+  if (step === "search") return {
+    result: { results: [{ title: "ETH", url: "https://docs.example/eth", snippet: "ETH trades against USDC." }] },
+    receipt: { amountUsd: 0.01, transactionId: "0.0.1@1", hashscanUrl: "https://hashscan.io/t/1" },
+  };
+  if (step === "fetch") return {
+    result: { results: [{ url: "https://docs.example/eth", text: "ETH and USDC trade on Uniswap pools on Base with deep liquidity. ".repeat(4) }] },
+    receipt: { amountUsd: 0.015, transactionId: "0.0.1@2", hashscanUrl: "https://hashscan.io/t/2" },
+  };
+  return quote();
+});
+
 const chatFn = async () => ({
   text: "Brief. [1]\n\nSources:\n[1] https://ex.ample",
   model: "test", promptTokens: 10, completionTokens: 20, costUsd: 0.001,
@@ -84,6 +105,65 @@ describe("package pipeline", () => {
       revenueUsd: 0.10, supplyBudget: 0.095, inferenceReserveUsd: 0.005,
       save: async () => {}, logInference: async () => {},
     })).rejects.toThrow(/does not fit|fetch/);
+  });
+
+  it("buys a Uniswap quote after search/fetch when the topic asks for a swap price", async () => {
+    const steps: string[] = [], inputs: any[] = [];
+    const marketBuy = buyWith(steps, inputs, () => ({
+      result: { routing: "CLASSIC", chain: "base", amountIn: "1000000000000000000", amountOut: "3500000000", priceImpactPct: 0.04,
+        gasFeeUSD: "0.02", routeString: "ETH --> USDC", appUrl: "https://app.uniswap.org/swap?chain=base" },
+      receipt: { amountUsd: 0.01, transactionId: "0.0.1@4", hashscanUrl: "https://hashscan.io/t/4" },
+    }));
+    const out = await runPackageJob("What is the price of 1 ETH in USDC?", "pay-q1", {
+      marketBuy, listSuppliers: () => withQuote, chatFn, accountId: "0.0.1",
+      revenueUsd: 0.10, supplyBudget: 0.095, inferenceReserveUsd: 0.005,
+      save: async () => {}, logInference: async () => {},
+    });
+    expect(steps).toEqual(["search", "fetch", "quote"]);
+    expect(inputs[2]).toEqual({ chain: "base", tokenIn: "ETH", tokenOut: "USDC", amount: "1000000000000000000", type: "EXACT_INPUT" });
+    expect(out.pipeline.usedQuote).toBe(true);
+    expect(out.books.inputs.map(i => i.step)).toEqual(["search", "fetch", "quote"]);
+    expect(out.books.inputCostUsd).toBe(0.035);
+    expect(out.citations[0]).toMatchObject({ source: "https://app.uniswap.org/swap?chain=base", heading: "Uniswap quote" });
+  });
+
+  it("notes a failed quote and still writes the report", async () => {
+    const steps: string[] = [];
+    const marketBuy = buyWith(steps, [], () => { throw new Error("market /api/call_url: quote agent down"); });
+    const out = await runPackageJob("swap 100 USDC to ETH", "pay-q2", {
+      marketBuy, listSuppliers: () => withQuote, chatFn, accountId: "0.0.1",
+      revenueUsd: 0.10, supplyBudget: 0.095, inferenceReserveUsd: 0.005,
+      save: async () => {}, logInference: async () => {},
+    });
+    expect(steps).toEqual(["search", "fetch", "quote"]);
+    expect(out.pipeline.usedQuote).toBe(false);
+    const q = out.books.inputs.find(i => i.step === "quote")!;
+    expect(q.amountUsd).toBe(0);
+    expect(q.note).toMatch(/quote agent down/);
+    expect(out.books.inputCostUsd).toBe(0.025);
+  });
+
+  it("skips the quote when it no longer fits the job budget", async () => {
+    const steps: string[] = [];
+    const out = await runPackageJob("price of 1 ETH in USDC", "pay-q3", {
+      marketBuy: buyWith(steps, [], () => { throw new Error("should not buy"); }),
+      listSuppliers: () => withQuote, chatFn, accountId: "0.0.1",
+      revenueUsd: 0.10, supplyBudget: 0.03, inferenceReserveUsd: 0.005,
+      save: async () => {}, logInference: async () => {},
+    });
+    expect(steps).toEqual(["search", "fetch"]);
+    expect(out.books.inputs.find(i => i.step === "quote")?.note).toMatch(/remaining/);
+  });
+
+  it("never buys a quote for a topic without a swap question", async () => {
+    const steps: string[] = [];
+    await runPackageJob("How does x402 settle on Hedera?", "pay-q4", {
+      marketBuy: buyWith(steps, [], () => { throw new Error("should not buy"); }),
+      listSuppliers: () => withQuote, chatFn, accountId: "0.0.1",
+      revenueUsd: 0.10, supplyBudget: 0.095, inferenceReserveUsd: 0.005,
+      save: async () => {}, logInference: async () => {},
+    });
+    expect(steps).toEqual(["search", "fetch"]);
   });
 
   it("falls back to a verified search supplier when tiny search fails", async () => {

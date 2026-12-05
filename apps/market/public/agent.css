@@ -321,9 +321,9 @@ meter::-moz-meter-bar { background: var(--accent); }
 
 .earnings-period { margin: 3px 0 0; font-size: .875rem; }
 .earnings-status:empty { margin: 0; }
-.public-earnings-setting { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; align-items: center; padding: 14px 0; }
-.public-earnings-setting h3, .public-earnings-setting p { margin: 0; }
-.public-earnings-setting p { font-size: .875rem; max-width: 54ch; }
+.public-agent-profile { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; align-items: center; padding: 14px 0; }
+.public-agent-profile h3, .public-agent-profile p { margin: 0; }
+.public-agent-profile p { font-size: .875rem; max-width: 54ch; }
 .earnings-summary {
   display: grid;
   grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);

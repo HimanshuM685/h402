@@ -7,7 +7,7 @@ import { Header } from "../../../../components/header";
 import { RefreshAvailability } from "../../../../components/local-status";
 import { MerchantMark } from "../../../../components/merchant-mark";
 import { SiteFooter } from "../../../../components/ui";
-import { getLocalAgentData, type LocalAgent, type PublicEarnings } from "../../../../lib/local-agents";
+import { getLocalAgentData, type LocalAgent, type PublicEarnings, type PublicWalletEarnings } from "../../../../lib/local-agents";
 
 export const metadata: Metadata = { title: "Local agent profile" };
 const amount = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
@@ -15,7 +15,7 @@ const dayLabel = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeri
 const date = (iso: string) => dayLabel.format(new Date(iso));
 const money = (usd: number) => `${amount.format(usd)} USDC`;
 
-function PnlChart({ series }: { series: PublicEarnings["series"] }) {
+function PnlChart({ series }: { series: PublicWalletEarnings["series"] }) {
   const values = [0, ...series.map(point => point.pnlUsd)];
   const low = Math.min(...values), high = Math.max(...values);
   const top = high === low ? 1 : high;
@@ -32,36 +32,48 @@ function PnlChart({ series }: { series: PublicEarnings["series"] }) {
       <div className="agent-pnl-axis"><span>{date(series[0].day)} UTC</span><span>Zero line</span><span>{date(series.at(-1)!.day)} UTC</span></div>
     </figure>
     <details className="agent-pnl-days">
-      <summary>Daily totals</summary>
+      <summary>Cumulative totals by day</summary>
       <dl>{series.map(point => <div key={point.day}><dt>{date(point.day)} UTC</dt><dd>{money(point.pnlUsd)}</dd></div>)}</dl>
     </details>
   </>;
+}
+
+function WalletEarnings({ wallet }: { wallet: PublicWalletEarnings }) {
+  return <section className="agent-wallet-earnings">
+    <h3>Payout wallet <a href={`https://hashscan.io/testnet/account/${wallet.account}`} rel="noreferrer"><code>{wallet.account}</code></a></h3>
+    {wallet.partial ? <p className="agent-note">The facilitator returned an incomplete history. The latest receipts are shown below.</p> : <>
+      <dl className="agent-pnl-summary">
+        <div><dt>x402 P&amp;L</dt><dd data-positive={wallet.x402PnlUsd !== null && wallet.x402PnlUsd > 0}>{wallet.x402PnlUsd === null ? "—" : money(wallet.x402PnlUsd)}</dd></div>
+        <div><dt>Sales · {wallet.sold} {wallet.sold === 1 ? "call" : "calls"}</dt><dd>{money(wallet.salesUsd)}</dd></div>
+        <div><dt>x402 spend · {wallet.bought} {wallet.bought === 1 ? "call" : "calls"}</dt><dd>{money(wallet.supplierUsd)}</dd></div>
+      </dl>
+      {wallet.sold || wallet.bought ? <PnlChart series={wallet.series} /> : <p className="agent-note">No settled x402 activity in this period.</p>}
+      {wallet.testSalesUsd > 0 && <p className="agent-note">Sales include {money(wallet.testSalesUsd)} from known project test accounts.</p>}
+    </>}
+    {wallet.rows.length > 0 && <details className="agent-pnl-days" open>
+      <summary>Recent x402 settlements</summary>
+      <ul className="catalog-list merchant-receipts">{wallet.rows.map(row => <li key={row.hashscanUrl}>
+        <div>
+          <strong>{row.kind === "sale" ? "+" : "−"}{money(row.amountUsd)}</strong>
+          <span>{row.test ? "Test sale" : row.kind === "sale" ? "Sale" : "Supplier payment"}</span>
+          <time dateTime={new Date(row.at).toISOString()}>{dayLabel.format(row.at)} UTC</time>
+        </div>
+        <a href={row.hashscanUrl} rel="noreferrer">View on HashScan</a>
+      </li>)}</ul>
+    </details>}
+  </section>;
 }
 
 async function Earnings({ id }: { id: string }) {
   const data = await getLocalAgentData<PublicEarnings>(id, "/earnings");
   return <section className="merchant-profile-section" aria-labelledby="agent-earnings-title">
     <h2 id="agent-earnings-title">Agent earnings</h2>
-    {data === null ? <p className="empty-state">Public earnings are hidden for this agent. Its owner can share them from Agent settings once a local endpoint pays the agent’s spending wallet.</p>
-      : data === "unavailable" ? <p className="empty-state">Earnings are temporarily unavailable.</p> : <>
-      <p className="agent-note">Local sales minus x402 spending from the agent wallet. Hedera testnet USDC, last {data.days} calendar days (UTC).</p>
-      {data.partial && <p className="agent-note">Transaction history is incomplete. P&amp;L and the chart are unavailable.</p>}
-      <dl className="agent-pnl-summary">
-        <div><dt>x402 P&amp;L</dt><dd data-positive={data.x402PnlUsd !== null && data.x402PnlUsd > 0}>{data.x402PnlUsd === null ? "—" : money(data.x402PnlUsd)}</dd></div>
-        <div><dt>Local sales · {data.sold} calls</dt><dd>{money(data.salesUsd)}</dd></div>
-        <div><dt>Supplier spend · {data.bought} calls</dt><dd>{money(data.supplierUsd)}</dd></div>
-      </dl>
-      {data.series.length > 0 && (data.sold || data.bought ? <PnlChart series={data.series} /> : <p>No settled x402 activity in this period.</p>)}
-      <p className="agent-note">Funding, team test payments, and off-chain costs sit outside this x402 calculation.</p>
-      {data.notes.map(note => <p className="agent-note" key={note}>{note}</p>)}
-      {data.rows.length > 0 && <details className="agent-pnl-days">
-        <summary>Recent settlement receipts</summary>
-        <ul className="catalog-list merchant-receipts">{data.rows.map(row => <li key={row.hashscanUrl}>
-          <div><strong>{row.kind === "sale" ? "+" : "−"}{money(row.amountUsd)}</strong><span>{row.kind === "sale" ? "Local sale" : "Supplier payment"}</span></div>
-          <a href={row.hashscanUrl} rel="noreferrer">View on HashScan</a>
-        </li>)}</ul>
-      </details>}
-    </>}
+    {data && data !== "unavailable" && Array.isArray(data.wallets) ? <>
+      <p className="agent-note">Settled sales minus x402 spend on each payout wallet. h402 facilitator · Hedera testnet USDC · {data.days} calendar days (UTC).</p>
+      <p className="agent-note">Wallet funding and off-chain costs are excluded.</p>
+      {data.wallets.map(wallet => <WalletEarnings key={wallet.account} wallet={wallet} />)}
+      {data.unavailableAccounts.map(account => <p key={account} className="agent-note">Settlement history is temporarily unavailable for <code>{account}</code>.</p>)}
+    </> : <p className="empty-state">Earnings are temporarily unavailable.</p>}
   </section>;
 }
 

@@ -24,7 +24,7 @@ Use the facilitator root URL as `FACILITATOR_URL`; the network is in the payment
 | `POST /discovery/register` | Request facilitator registration. A Bazaar listing is separate from activation in h402 |
 | `GET /api/bazaar?network=testnet` | Merchant summaries grouped by the payout account |
 | `GET /api/bazaar/<payTo>?network=testnet` | A merchant’s endpoints and recent activity |
-| `GET /api/logs?network=testnet&limit=10` | Recent settlement records and sponsored fees |
+| `GET /api/logs?network=testnet&limit=10` | Recent settlement records and sponsored fees. Filter by `payTo` for credits or `payer` for debits. Pass `nextBefore` back as `before` for older records. |
 
 Both payment POSTs take JSON with top-level `x402Version: 2`, `paymentPayload` (the decoded `PAYMENT-SIGNATURE` object), and `paymentRequirements` (the exact offer the buyer accepted). The payment payload carries the merchant resource, the accepted offer, and `payload.transaction`, a base64 payer-signed Hedera transfer. The requirements carry the scheme, network, asset, atomic amount, merchant account, timeout, and facilitator fee payer. Use the matching SDK types when writing a merchant integration.
 

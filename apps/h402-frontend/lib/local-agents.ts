@@ -2,19 +2,19 @@ import type { Listing } from "./catalog";
 import { marketApiUrl } from "./market";
 
 export type LocalAgent = { name: string; listings: Listing[] };
-export type PublicEarnings = {
+export type PublicWalletEarnings = {
   account: string;
-  days: number;
   partial: boolean;
   salesUsd: number;
   supplierUsd: number;
+  testSalesUsd: number;
   x402PnlUsd: number | null;
   sold: number;
   bought: number;
   series: { day: string; pnlUsd: number }[];
-  rows: { kind: "sale" | "supplier"; amountUsd: number; at: number; hashscanUrl: string }[];
-  notes: string[];
+  rows: { kind: "sale" | "supplier"; amountUsd: number; at: number; hashscanUrl: string; test: boolean }[];
 };
+export type PublicEarnings = { days: number; wallets: PublicWalletEarnings[]; unavailableAccounts: string[] };
 
 export async function getLocalAgentData<T>(id: string, resource: "" | "/earnings" = ""): Promise<T | null | "unavailable"> {
   try {

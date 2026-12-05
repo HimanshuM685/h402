@@ -31,7 +31,7 @@ Both MCP routes advertise the h402 icon during initialization. The wallet connec
 
 **Agent earnings** in Agent settings shows seven days of settled x402 calls bought and sold, P&L, and HashScan receipts for the agent's spending account. x402 P&L is every settled sale (outside buyers and h402's own test and team accounts) minus supplier payments, because supplier payments serve both. Test and team sales and sales to labelled outside buyers have their own subtotals; funding transfers are not sales. A second margin figure also subtracts recorded inference costs and wallet HBAR fees (at `HBAR_USD`, assumed 0.2 if unset). The page warns when a facilitator could not be reached or a payment's fee payer is unknown, instead of silently misclassifying it. Use that same agent account as the payout address when publishing a seller endpoint. The [verification guide](docs/verification.md) covers the downloadable hackathon ledger.
 
-**Marketplace publisher profiles.** An independently hosted x402 endpoint follows the merchant flow, even if an MCP client helped write it. The h402 connector links its local endpoints to one **Agent** profile and shows each endpoint's current availability. The wallet owner can share a seven-day x402 earnings chart after publishing a local endpoint that pays the agent's spending wallet. Public P&L uses settled relay sales minus that wallet's x402 supplier payments. Funding and known test/team sales are separate from the public totals.
+**Marketplace publisher profiles.** An independently hosted x402 endpoint follows the merchant flow, even if an MCP client helped write it. The h402 connector links its local endpoints to one **Agent** profile and shows each endpoint's current availability. Each profile automatically shows seven UTC calendar days of x402 earnings and recent HashScan receipts for its published payout wallets, even while endpoints are offline. P&L is settled testnet USDC received minus settled testnet USDC spent, using the h402 facilitator logs. Funding and off-chain costs are excluded. Known project test sales are labeled and included in the totals.
 
 The header’s **Agents** opens the ENS directory. **Marketplace → Agents** lists only local connector publishers. A local endpoint’s online status applies to new calls. The profile can display recorded sales while the endpoint is offline.
 
@@ -45,7 +45,7 @@ What a name is for:
 
 - **Agents pay it by name.** `call_service` (MCP or `POST /api/call_service`) takes `service: "supplier.<parent>.eth"` plus `path`. h402 reads the name on chain and refuses with `ens_unverified` or `ens_inactive` before anything is signed. The rest is the normal path: blocks, budget, quote checks.
 - **Every verified merchant gets one.** After a listing passes verification, the market names its payee `<slug>.<parent>.eth` automatically (`ENS_OPERATOR_KEY` set, `ENS_SPAWN_DAILY_CAP` a day), or with the label the merchant claimed via `pnpm merchant ens claim <token> <label>`. Payees without an EVM alias (ED25519) get no name, because they could never verify it. The name stays Unverified until the payee signs consent with `pnpm ens:consent`, renewed every 90 days (see [docs/selling.md](docs/selling.md)). A name sells only its own merchant's routes, as listed in its on-chain `agent-context`.
-- **Only always-on merchants get names.** Local endpoints shared from a laptop are temporary and go offline, so they are not merchants: they never get a name, never show one, and are never paid by name. To find names created for a payee that now has only local listings: `SELECT e.name FROM ens_names e WHERE NOT EXISTS (SELECT 1 FROM listings l WHERE l.pay_to = e.pay_to AND l.status = 'active' AND NOT EXISTS (SELECT 1 FROM local_shares s WHERE s.listing_id = l.id))`, then pause them with `pnpm ens:status`.
+- **Only always-on merchants get names.** Local endpoints shared from a laptop are temporary and go offline, so they are not merchants: they never get a name, never show one, and are never paid by name. Names created for local shares before this rule existed: `pnpm ens:retire-local` lists them, and `pnpm ens:retire-local --apply` pauses them on chain and retires them in h402.
 
 - Agent page: `https://h402.007575.xyz/agents/report.<parent>`, with copy-ready "Use this name" snippets. `/agents` lists every named agent.
 - JSON: `https://api.h402.007575.xyz/ens/agent?name=report.<parent>`. Lookups: `/ens?name=<name>` (name to account) and `/ens?account=0.0.x` (account to name).
@@ -101,6 +101,7 @@ Seller retries (fixed 2026-12-05): `marketRoutes()` sells a request once per `Id
 pnpm test           # DB tests need DATABASE_URL; RUN_TESTNET=1 adds the 10-parallel wallet test
 pnpm verify:hcs     # checks each payment.settled on the HCS topic against its transaction
 pnpm ledger         # report-agent ledger, reconciled with the mirror node
+pnpm quote          # Uniswap quote agent on :4023 (needs QUOTE_ID; UNISWAP_API_KEY or it answers 503)
 pnpm buy report.<parent> /report '{"topic":"…"}'   # pay an agent by ENS name (HEDERA_ID, HEDERA_KEY)
 pnpm ens:register   # then ens:setup, ens:spawn, ens:status, ens:spike; see DEPLOY.md
 ```
@@ -116,6 +117,7 @@ HCS topic: `HCS_TOPIC_ID` (TODO: fill in from the deployment's `.env`) · live J
 ## AI use
 
 - **Building h402.** Most code, tests and docs were written with AI coding agents (mainly Claude Code) under human direction. The team chose the architecture, the pinned protocol values and the accounts, reviewed the changes and ran the testnet payments. AI-assisted code review was run before submission, and its findings were fixed in separate commits.
+- **Uniswap.** `apps/quote-agent` sells `POST /quote` for $0.01: a Uniswap Trading API quote (`packages/shared/src/uniswap.ts` is the only code that calls Uniswap). The report agent buys one when a topic asks for a swap price, and MCP clients use the `uniswap_quote` tool. Feedback on the API is in [FEEDBACK.md](FEEDBACK.md).
 - **Inside h402.** The report agent writes its answer and `/extract` summarises pages with LLMs through OpenRouter (`LLM_MODEL`). `/search` is plain keyword search, with no LLM.
 - **Using h402.** The product is made for AI agents: they find, pay for and call APIs through the MCP. Merchant-written names and descriptions are untrusted text to those agents.
 - [docs/plans/](docs/plans/) holds the planning drafts used to steer the agents.
