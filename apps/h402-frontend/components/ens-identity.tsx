@@ -13,6 +13,8 @@ export type EnsIdentityProps = {
   network?: "testnet" | "mainnet";
   /** Compact list/table cell vs a slightly richer inline block. */
   compact?: boolean;
+  /** Live check result when known: true shows ✓, false renders the name muted as unverified. */
+  verified?: boolean | null;
   /** Show the expandable resolution chain (ENS → 0x → 0.0.x). */
   chain?: boolean;
   className?: string;
@@ -23,7 +25,7 @@ export type EnsIdentityProps = {
  * Primary click on the name goes to /agents/<name> (Hedera-side chain view). Sepolia links live in the chain expand.
  */
 export function EnsIdentity({
-  name, account, alias, network = "testnet", compact = true, chain = true, className,
+  name, account, alias, verified, network = "testnet", compact = true, chain = true, className,
 }: EnsIdentityProps) {
   const ens = name?.trim().toLowerCase() || null;
   const hedera = account?.trim() || null;
@@ -34,8 +36,9 @@ export function EnsIdentity({
   return (
     <span className={["ens-identity", compact ? "ens-compact" : "ens-block", className].filter(Boolean).join(" ")}>
       {ens ? (
-        <Link className="ens-name" href={agentHref(ens)} title={hedera ? `${ens} → ${hedera}` : ens}>
-          {ens}
+        <Link className={verified === false ? "ens-name ens-unverified" : "ens-name"} href={agentHref(ens)}
+          title={`${ens}${hedera ? ` → ${hedera}` : ""}${verified === false ? " (unverified: not payable by name)" : verified ? " (verified: payable by name)" : ""}`}>
+          {ens}{verified && <span className="ens-verified" aria-label="verified">✓</span>}
         </Link>
       ) : hedera ? (
         <a className="ens-fallback" href={hashscanAccountUrl(hedera, network)} target="_blank" rel="noreferrer" title={hedera}>

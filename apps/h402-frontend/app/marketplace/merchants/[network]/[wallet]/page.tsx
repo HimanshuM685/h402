@@ -90,6 +90,7 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
                     name={lookup?.name ?? ens}
                     account={wallet}
                     alias={lookup?.alias}
+                    verified={lookup?.verified}
                     network={network}
                     compact={false}
                   />
@@ -123,6 +124,7 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
                 listing={listing}
                 showMerchant={false}
                 ensAlias={lookup?.alias}
+                ensVerified={lookup?.verified}
               />
             ))}
           </div> : <p className="empty-state">This merchant has no published endpoints available right now.</p>}

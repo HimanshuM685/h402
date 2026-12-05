@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Header } from "../../../components/header";
 import { SparkIcon } from "../../../components/icons";
 import { CopyButton } from "../../../components/copy-button";
+import { CodeExample } from "../../../components/code-example";
 import { ArrowLink, SiteFooter } from "../../../components/ui";
 import {
   aliasEtherscanUrl, ensAppUrl, ensEtherscanUrl, hashscanAccountUrl, shortId,
@@ -106,6 +107,41 @@ function ResolutionChain({ agent: a }: { agent: AgentView }) {
   );
 }
 
+/** Route paths from the agent-context JSON block (owner-written; h402 re-checks everything before paying). */
+function routePaths(context: string | null) {
+  try {
+    const routes = JSON.parse(context?.match(/```json\s*([\s\S]*?)```/)?.[1] ?? "{}").routes;
+    return Array.isArray(routes) ? routes.flatMap(r => { try { return [new URL(String(r.url)).pathname]; } catch { return []; } }) : [];
+  } catch { return []; }
+}
+
+/** Why the name cannot be paid yet, in plain words, or null. */
+function blocker(a: AgentView) {
+  if (!a.checks.forward) return "The name has no address record yet.";
+  if (!a.checks.mirror) return "No Hedera account carries the name's address.";
+  if (!a.checks.consent) return "The Hedera account has not signed consent to this name. The merchant runs pnpm ens:consent once to fix it.";
+  if (a.records.status !== "active") return `The agent marked itself ${a.records.status ?? "inactive"}, so h402 will not pay it right now.`;
+  return null;
+}
+
+function UseThisName({ agent: a }: { agent: AgentView }) {
+  const paths = routePaths(a.records.context);
+  const path = paths[0] ?? "/route";
+  const pathArg = paths.length > 1 ? `, "path": "${path}"` : "";
+  const max = a.records.priceUsd ?? "0.05";
+  const why = blocker(a);
+  return (
+    <section className="merchant-profile-section" aria-labelledby="agent-use">
+      <h2 id="agent-use">Use this name</h2>
+      {why ? <p className="agent-note"><strong>Not payable yet.</strong> {why} Until then, agents refuse to pay this name.</p>
+        : <p className="agent-note">Agents can pay this name directly. Before any USDC moves, h402 checks on chain that the name, the Hedera account and the account&apos;s own signature agree, and that the agent is active.{paths.length > 1 ? ` It sells ${paths.join(", ")}.` : ""}</p>}
+      <CodeExample name="Ask your agent (h402 MCP)" code={`Pay ${a.name} ${path} with {"query": "…"} for at most $${max}.`} wrap />
+      <CodeExample name="call_service arguments" code={`{ "service": "${a.name}"${pathArg}, "input": { … }, "max_price": ${max} }`} wrap />
+      <CodeExample name="Command line" code={`HEDERA_ID=0.0.xxxx HEDERA_KEY=<ecdsa hex> pnpm buy ${a.name} ${path} '{…}' --max-usd ${max}`} wrap />
+    </section>
+  );
+}
+
 function AgentBody({ agent: a }: { agent: AgentView }) {
   const proof = a.accounts.find(x => x.address === a.alias);
   const pref = a.paymentPreference.entries?.map(e => `${e.address ? (e.address === "0x0000000000000000000000000000000000068cda" ? "USDC 0.0.429274" : e.address) : "native"} on ${chainName(e.chainId)}`);
@@ -124,7 +160,7 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
           <div>
             <p className="page-label"><SparkIcon width="12" height="12" />ENS agent</p>
             <h1 id="agent-title">{a.name}</h1>
-            <p className={`agent-badge ${a.verified ? "ok" : "bad"}`}>{a.verified ? "Verified: name, Hedera account and signed consent agree" : "Not verified"}</p>
+            <p className={`agent-badge ${a.verified ? "ok" : "bad"}`}>{a.verified ? "Verified: name, Hedera account and signed consent agree" : "Unverified: agents will not pay this name yet"}</p>
           </div>
           <div className="merchant-profile-links">
             <ArrowLink href={ensAppUrl(a.name, a.chainId)} external>Records in the ENS app</ArrowLink>
@@ -135,6 +171,8 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
         </div>
       </div>
     </section>
+
+    <UseThisName agent={a} />
 
     <section className="merchant-profile-section" aria-labelledby="agent-chain">
       <h2 id="agent-chain">Resolution chain</h2>

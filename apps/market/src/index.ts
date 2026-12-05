@@ -17,7 +17,7 @@ import { callService, callUrl, kickReconciler, profileByToken, walletStatus } fr
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 import { normalize } from "viem/ens";
-import { registrationFile } from "./ens-agents.ts";
+import { backfillNames, merchantEns, registrationFile, resolveService, saveConsent } from "./ens-agents.ts";
 
 const app = express();
 app.disable("x-powered-by");
@@ -75,6 +75,16 @@ app.post("/merchant/verify", merchantLimit, wrap(async req => {
   await assertPublicHttps(merchant.base_url);
   return verifyMerchant(merchant);
 }));
+// The merchant's ENS name, and the ENSIP-28 consent its payee key signs to make the name Verified.
+app.get("/merchant/ens", wrap(async req => merchantEns((await merchantAuth(req)).id)));
+app.post("/merchant/ens/consent", merchantLimit, wrap(async req => {
+  const merchant = await merchantAuth(req);
+  const { signature, expiresAt } = req.body ?? {};
+  if (!/^0x[0-9a-f]{130}$/i.test(String(signature)) || !/^\d{1,12}$/.test(String(expiresAt))) {
+    throw Object.assign(new Error("send { signature: 0x… (65 bytes), expiresAt } from GET /merchant/ens"), { status: 400 });
+  }
+  return saveConsent(merchant.id, signature, String(expiresAt));
+}));
 app.post("/merchant/listings/:id/disable", wrap(async req => disableListing(await merchantAuth(req), Number(req.params.id))));
 
 // Agent API (same bearer as MCP; for agents that do not speak MCP, e.g. the report agent)
@@ -86,7 +96,13 @@ const agentAuth = async (req: express.Request) => {
 const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
   throw e instanceof PolicyError ? Object.assign(new Error(`${e.code}: ${e.message}`), { status: e.code === "over_budget" ? 402 : 409 }) : e;
 }));
-app.post("/api/call_service", agent(async req => callService(await agentAuth(req), String(req.body.service_id), req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key)));
+app.post("/api/call_service", agent(async req => {
+  const profile = await agentAuth(req);
+  // service may be a serviceId or a verified ENS name (+ path); service_id is the older field.
+  const { serviceId, ensName } = await resolveService(String(req.body.service ?? req.body.service_id ?? ""), req.body.path ? String(req.body.path) : undefined);
+  const out = await callService(profile, serviceId, req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key);
+  return ensName ? { ensName, serviceId, ...out } : out;
+}));
 app.post("/api/call_url", agent(async req => callUrl(
   await agentAuth(req), String(req.body.url ?? ""), String(req.body.method ?? "POST"),
   req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key,
@@ -221,7 +237,10 @@ app.use((error: unknown, _req: express.Request, res: express.Response, next: exp
 });
 // Use the same database connection as the routes, and serve requests only after the schema is ready.
 await applySchema();
-app.listen(port, () => console.log(`market on :${port}`));
+app.listen(port, () => {
+  console.log(`market on :${port}`);
+  backfillNames().catch(e => console.warn("ens backfill:", (e as Error).message));
+});
 startHcsWorker();
 refreshBazaar(); // first Bazaar import at boot; afterwards traffic triggers it (see the middleware above)
 kickReconciler(0); // finish purchases an earlier run left; re-arms only while some are unfinished

@@ -5,7 +5,7 @@ import { encodeFunctionData } from "viem";
 import { sql } from "../packages/shared/src/db.ts";
 import { STATUS_KEY } from "../packages/shared/src/ens.ts";
 import { dnsEncode } from "../packages/shared/src/ens.ts";
-import { canSetText, resolverAbi, send, walletFrom } from "./ens-tx.ts";
+import { canSetText, resolverAbi, send, walletFrom } from "../packages/shared/src/ens-tx.ts";
 
 const [label, arg] = process.argv.slice(2);
 const keyEnv = { report: "REPORT_KEY", supplier: "SUPPLIER_KEY" }[label as "report"];

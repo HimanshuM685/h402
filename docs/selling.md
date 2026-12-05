@@ -91,7 +91,15 @@ h402 imports every Hedera testnet USDC endpoint in the Bazaar as an unverified l
 
 ## An ENS name for your listing
 
-The operator can give a verified listing an ENS name under h402's parent name on Sepolia with `scripts/ens-spawn.ts <listingId>`, limited to `ENS_SPAWN_DAILY_CAP` (default 5) a day. The marketplace then shows the name next to the listing, and buyers can find and pay it by name (see the README's "ENS agent names" section).
+Once your listing passes verification, h402 gives your payout account a name under its parent on Sepolia, such as `jokes.<parent>.eth` (up to `ENS_SPAWN_DAILY_CAP`, default 5 new names a day; the operator can retry with `pnpm ens:spawn <listingId>`). The name shows next to your listing at once, marked **Unverified**.
+
+To make it **Verified**, your payout account signs ENSIP-28 consent that the name may list it. Run this once from your own machine. The key never leaves it, and h402 checks the signature before publishing it:
+
+```bash
+MERCHANT_TOKEN=<your merchant token> HEDERA_KEY=<payout account ECDSA key> pnpm ens:consent
+```
+
+After that, agents can pay you by name (`call_service` with `service: "jokes.<parent>.eth"`), and your `/agents/<name>` page shows buyers how. `GET /merchant/ens` shows your name, whether it is verified, and the exact EIP-712 payload, if you prefer to sign with another wallet and `POST /merchant/ens/consent { signature, expiresAt }` yourself. Consent lasts 90 days. The payout account needs an ECDSA key with an EVM alias. An ED25519 account gets a name but cannot verify it.
 
 ## Checking it worked
 

@@ -9,7 +9,7 @@ import { HEDERA_EVM_CHAIN, PRICE_KEY, STATUS_KEY, ensChain, ensClient, erc8004Re
 import { registryKey } from "../packages/shared/src/erc7930.ts";
 import { accountsKey, encodeAccounts, proofKey, signConsent } from "../packages/shared/src/ensip28.ts";
 import { agentRecords, aliasOf, parentName } from "../apps/market/src/ens-agents.ts";
-import { type RecordWrite, canSetText, ensureName, ensureSubregistry, ensureResolver, rawKey, resolverAbi, sameAddr, send, textSetter, walletFrom, writeRecords } from "./ens-tx.ts";
+import { type RecordWrite, canSetText, ensureName, ensureSubregistry, ensureResolver, rawKey, resolverAbi, sameAddr, send, textSetter, walletFrom, writeRecords } from "../packages/shared/src/ens-tx.ts";
 
 const parent = parentName();
 const op = walletFrom("ENS_OPERATOR_KEY");

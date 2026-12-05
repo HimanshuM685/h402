@@ -2,7 +2,7 @@
 //   pnpm ens:spike <name>        (operator must manage the name's resolver)
 import { encodeFunctionData, toHex } from "viem";
 import { dnsEncode, getData } from "../packages/shared/src/ens.ts";
-import { resolverAbi, resolverOf, send, walletFrom } from "./ens-tx.ts";
+import { resolverAbi, resolverOf, send, walletFrom } from "../packages/shared/src/ens-tx.ts";
 
 const name = process.argv[2];
 if (!name) throw new Error("usage: pnpm ens:spike <name>");

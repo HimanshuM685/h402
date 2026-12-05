@@ -2,7 +2,7 @@
 //   ens subname create a.parent.eth --owner 0x… --chain sepolia --json | pnpm ens:send [--key-env ENS_OPERATOR_KEY]
 //   pnpm ens:send approve <token> <spender> <amount-atomic>      (ERC-20 allowance, e.g. MockUSDC for registration)
 import { encodeFunctionData, parseAbi } from "viem";
-import { send, walletFrom } from "./ens-tx.ts";
+import { send, walletFrom } from "../packages/shared/src/ens-tx.ts";
 
 const args = process.argv.slice(2);
 const k = args.indexOf("--key-env");

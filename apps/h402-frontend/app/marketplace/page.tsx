@@ -42,6 +42,7 @@ function MerchantEntry({ merchant, ens }: { merchant: Merchant; ens?: EnsLookup 
             name={ens?.name ?? merchant.ensName}
             account={merchant.address}
             alias={ens?.alias}
+            verified={ens?.verified}
             network={network}
           />
           {merchant.network === "hedera:mainnet" && <span className="network-chip"> · Mainnet</span>}
@@ -178,6 +179,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
                     name={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.name ?? activeMerchant?.ensName}
                     account={wallet}
                     alias={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.alias}
+                    verified={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.verified}
                     network={network === "hedera:mainnet" ? "mainnet" : "testnet"}
                   />
                 </span>
@@ -208,6 +210,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
                       key={listing.serviceId}
                       listing={listing}
                       ensAlias={listing.ensName ? ensByName.get(listing.ensName.toLowerCase())?.alias : null}
+                      ensVerified={listing.ensName ? ensByName.get(listing.ensName.toLowerCase())?.verified : null}
                     />
                   ))}
                 </div>

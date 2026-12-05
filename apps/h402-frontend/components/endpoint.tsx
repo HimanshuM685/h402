@@ -8,8 +8,8 @@ import { EnsIdentity } from "./ens-identity";
 import { ChevronIcon } from "./icons";
 
 export function Endpoint({
-  listing, showMerchant = true, ensAlias,
-}: { listing: Listing; showMerchant?: boolean; ensAlias?: string | null }) {
+  listing, showMerchant = true, ensAlias, ensVerified,
+}: { listing: Listing; showMerchant?: boolean; ensAlias?: string | null; ensVerified?: boolean | null }) {
   const local = listing.local;
   const name = endpointTitle(listing);
   const explorer = walletExplorer(listing.network, listing.payTo);
@@ -28,7 +28,7 @@ export function Endpoint({
         {showMerchant && (
           <div className="endpoint-merchant">
             <span>{listing.merchant}</span>
-            <EnsIdentity name={listing.ensName} account={listing.payTo} alias={ensAlias} network={network} />
+            <EnsIdentity name={listing.ensName} account={listing.payTo} alias={ensAlias} verified={ensVerified} network={network} />
           </div>
         )}
         <div className="endpoint-price">{listingPrice(listing)}</div>
@@ -43,7 +43,7 @@ export function Endpoint({
           <div className="detail-item">
             <h3>Payout wallet</h3>
             <div className="detail-value">
-              <EnsIdentity name={listing.ensName} account={listing.payTo} alias={ensAlias} network={network} compact={false} />
+              <EnsIdentity name={listing.ensName} account={listing.payTo} alias={ensAlias} verified={ensVerified} network={network} compact={false} />
               <CopyButton value={listing.payTo} label={`Copy payout wallet for ${name}`} />
             </div>
             <div className="detail-links">
