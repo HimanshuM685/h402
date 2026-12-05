@@ -168,6 +168,47 @@ export function serial<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+// ---- Labels merchants choose --------------------------------------------------------------------------------
+
+const RESERVED = ["report", "supplier", "h402", "www", "api", "admin", "agent", "agents", "market", "test", "ens"];
+const reserved = () => new Set([...RESERVED, ...(process.env.ENS_RESERVED_LABELS ?? "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean)]);
+
+/** Why `label` cannot be claimed, or null. Lowercase a-z, 0-9 and inner hyphens, 3-32 characters, not reserved. */
+export function checkLabel(label: string): string | null {
+  if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(label)) return "use 3-32 lowercase letters, digits or hyphens, starting and ending with a letter or digit";
+  if (reserved().has(label)) return `${label} is reserved`;
+  return null;
+}
+
+const labelFree = async (label: string, merchantId?: string | number) => {
+  const [inDb] = await sql`SELECT 1 FROM ens_names WHERE label = ${label}
+    UNION ALL SELECT 1 FROM merchants WHERE ens_label = ${label} AND id IS DISTINCT FROM ${merchantId ?? null}`;
+  return !inDb && !(await isRegistered(`${label}.${parentName()}`));
+};
+
+/**
+ * Reserve the label a merchant wants. Its name is created from it at verification (or now, if a listing is already
+ * active). Names are fixed once created, so a claim after that is refused.
+ */
+export async function claimLabel(merchantId: string | number, raw: string) {
+  if (!canSpawn()) throw Object.assign(new Error("ENS names are off on this server."), { status: 503 });
+  const label = raw.trim();
+  const bad = checkLabel(label);
+  if (bad) throw Object.assign(new Error(bad), { status: 400 });
+  const named = await nameOf(merchantId);
+  if (named) throw Object.assign(new Error(`your name is ${named.name}; names are fixed once created`), { status: 409 });
+  if (!(await labelFree(label, merchantId))) throw Object.assign(new Error(`${label}.${parentName()} is taken`), { status: 409 });
+  try { await sql`UPDATE merchants SET ens_label = ${label} WHERE id = ${merchantId}`; }
+  catch (e) {
+    if ((e as { code?: string }).code === "23505") throw Object.assign(new Error(`${label}.${parentName()} is taken`), { status: 409 });
+    throw e;
+  }
+  const [l] = await sql`SELECT pay_to FROM listings WHERE merchant_id = ${merchantId} AND status = 'active' AND source = 'h402' ORDER BY id LIMIT 1`;
+  if (l) queueSpawn(l.pay_to);
+  return { claimedLabel: label, name: `${label}.${parentName()}`,
+    message: l ? "Your name is being created. Check GET /merchant/ens in a minute." : "Reserved. Your name is created when your first listing is verified." };
+}
+
 /** The first of `base`, `base-<listingId>` that is free both in ens_names and on chain. Never write to someone else's name. */
 async function freeLabel(base: string, listingId: string) {
   for (const label of [base, `${base.slice(0, 31 - listingId.length).replace(/-+$/, "")}-${listingId}`]) {
@@ -182,7 +223,7 @@ async function freeLabel(base: string, listingId: string) {
  * The name resolves at once; it reads Verified only after the account signs ENSIP-28 consent (saveConsent).
  */
 export async function spawnName(payTo: string) {
-  const [l] = await sql`SELECT l.id::text AS id, l.merchant_id, l.display_name, m.name AS merchant FROM listings l JOIN merchants m ON m.id = l.merchant_id
+  const [l] = await sql`SELECT l.id::text AS id, l.merchant_id, l.display_name, m.name AS merchant, m.ens_label FROM listings l JOIN merchants m ON m.id = l.merchant_id
     WHERE l.pay_to = ${payTo} AND l.status = 'active' AND l.source = 'h402' ORDER BY l.id LIMIT 1`;
   if (!l) throw new Error(`${payTo} has no active h402-verified listing`);
   const [known] = await sql`SELECT * FROM ens_names WHERE pay_to = ${payTo}`;
@@ -195,7 +236,9 @@ export async function spawnName(payTo: string) {
     const cap = dailyCap();
     const [{ n }] = await sql`SELECT count(*)::int AS n FROM ens_names WHERE created_at > now() - interval '1 day'`;
     if (n >= cap) throw new Error(`the daily limit of ${cap} new names is reached; it is retried when you check GET /merchant/ens`);
-    label = await freeLabel(slug(l.display_name || l.merchant) || `listing-${l.id}`, l.id);
+    // The label the merchant claimed, if it is still free; otherwise one made from the service name.
+    label = l.ens_label && await labelFree(l.ens_label, l.merchant_id) ? l.ens_label
+      : await freeLabel(slug(l.display_name || l.merchant) || `listing-${l.id}`, l.id);
     name = `${label}.${parentName()}`;
   }
   return serial(async () => {
@@ -257,19 +300,24 @@ export async function merchantEns(merchantId: string | number) {
   const row = await nameOf(merchantId);
   if (!row) {
     if (!canSpawn()) return { name: null, message: "Automatic ENS names are off on this server." };
+    const [m] = await sql`SELECT ens_label FROM merchants WHERE id = ${merchantId}`;
+    const claimedLabel = m?.ens_label ?? null;
     const [l] = await sql`SELECT pay_to FROM listings WHERE merchant_id = ${merchantId} AND status = 'active' AND source = 'h402' ORDER BY id LIMIT 1`;
-    if (!l) return { name: null, message: "No name yet: one is created after your first listing is verified." };
+    if (!l) return { name: null, claimedLabel, nextStep: claimedLabel ? "verify your listing; the name is created then" : "claim a label (POST /merchant/ens) or verify your listing to get an automatic name",
+      message: claimedLabel ? `Reserved ${claimedLabel}.${parentName()}: it is created after your first listing is verified.` : "No name yet: one is created after your first listing is verified." };
     queueSpawn(l.pay_to); // retry a spawn that hit the daily cap or failed
     const why = spawnErrors.get(l.pay_to);
-    return { name: null, message: why ? `No name yet: ${why}.` : "Your name is being created. Check again in a minute." };
+    return { name: null, claimedLabel, nextStep: "wait for the name to be created",
+      message: why ? `No name yet: ${why}.` : "Your name is being created. Check again in a minute." };
   }
   const alias = await aliasOf(row.pay_to);
-  if (!alias) return { name: row.name, accountId: row.pay_to, verified: false, message: "Your payee needs an ECDSA Hedera account with an EVM alias to sign consent." };
+  if (!alias) return { name: row.name, accountId: row.pay_to, verified: false, nextStep: "none: the payee cannot sign", message: "Your payee needs an ECDSA Hedera account with an EVM alias to sign consent." };
   const agent = await resolveAgentCached(row.name);
   const expiresAt = BigInt(Math.floor(Date.now() / 1000) + CONSENT_DAYS * 86400);
   const typed = consentTypedData(row.name, HEDERA_EVM_CHAIN, alias, expiresAt, ensChain().id);
   return {
     name: row.name, accountId: row.pay_to, alias, status: row.status, verified: agent.verified,
+    nextStep: agent.verified ? "verified: agents can pay this name" : "sign consent: pnpm merchant ens consent <token>",
     // Expiry of the published proof (unix seconds), so the merchant can renew with pnpm ens:consent before it lapses.
     consentExpiresAt: agent.accounts.find(a => a.address === alias && a.consent === "valid")?.expiresAt ?? null,
     expiresAt: expiresAt.toString(), recordsChainId: ensChain().id,

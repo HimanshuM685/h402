@@ -17,7 +17,7 @@ import { callByService, callUrl, kickReconciler, profileByToken, walletStatus } 
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 import { normalize } from "viem/ens";
-import { backfillNames, enableSpawns, merchantEns, registrationFile, saveConsent } from "./ens-agents.ts";
+import { backfillNames, claimLabel, enableSpawns, merchantEns, registrationFile, saveConsent } from "./ens-agents.ts";
 
 const app = express();
 app.disable("x-powered-by");
@@ -78,6 +78,7 @@ app.post("/merchant/verify", merchantLimit, wrap(async req => {
 // The merchant's ENS name, and the ENSIP-28 consent its payee key signs to make the name Verified.
 // Each read resolves the name on chain, so it has its own limit; consent has its own bucket, apart from register/verify.
 app.get("/merchant/ens", perIp(30, 60_000), wrap(async req => merchantEns((await merchantAuth(req)).id)));
+app.post("/merchant/ens", merchantLimit, wrap(async req => claimLabel((await merchantAuth(req)).id, String(req.body?.label ?? ""))));
 app.post("/merchant/ens/consent", perIp(10, 3_600_000, "Too many consent attempts from this address. Try again in an hour."), wrap(async req => {
   const merchant = await merchantAuth(req);
   const { signature, expiresAt } = req.body ?? {};

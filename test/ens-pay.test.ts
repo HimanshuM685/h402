@@ -57,3 +57,13 @@ describe("merchant ENS consent", () => {
     expect(await check(stranger)).toBe("bad-signature");
   });
 });
+
+describe("merchant ENS label", () => {
+  it("accepts plain labels and refuses malformed or reserved ones", async () => {
+    const { checkLabel } = await import("../apps/market/src/ens-agents.ts");
+    expect(checkLabel("jokes")).toBeNull();
+    expect(checkLabel("my-shop-2")).toBeNull();
+    for (const bad of ["ab", "-x1", "x1-", "Report", "a.b", "a".repeat(33), "with space"]) expect(checkLabel(bad), bad).toMatch(/3-32/);
+    expect(checkLabel("supplier")).toMatch(/reserved/);
+  });
+});

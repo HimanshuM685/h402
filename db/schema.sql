@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS merchants (
   verified_at timestamptz
 );
 
+-- The ENS label a merchant reserved (POST /merchant/ens) before its name is created at verification.
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS ens_label text UNIQUE;
+
 CREATE TABLE IF NOT EXISTS listings (
   id             bigserial PRIMARY KEY,
   merchant_id    bigint NOT NULL REFERENCES merchants(id),
