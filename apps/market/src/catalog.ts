@@ -12,9 +12,9 @@ import { checkSigned } from "./policy.ts";
 // Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
 // by our test buyer, keep TEST_PURCHASE_MAX_USD.
 const BUILT_IN_TEST_PURCHASE_MAX_USD = 0.10;
+const builtInOrigins = () => process.env.DOMAIN ? [`https://supplier.${process.env.DOMAIN}`, `https://report.${process.env.DOMAIN}`] : [];
 const TEST_PURCHASE_MAX = (url: string) => {
-  const domain = process.env.DOMAIN;
-  const builtIn = !!domain && [`https://supplier.${domain}`, `https://report.${domain}`].includes(new URL(url).origin);
+  const builtIn = builtInOrigins().includes(new URL(url).origin);
   return toAtomic(builtIn ? BUILT_IN_TEST_PURCHASE_MAX_USD : Number(process.env.TEST_PURCHASE_MAX_USD ?? 0.01));
 };
 const MAX_LISTINGS = () => Number(process.env.MAX_LISTINGS_PER_MERCHANT ?? 10);
@@ -174,4 +174,19 @@ export async function getActiveListing(id: string | number) {
   const [l] = await sql`SELECT l.*, m.name AS merchant_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
     WHERE l.id = ${Number(id)} AND l.status = 'active'`;
   return l;
+}
+
+/** Starter setup for a judge or first-time owner: approve the current versions of h402's own active listings. */
+export async function approveBuiltIns(profileId: string | number) {
+  const origins = builtInOrigins();
+  if (!origins.length) return [];
+  return sql.begin(async tx => {
+    await tx`SELECT 1 FROM budgets WHERE profile_id = ${profileId} FOR UPDATE`; // same lock as /agent/approval and the signer
+    const rows = await tx`INSERT INTO approved_listings (profile_id, listing_id, version)
+      SELECT ${profileId}, id, version FROM listings
+      WHERE status = 'active' AND (url LIKE ${origins[0] + "/%"} OR url LIKE ${origins[1] + "/%"})
+      ON CONFLICT (profile_id, listing_id) DO UPDATE SET version = excluded.version
+      RETURNING listing_id::text AS id`;
+    return rows.map(r => r.id as string);
+  });
 }

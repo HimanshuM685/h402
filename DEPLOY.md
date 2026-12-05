@@ -55,6 +55,14 @@ docker compose run --rm market npx tsx scripts/issue-token.ts my-agent    # -> {
 claude mcp add --transport http h402 https://api.DOMAIN/mcp --header "Authorization: Bearer h402_..."
 ```
 
+For a judge or reviewer, issue a 24-hour token with a $0.10 budget and the built-in endpoints pre-approved. It prints the `claude mcp add` command:
+
+```bash
+docker compose run --rm market npx tsx scripts/issue-judge-token.ts judge-1
+```
+
+The read-only MCP at `https://api.DOMAIN/mcp/public` needs no token.
+
 In the agent, run `wallet_status`. It shows the agent's own account; fund it from the faucet, then use `search_services` and `call_service`.
 
 ## Upgrade an existing deployment

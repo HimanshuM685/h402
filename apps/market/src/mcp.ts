@@ -29,11 +29,14 @@ const err = (e: unknown) => ({
 });
 const safe = <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) => async (...a: A) => { try { return ok(await fn(...a)); } catch (e) { return err(e); } };
 
-function buildServer(profile: Profile) {
+// Without a profile the server is the public read-only one: search, Bazaar discovery and docs, no wallet or payment tools.
+export function buildServer(profile?: Profile) {
   const s = new McpServer({ name: "h402", version: "0.2.0" }, {
     instructions: "h4o2 finds and buys x402 APIs on Hedera testnet (verified=true listings were test-bought by h4o2; verified=false come from the facilitator Bazaar). Ask get_h402_docs for the buyer, merchant, "
-      + "or facilitator guide. Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
+      + "or facilitator guide. "
+      + (profile ? "Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
       + "spending controls. For a deposit, use request_wallet_funding and show the approval URL to the owner. "
+      : `This is the public read-only server. To pay for calls, connect ${PUBLIC_URL}/mcp with OAuth or a bearer token. `)
       + "Never ask for a private key or seed phrase.",
   });
 
@@ -49,6 +52,32 @@ function buildServer(profile: Profile) {
     annotations: { readOnlyHint: true },
   }, safe(async ({ query, limit }) => discoverFacilitatorServices(query, limit)));
 
+  if (profile) registerWalletTools(s, profile);
+
+  for (const topic of topics) {
+    s.registerResource(topic, docsUri(topic), { description: docs[topic], mimeType: "text/markdown" }, async uri => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: await docsContent(topic) }],
+    }));
+  }
+  s.registerTool("get_h402_docs", {
+    description: "Read bundled Hedera x402 facilitator, merchant, or buyer documentation. Omit topic to list the guides.",
+    inputSchema: { topic: z.enum(topics).optional() },
+    annotations: { readOnlyHint: true },
+  }, async ({ topic }) => {
+    if (!topic) return ok(topics.map(name => ({ topic: name, uri: docsUri(name), description: docs[name] })));
+    return { content: [{ type: "text", text: await docsContent(topic) }] };
+  });
+
+  s.registerPrompt("build_h402_endpoint", { description: "Use the bundled facilitator specification and marketplace publishing guide to build a Hedera x402 endpoint." }, async () => ({
+    messages: [{ role: "user", content: { type: "text", text:
+      "Help me build and publish a Hedera testnet x402 endpoint using these h4o2 references.\n\n"
+      + await docsContent("facilitator") + "\n\n" + await docsContent("merchant") } }],
+  }));
+
+  return s;
+}
+
+function registerWalletTools(s: McpServer, profile: Profile) {
   s.registerTool("call_service", {
     description: "Call a paid service and pay from your wallet. Policy checks run before signing; budget is reserved atomically. " +
       "Retrying with the same idempotency_key never pays twice. Returns the service result plus a receipt with HashScan link.",
@@ -102,36 +131,28 @@ function buildServer(profile: Profile) {
     inputSchema: { limit: z.number().int().min(1).max(50).default(10) },
     annotations: { readOnlyHint: true },
   }, safe(async ({ limit }) => agentReceipts(profile, limit)));
-
-  for (const topic of topics) {
-    s.registerResource(topic, docsUri(topic), { description: docs[topic], mimeType: "text/markdown" }, async uri => ({
-      contents: [{ uri: uri.href, mimeType: "text/markdown", text: await docsContent(topic) }],
-    }));
-  }
-  s.registerTool("get_h402_docs", {
-    description: "Read bundled Hedera x402 facilitator, merchant, or buyer documentation. Omit topic to list the guides.",
-    inputSchema: { topic: z.enum(topics).optional() },
-    annotations: { readOnlyHint: true },
-  }, async ({ topic }) => {
-    if (!topic) return ok(topics.map(name => ({ topic: name, uri: docsUri(name), description: docs[name] })));
-    return { content: [{ type: "text", text: await docsContent(topic) }] };
-  });
-
-  s.registerPrompt("build_h402_endpoint", { description: "Use the bundled facilitator specification and marketplace publishing guide to build a Hedera x402 endpoint." }, async () => ({
-    messages: [{ role: "user", content: { type: "text", text:
-      "Help me build and publish a Hedera testnet x402 endpoint using these h4o2 references.\n\n"
-      + await docsContent("facilitator") + "\n\n" + await docsContent("merchant") } }],
-  }));
-
-  return s;
 }
 
 export const bearer = (req: express.Request) => req.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
 
+async function serve(req: express.Request, res: express.Response, profile?: Profile) {
+  if (req.method !== "POST") { res.status(405).set("Allow", "POST").end(); return; }
+  const server = buildServer(profile);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on("close", () => { transport.close(); server.close(); });
+  await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+}
+
 export function mountMcp(app: express.Express) {
-  app.all("/mcp", async (req, res) => {
+  const sameOrigin: express.RequestHandler = (req, res, next) => {
     const origin = req.get("origin");
     if (origin && origin !== new URL(PUBLIC_URL).origin) { res.status(403).json({ error: "Invalid origin." }); return; }
+    next();
+  };
+  // Public read-only MCP: no sign-in, so anyone can try search and docs. /mcp keeps its 401 so OAuth clients still discover sign-in.
+  app.all("/mcp/public", sameOrigin, (req, res, next) => { serve(req, res).catch(next); });
+  app.all("/mcp", sameOrigin, async (req, res) => {
     const token = bearer(req);
     const profile = token?.startsWith("h4a_") ? await oauthProfile(token) : await profileByToken(token);
     if (!profile) {
@@ -139,11 +160,6 @@ export function mountMcp(app: express.Express) {
         .json({ error: "unauthorized" });
       return;
     }
-    if (req.method !== "POST") { res.status(405).set("Allow", "POST").end(); return; }
-    const server = buildServer(profile);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    res.on("close", () => { transport.close(); server.close(); });
-    await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
+    await serve(req, res, profile);
   });
 }

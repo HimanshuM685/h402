@@ -87,6 +87,7 @@ export function renderDashboard(projectId: string) {
     <form id="budget" class="controls">
       <label>Total cap in testnet USDC<input name="limit" type="number" min="0" max="1000" step="0.000001" inputmode="decimal" required disabled></label>
       <button class="primary" type="submit" disabled>Save budget</button>
+      <button id="quickstart" type="button" disabled>Quick start: $0.10 cap and h402 endpoints approved</button>
     </form>
   </section>
 </div>

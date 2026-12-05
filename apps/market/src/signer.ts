@@ -48,16 +48,17 @@ export async function getOrCreateProfile(issuer: string, subject: string): Promi
 }
 
 /** Bearer tokens (v1 auth). Token is shown once; only its hash is stored. */
-export async function issueToken(subject: string) {
+export async function issueToken(subject: string, expiresAt?: Date) {
   const p = await getOrCreateProfile("h402-bearer", subject);
   const token = `h402_${randomBytes(24).toString("hex")}`;
-  await sql`UPDATE profiles SET api_token_hash = ${sha256(token)} WHERE id = ${p.id}`;
+  await sql`UPDATE profiles SET api_token_hash = ${sha256(token)}, api_token_expires_at = ${expiresAt ?? null} WHERE id = ${p.id}`;
   return { profileId: p.id, token };
 }
 
 export async function profileByToken(token: string | undefined): Promise<Profile | undefined> {
   if (!token) return undefined;
-  const [p] = await sql`SELECT * FROM profiles WHERE api_token_hash = ${sha256(token)}`;
+  const [p] = await sql`SELECT * FROM profiles WHERE api_token_hash = ${sha256(token)}
+    AND (api_token_expires_at IS NULL OR api_token_expires_at > now())`;
   return p as unknown as Profile | undefined;
 }
 

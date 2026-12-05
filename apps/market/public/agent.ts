@@ -439,6 +439,13 @@ if ("dashboard" in document.body.dataset) {
       feedback("Budget saved.", "success");
     }, form.querySelector("button")!);
   };
+  const quickstart = select<HTMLButtonElement>("quickstart");
+  quickstart.onclick = () => void run(async () => {
+    const { approved } = await request<{ approved: string[] }>("/agent/quickstart", {});
+    await showSettings(true);
+    await showServices("");
+    feedback(`Budget is at least $0.10 and ${approved.length} h402 endpoints are approved.`, "success");
+  }, quickstart);
   select<HTMLFormElement>("service-search").onsubmit = event => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;

@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS listings (
   updated_at     timestamptz NOT NULL DEFAULT now(),
   search         tsvector GENERATED ALWAYS AS (to_tsvector('english', url || ' ' || description)) STORED
 );
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS api_token_expires_at timestamptz; -- judge tokens expire; NULL never does
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS display_name text;
 -- 'bazaar' = imported from the facilitator Bazaar (payable, but no h402 test purchase); see apps/market/src/discovery.ts
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'h402' CHECK (source IN ('h402','bazaar'));

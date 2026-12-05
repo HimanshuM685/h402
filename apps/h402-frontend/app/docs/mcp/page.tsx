@@ -11,6 +11,7 @@ export const metadata: Metadata = {
 };
 
 const toc = [
+  ["try", "Try without signing in"],
   ["connect", "Connect your client"],
   ["wallet", "Set up your spending wallet"],
   ["first-call", "Make your first paid call"],
@@ -44,6 +45,7 @@ export default function McpDocs() {
   const origin = marketOrigin();
   const endpoint = new URL("/mcp", origin).href;
   const settings = new URL("/agent", origin).href;
+  const publicEndpoint = new URL("/mcp/public", origin).href;
   const cliEndpoint = "'" + endpoint.replaceAll("'", "'\\''") + "'";
   const cursorConfig = JSON.stringify({ mcpServers: { h402: { url: endpoint } } }, null, 2);
 
@@ -69,6 +71,12 @@ export default function McpDocs() {
             {toc.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
           </nav>
           <article className="docs-content mcp-guide">
+            <section id="try" aria-labelledby="try-heading">
+              <h2 id="try-heading">Try without signing in</h2>
+              <p>The public server needs no account or wallet. It has the read-only tools: <code>search_services</code>, <code>discover_facilitator_services</code> and <code>get_h402_docs</code>. Connect the full server below to pay for calls.</p>
+              <CodeExample name="Claude Code public server" code={`claude mcp add --transport http h402-public '${publicEndpoint}'`} />
+            </section>
+
             <section id="connect" aria-labelledby="connect-heading">
               <h2 id="connect-heading">Connect your client</h2>
               <p>You’ll need a client that supports remote HTTP MCP with OAuth and a Hedera testnet account in HashPack.</p>
@@ -93,11 +101,13 @@ export default function McpDocs() {
                     <li>Open Claude Code and run <code>/mcp</code>. Select <strong>h402</strong> and authenticate in the browser.</li>
                   </ol>
                   <CodeExample name="Claude Code command" code={`claude mcp add --transport http --scope user h402 ${cliEndpoint}`} />
+                  <p>Were you given a bearer token instead, for example as a judge? It skips the browser sign-in and expires after 24 hours.</p>
+                  <CodeExample name="Claude Code with a bearer token" code={`claude mcp add --transport http h402 ${cliEndpoint} --header "Authorization: Bearer h402_..."`} />
                 </details>
                 <details name="mcp-client">
                   <summary>Codex</summary>
                   <ol>
-                    <li>Run the add command. If a browser opens, continue there. If Codex asks you to authenticate later, run the sign-in command.</li>
+                    <li>Run the add command. Remote MCP with OAuth may need Codex’s experimental remote MCP client enabled. If a browser opens, continue there. If Codex asks you to authenticate later, run the sign-in command.</li>
                     <li>Use <code>/mcp</code> in Codex to confirm h402 is connected.</li>
                   </ol>
                   <CodeExample name="Codex add command" code={`codex mcp add h402 --url ${cliEndpoint}`} />

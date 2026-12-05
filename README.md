@@ -162,6 +162,16 @@ The hosted service is enough for the first integration. The facilitator’s sepa
 
 The [hosted MCP setup guide](https://h402.007575.xyz/docs/mcp) uses `https://api.h402.007575.xyz/mcp` and links to [Agent settings](https://api.h402.007575.xyz/agent). The guide defaults to those public URLs. For a separate HTTPS deployment, set the frontend’s `PUBLIC_URL` or `DOMAIN` to use that deployment’s market origin.
 
+### Try it without signing in
+
+`https://api.h402.007575.xyz/mcp/public` is a read-only MCP with no sign-in: `search_services`, `discover_facilitator_services`, `get_h402_docs`, the docs resources and the `build_h402_endpoint` prompt. Payment and wallet tools are only on `/mcp`.
+
+```bash
+claude mcp add --transport http h402-public https://api.h402.007575.xyz/mcp/public
+```
+
+Judges and reviewers can ask for a 24-hour bearer token (operator runs `pnpm token:judge`). It has a $0.10 budget and h402's own endpoints pre-approved, and skips the HashPack sign-in. Wallet-linked owners get the same setup with **Quick start** on the Agent settings page.
+
 ### Connect from a harness and make a paid call
 
 1. Add `https://api.<DOMAIN>/mcp` in an OAuth-capable MCP client. In the browser, connect a **Hedera testnet** account in HashPack through WalletConnect and sign the one-time h4o2 message. h4o2 verifies control of the selected account against Hedera’s testnet mirror. No Google sign-in or host email is required.
@@ -213,16 +223,16 @@ Deploy: follow [DEPLOY.md](DEPLOY.md). It takes 5 values in `.env`, one bootstra
 
 Local dev (no Docker): `pnpm install`, fill `.env` as in DEPLOY.md (set `DOMAIN` to your public dev domain or tunnel, because merchants are registered at `https://supplier.DOMAIN` and `https://report.DOMAIN`), then `pnpm bootstrap`, `pnpm market`, `pnpm supplier`, `pnpm report`, and `pnpm bootstrap verify`. `pnpm test` needs no `.env`; the DB tests run when `DATABASE_URL` is set.
 
-Connect an agent:
+Connect an agent with an operator-issued token (`pnpm token <name>`, or `pnpm token:judge` for a 24-hour $0.10 token):
 
 ```bash
 claude mcp add --transport http h402 https://api.<DOMAIN>/mcp --header "Authorization: Bearer <token>"
-codex mcp add h402 --url https://api.<DOMAIN>/mcp --bearer-token-env-var H402_TOKEN
+codex mcp add h402 --url https://api.<DOMAIN>/mcp --bearer-token-env-var H402_TOKEN   # Codex may need its experimental remote MCP client enabled
 ```
 
-Tools: `search_services(query, max_price?)`, `call_service(service_id, input, max_price, idempotency_key?)`, `wallet_status()`.
+Tools: `search_services(query, max_price?)`, `call_service(service_id, input, max_price, idempotency_key?)`, `wallet_status()`, plus funding, policy and receipt tools.
 
-For buyers that don't use MCP, see `scripts/buyer-example.ts` (about 20 lines, uses only the x402 packages).
+For buyers that don't use MCP, run `HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buyer:example`. `scripts/buyer-example.ts` uses only the x402 packages and the Hiero SDK: it associates USDC if needed, checks the balance, pays the live `/search` for $0.01 and prints the HashScan link.
 
 Deploy: `docker-compose.yml` runs market, supplier, report-agent and the frontend on one VM behind host Nginx (`deploy/nginx.sh`).
 

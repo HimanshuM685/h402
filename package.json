@@ -11,6 +11,7 @@
     "market": "pnpm build:agent && tsx --env-file=.env apps/market/src/index.ts",
     "build:agent": "esbuild apps/market/public/agent.ts --bundle --minify --format=esm --outfile=apps/market/dist/agent.js",
     "token": "tsx --env-file=.env scripts/issue-token.ts",
+    "token:judge": "tsx --env-file=.env scripts/issue-judge-token.ts",
     "verify:hcs": "tsx --env-file=.env scripts/verify-hcs.ts",
     "report": "tsx --env-file=.env apps/report-agent/src/index.ts",
     "ledger": "tsx --env-file=.env scripts/ledger.ts",
