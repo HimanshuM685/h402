@@ -45,4 +45,20 @@ describe("package agent budget", () => {
     expect(plan.plannedSpendUsd).toBe(0.055);
     expect(plan.remainingUsd).toBe(0.04);
   });
+
+  it("still fits an optional $0.01 Uniswap quote after every other input", () => {
+    const plan = buildPlan({
+      revenueUsd: 0.10,
+      inferenceReserveUsd: 0.005,
+      candidates: [
+        { id: "search", maxPriceUsd: 0.01, required: true },
+        { id: "fetch", maxPriceUsd: 0.015, required: true },
+        { id: "browser", maxPriceUsd: 0.03, required: false },
+        { id: "quote", maxPriceUsd: 0.01, required: false },
+      ],
+    });
+    expect(plan.calls.map(c => c.id)).toEqual(["search", "fetch", "browser", "quote"]);
+    expect(plan.plannedSpendUsd).toBe(0.065);
+    expect(plan.remainingUsd).toBe(0.03);
+  });
 });

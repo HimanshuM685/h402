@@ -32,7 +32,7 @@ async function setup() {
     save({ MASTER_KEY: randomBytes(32).toString("hex") });
   }
 
-  for (const name of ["SUPPLIER", "REPORT", "TESTBUYER"]) {
+  for (const name of ["SUPPLIER", "REPORT", "QUOTE", "TESTBUYER"]) {
     if (!has(`${name}_ID`)) {
       const key = PrivateKey.generateECDSA();
       const rc = await (await new AccountCreateTransaction()
@@ -70,6 +70,7 @@ async function setup() {
   const merchants = [
     { env: "SUPPLIER", name: "h402 supplier", base: `https://supplier.${domain}`, routes: ["POST /search", "POST /extract"] },
     { env: "REPORT", name: "h402 report agent", base: `https://report.${domain}`, routes: ["POST /report"] },
+    { env: "QUOTE", name: "h402 Uniswap quote agent", base: `https://quote.${domain}`, routes: ["POST /quote"] },
   ];
   for (const m of merchants) {
     let merchant = has(`${m.env}_MERCHANT_TOKEN`) ? await merchantByToken(need(`${m.env}_MERCHANT_TOKEN`)) : undefined;
@@ -108,7 +109,7 @@ Done. Next:
 
 async function verify() {
   let failed = 0;
-  for (const env of ["SUPPLIER", "REPORT"]) {
+  for (const env of ["SUPPLIER", "REPORT", "QUOTE"]) {
     try {
       const merchant = await merchantByToken(need(`${env}_MERCHANT_TOKEN`));
       if (!merchant) throw new Error(`${env}_MERCHANT_TOKEN not in DB; re-run bootstrap`);

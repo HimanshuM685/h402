@@ -15,7 +15,7 @@ services:
       MARKET_PORT: "4000"   # *_PORT in .env are host ports; containers listen on fixed ones
       EXTERNAL_BUY_ORIGINS: "${EXTERNAL_BUY_ORIGINS:-}"
     volumes: ["./.env:/app/.env"]   # bootstrap writes generated values here
-  # The supplier and report agent face the internet with LLM-backed routes: they get only the values they use,
+  # The supplier, report and quote agents face the internet with LLM-backed routes: they get only the values they use,
   # never the operator key, MASTER_KEY or the test buyer key. Compose fills ${...} from .env in this folder.
   supplier: # supplier.DOMAIN: paid /search, /extract
     <<: *app
@@ -56,6 +56,9 @@ services:
       PACKAGE_BROWSER_MAX_USD: "${PACKAGE_BROWSER_MAX_USD:-}"
       PACKAGE_BROWSER_SERVICE_ID: "${PACKAGE_BROWSER_SERVICE_ID:-}"
       PACKAGE_BROWSER_ENABLED: "${PACKAGE_BROWSER_ENABLED:-}"
+      PACKAGE_QUOTE_URL: "${PACKAGE_QUOTE_URL:-}"
+      PACKAGE_QUOTE_MAX_USD: "${PACKAGE_QUOTE_MAX_USD:-}"
+      PACKAGE_QUOTE_ENABLED: "${PACKAGE_QUOTE_ENABLED:-}"
       EXTERNAL_BUY_ORIGINS: "${EXTERNAL_BUY_ORIGINS:-}"
       DATABASE_URL: "${DATABASE_URL:-}"
       DOMAIN: "${DOMAIN:-}"
@@ -63,6 +66,18 @@ services:
       FACILITATOR_URL: "${FACILITATOR_URL:-}"
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       LLM_MODEL: "${LLM_MODEL:-}"
+  quote-agent: # quote.DOMAIN: paid /quote (Uniswap Trading API). Only this service gets UNISWAP_API_KEY.
+    <<: *app
+    command: npx tsx apps/quote-agent/src/index.ts
+    ports: ["127.0.0.1:${QUOTE_PORT:-4423}:4023"]
+    environment:
+      QUOTE_PORT: "4023"
+      MARKET_CHALLENGE: "${QUOTE_CHALLENGE:-}"
+      QUOTE_ID: "${QUOTE_ID:-}"
+      UNISWAP_API_KEY: "${UNISWAP_API_KEY:-}"
+      DOMAIN: "${DOMAIN:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      FACILITATOR_URL: "${FACILITATOR_URL:-}"
   web:      # DOMAIN: frontend (public; gets no secrets)
     <<: *app
     command: pnpm --filter @h402/frontend start -p 3000

@@ -30,12 +30,13 @@ h402 is a marketplace for HTTP routes that charge per call on Hedera testnet. Me
                      signer signs USDC transfer ──► merchant route (402 quote → paid retry)
  merchant routes use @market/merchant (x402 middleware + Bazaar metadata + /.well-known/market-challenge)
    ├─ apps/supplier       POST /search ($0.01), POST /extract ($0.01)
-   └─ apps/report-agent   POST /report ($0.10 default): package agent buys tinyx402 search/fetch (browser if needed), writes a cited report
+   ├─ apps/report-agent   POST /report ($0.10 default): package agent buys tinyx402 search/fetch (browser if needed), a Uniswap quote if asked, writes a cited report
+   └─ apps/quote-agent    POST /quote ($0.01): Uniswap Trading API swap quote (packages/shared/src/uniswap.ts)
  facilitator (https://hedera.007575.xyz) ── /verify /settle on Hedera, pays settlement fees
  scripts/verify-hcs.ts, scripts/ledger.ts ── read the mirror node and reconcile
 ```
 
-The market is the only process that holds secrets: the operator key, the `MASTER_KEY` that decrypts agent wallet keys, and the test buyer key. The supplier and report agent run as separate containers and only get the environment values they use. The public frontend gets none.
+The market is the only process that holds secrets: the operator key, the `MASTER_KEY` that decrypts agent wallet keys, and the test buyer key. The supplier, report and quote agents run as separate containers and only get the environment values they use. Only the quote agent holds `UNISWAP_API_KEY`. The public frontend gets none.
 
 The market does not poll. The database is Neon, which bills compute while the database is awake, so housekeeping (HCS publishing, purchase reconciliation, OAuth cleanup, Bazaar import) runs at boot and then rides on requests that already touch the database.
 
@@ -47,7 +48,8 @@ The market does not poll. The database is Neon, which bills compute while the da
 | `apps/market/docs` | Buyer, merchant and facilitator guides. They are bundled into the MCP as `h402://docs/v1/*` resources, so they are written for agents. |
 | `apps/h402-frontend` | Public Next.js site: landing page, `/marketplace`, merchant profiles, `/docs`, `/docs/mcp`. Reads the market's `GET /listings` and the facilitator's Bazaar. |
 | `apps/supplier` | Built-in merchant: `/search` (keyword search over `corpus.json`, no LLM) and `/extract` (LLM summary). |
-| `apps/report-agent` | Built-in merchant that is also a buyer: `/report` buys `/search` and writes a cited brief. |
+| `apps/report-agent` | Built-in merchant that is also a buyer: `/report` buys `/search` and writes a cited brief. When the topic asks for a swap price (e.g. "price of 1 ETH in USDC"), it also buys a quote from `/quote` if the job budget still fits. |
+| `apps/quote-agent` | Built-in merchant: `/quote` ($0.01) returns a Uniswap Trading API quote (CLASSIC routing; Base by default, also Ethereum, Unichain, Sepolia, Base Sepolia, Unichain Sepolia) with a Uniswap app link. Quotes only, never swaps. |
 | `packages/merchant` | `@market/merchant`: `marketRoutes()` puts x402 payment, Bazaar metadata and the challenge route in front of Express routes. |
 | `packages/shared` | Pinned protocol values (`pins.ts`), x402 buyer helpers with the memo tag (`x402buy.ts`), HCS event builders, mirror node client, DB client, LLM client, ENS helpers (`ens.ts`, `ensip28.ts`, `erc7930.ts`, `buy-by-name.ts`), and the USDC classifier shared by agent earnings and the ledger (`usdc-moves.ts`). |
 | `scripts` | Bootstrap, merchant onboarding, token issuing, one-off payment, HCS check, ledger, corpus builder, buying by ENS name (`buy.ts`), and ENS setup (`ens-*.ts`). |

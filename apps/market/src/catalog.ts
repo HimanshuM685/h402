@@ -16,7 +16,7 @@ import { merchantText, readCapped } from "./net.ts";
 // TEST_PURCHASE_MAX_USD (default $1) and all of them together at TEST_PURCHASE_DAILY_CAP_USD (default $2 a day).
 // Built-in routes (/report default $0.10) never get less than $0.10.
 const BUILT_IN_TEST_PURCHASE_MAX_USD = 0.10;
-const builtInOrigins = () => process.env.DOMAIN ? [`https://supplier.${process.env.DOMAIN}`, `https://report.${process.env.DOMAIN}`] : [];
+const builtInOrigins = () => process.env.DOMAIN ? [`https://supplier.${process.env.DOMAIN}`, `https://report.${process.env.DOMAIN}`, `https://quote.${process.env.DOMAIN}`] : [];
 const TEST_PURCHASE_MAX = (url: string) => {
   const builtIn = builtInOrigins().includes(new URL(url).origin);
   const outside = Number(process.env.TEST_PURCHASE_MAX_USD ?? 1);

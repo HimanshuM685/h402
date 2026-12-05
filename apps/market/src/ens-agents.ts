@@ -175,7 +175,7 @@ export function serial<T>(fn: () => Promise<T>): Promise<T> {
 
 // ---- Labels merchants choose --------------------------------------------------------------------------------
 
-const RESERVED = ["report", "supplier", "h402", "www", "api", "admin", "agent", "agents", "market", "test", "ens"];
+const RESERVED = ["report", "supplier", "quote", "h402", "www", "api", "admin", "agent", "agents", "market", "test", "ens"];
 const reserved = () => new Set([...RESERVED, ...(process.env.ENS_RESERVED_LABELS ?? "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean)]);
 
 /** Why `label` cannot be claimed, or null. Lowercase a-z, 0-9 and inner hyphens, 3-32 characters, not reserved. */
