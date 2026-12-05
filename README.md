@@ -58,6 +58,8 @@ These values are set in one place: `packages/shared/src/pins.ts`.
 
 ## Verification
 
+Seller retries (fixed 2026-12-05): `marketRoutes()` sells a request once per `Idempotency-Key`. After a paid call settles, a retry with the same key and body gets the stored response and receipt (`Idempotent-Replayed: true`) before any new 402, so a buyer who lost the response never pays twice. The same key with another body gets `422`, and a retry while the first call runs gets `409`. A failed handler stores nothing, so the buyer can pay again. The laptop relay forwards the key, so local merchants get the same protection. `test/merchant.test.ts` and `test/local-relay.test.ts` cover this with a simulated facilitator. Replay state is in memory per merchant process (24 hours, 1,000 responses by default).
+
 ```bash
 pnpm test           # DB tests need DATABASE_URL; RUN_TESTNET=1 adds the 10-parallel wallet test
 pnpm verify:hcs     # checks each payment.settled on the HCS topic against its transaction

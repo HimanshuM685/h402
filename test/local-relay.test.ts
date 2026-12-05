@@ -123,8 +123,20 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
     expect(bought.result).toEqual({ exported: "ok" });
     expect(bought.settle?.success).toBe(true);
     expect((await buy()).status).toBe(409);
+    // A lost response is replayed by the seller's SDK through the relay instead of being sold twice.
+    const keyed = { "content-type": "application/json", "Idempotency-Key": "relay-retry-job-0001" };
+    const once = JSON.stringify({ text: "once" });
+    const keyedBuy = await fetch(url, { method: "POST", body: once,
+      headers: { ...keyed, ...buyer.encodePaymentSignatureHeader((await sign()).payload) } });
+    expect(keyedBuy.status).toBe(200);
+    const settled = settlements;
+    const replay = await fetch(url, { method: "POST", headers: keyed, body: once });
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ exported: "once" });
+    expect(replay.headers.get("payment-response")).toBe(keyedBuy.headers.get("payment-response"));
+    expect(settlements).toBe(settled);
     expect((await buy("fail", await sign())).status).toBe(502);
-    expect(calls).toBe(4);
+    expect(calls).toBe(5);
     healthy = false;
     await vi.waitFor(async () => expect(availability(await getShare(id))).toBe("offline"), { timeout: 14000 });
     expect((await fetch(url, { method: "POST" })).status).toBe(503);
@@ -137,7 +149,7 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
     child = start();
     await waitOnline();
     expect(await publishShare(profile, id)).toMatchObject({ serviceId, url, publication: "active" });
-    expect(calls).toBe(4);
+    expect(calls).toBe(5);
     await changeShare(profile, id, { action: "pause" });
     expect((await fetch(url, { method: "POST" })).status).toBe(503);
     await changeShare(profile, id, { action: "resume" });

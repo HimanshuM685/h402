@@ -40,20 +40,22 @@ function deviceKey(config) {
   return key;
 }
 
-// Fixed loopback target. node:http does not follow redirects. Only the buyer's PAYMENT-SIGNATURE is copied in,
+// Fixed loopback target. node:http does not follow redirects. Only the buyer's PAYMENT-SIGNATURE and Idempotency-Key are copied in,
 // and only the JSON body plus the x402 PAYMENT-REQUIRED and PAYMENT-RESPONSE headers go back to the relay.
 const x402Header = /^[A-Za-z0-9+/=_-]{1,16384}$/;
 export async function localCall(config, job) {
   const data = job ? JSON.stringify(job.body) : undefined;
   const payment = job?.headers?.["payment-signature"];
+  const idempotency = job?.headers?.["idempotency-key"];
   if (job && (!data || Buffer.byteLength(data) > 16384 || !Number.isFinite(job.deadline) || job.deadline <= Date.now() ||
-      (payment !== undefined && !x402Header.test(payment)))) throw new Error("Invalid or stale job.");
+      (payment !== undefined && !x402Header.test(payment)) ||
+      (idempotency !== undefined && !/^[\x21-\x7e]{16,200}$/.test(idempotency)))) throw new Error("Invalid or stale job.");
   const res = await new Promise((resolve, reject) => {
     const req = request({
       hostname: "127.0.0.1", port: config.port, agent: false, method: job ? "POST" : "GET",
       path: job ? config.path : config.health_path,
       headers: job ? { "Content-Type": "application/json", "Accept": "application/json", "Content-Length": Buffer.byteLength(data),
-        ...(payment ? { "PAYMENT-SIGNATURE": payment } : {}) } : {},
+        ...(payment ? { "PAYMENT-SIGNATURE": payment } : {}), ...(idempotency ? { "Idempotency-Key": idempotency } : {}) } : {},
       signal: AbortSignal.timeout(job ? Math.max(1, Math.min(15000, job.deadline - Date.now())) : 2000),
     }, resolve);
     req.on("error", reject);

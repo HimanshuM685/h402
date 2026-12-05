@@ -52,7 +52,7 @@ export function mountLocalRelay(app: express.Express) {
   });
 
   // Outbound HTTPS polling works through the same reverse proxy as the MCP. The device gets the JSON body and,
-  // for a purchase, the buyer's PAYMENT-SIGNATURE. No URL, method, other headers or credentials travel to the laptop.
+  // the buyer's PAYMENT-SIGNATURE and Idempotency-Key. No URL, method, other headers or credentials travel to the laptop.
   app.post("/local-device/:id", async (req, res) => {
     res.set("Cache-Control", "no-store");
     const id = uuid(req);
@@ -109,6 +109,12 @@ export function mountLocalRelay(app: express.Express) {
     if (busy(row)) { res.sendStatus(429); return; }
     const payment = req.get("payment-signature");
     const headers: Record<string, string> = {};
+    // Lets a merchant SDK replay a paid response to a retry instead of selling it twice.
+    const idempotency = req.get("idempotency-key");
+    if (idempotency !== undefined) {
+      if (!/^[\x21-\x7e]{16,200}$/.test(idempotency)) { res.status(400).json({ error: "Idempotency-Key must be 16 to 200 visible ASCII characters." }); return; }
+      headers["idempotency-key"] = idempotency;
+    }
     if (payment !== undefined) {
       let key: string;
       try {

@@ -28,6 +28,8 @@ marketRoutes({
 
 `payTo` receives every payment and groups your listings into one merchant profile. Listings without a `name` show a title derived from the route. Outside this repository you can do the same with `@x402/express`, `ExactHederaScheme` from `@x402/hedera` and the Bazaar extension from `@x402/extensions`.
 
+**Retries are not charged twice.** When a buyer sends an `Idempotency-Key` (16 to 200 visible ASCII characters) with a paid call, `marketRoutes()` keeps the settled response. A retry with the same key and body gets that response and its `PAYMENT-RESPONSE` receipt back, marked `Idempotent-Replayed: true`, without a new 402 or a second settlement. Reusing a key with a different body returns `422`, and a retry while the first call is still running returns `409`. Responses are kept in memory for 24 hours (up to 1,000 by default, configurable with `idempotency: { ttlMs, maxEntries }`), so a restart forgets them. Anyone holding the key and body can read the stored response, so use random keys.
+
 The route must quote `exact` on `hedera:testnet` in USDC `0.0.429274`, and its fee payer must be one that a trusted facilitator advertises at `/supported`. Set `FACILITATOR_URL=https://hedera.007575.xyz` (the default). The example input must be safe to run, because h402 pays for it.
 
 ## 2. Pick a price that h402 can test-buy

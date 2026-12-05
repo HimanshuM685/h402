@@ -46,6 +46,55 @@ async function buy(url: string) {
 }
 
 describe("@market/merchant", () => {
+  it("sells a request once per Idempotency-Key and replays the paid response before any new 402", async () => {
+    const { srv, url, fac } = await start(false);
+    try {
+      const post = (key: string, payment: Record<string, string> = {}, body = '{"q":"x"}') => fetch(`${url}/r`, {
+        method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": key, ...payment }, body,
+      });
+      const key = "retry-verification-same-job";
+      const quoteRes = await post(key);
+      expect(quoteRes.status).toBe(402);
+      const quote = http.getPaymentRequiredResponse(h => quoteRes.headers.get(h), await quoteRes.json());
+      const first = await post(key, http.encodePaymentSignatureHeader(await http.createPaymentPayload(quote)));
+      expect(first.status).toBe(200);
+      expect(await first.json()).toEqual({ ok: true });
+      const receipt = first.headers.get("payment-response");
+      expect(receipt).toBeTruthy();
+
+      // The client lost the response and retries without paying: same result, no 402, no second settlement.
+      const retry = await post(key);
+      expect(retry.status).toBe(200);
+      expect(retry.headers.get("idempotent-replayed")).toBe("true");
+      expect(retry.headers.get("payment-response")).toBe(receipt);
+      expect(await retry.json()).toEqual({ ok: true });
+      // A retry that signs a fresh payment anyway is not charged either.
+      const paidRetry = await post(key, http.encodePaymentSignatureHeader(await http.createPaymentPayload(quote)));
+      expect(paidRetry.status).toBe(200);
+      expect(paidRetry.headers.get("idempotent-replayed")).toBe("true");
+      expect(fac.calls.settle).toBe(1);
+
+      expect((await post(key, {}, '{"q":"other"}')).status).toBe(422);
+      expect((await post("short")).status).toBe(400);
+      // A different key is a different purchase.
+      expect((await post("another-job-key-0001")).status).toBe(402);
+    } finally { srv.close(); }
+  });
+
+  it("keeps no replay when the handler fails, so the retry can pay again", async () => {
+    const { srv, url, fac } = await start(true);
+    try {
+      const post = (payment: Record<string, string> = {}) => fetch(`${url}/r`, {
+        method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": "failing-job-key-0001", ...payment }, body: '{"q":"x"}',
+      });
+      const quoteRes = await post();
+      const quote = http.getPaymentRequiredResponse(h => quoteRes.headers.get(h), await quoteRes.json());
+      expect((await post(http.encodePaymentSignatureHeader(await http.createPaymentPayload(quote)))).status).toBe(500);
+      expect(fac.calls.settle).toBe(0);
+      expect((await post()).status).toBe(402);
+    } finally { srv.close(); }
+  });
+
   it("quotes pinned asset with bazaar metadata and serves challenge", async () => {
     const { srv, url } = await start(false);
     const { req } = await buy(url);
