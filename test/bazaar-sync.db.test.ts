@@ -58,7 +58,7 @@ describe.skipIf(!hasDb)("bazaar sync (db)", () => {
     const broken = item(THEIRS, "1");
     broken.extensions.bazaar.schema.properties.input.properties.body = { type: "foo" } as any; // ajv cannot compile
     expect(D.parseBazaarItem(broken)).toBeUndefined();
-    expect(D.parseBazaarItem({ ...item(THEIRS, "1"), description: "a\u0000b" })?.description).toBe("ab");
+    expect(D.parseBazaarItem({ ...item(THEIRS, "1"), description: "a\u0000b" })?.description).toBe("a b");
   });
 
   it("imports new endpoints, leaves h402 listings alone, and keeps one row per URL", async () => {

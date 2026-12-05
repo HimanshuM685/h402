@@ -1,5 +1,5 @@
 // Recent settlements from the hosted facilitator's public log, labelled by who paid.
-const facilitator = process.env.FACILITATOR_URL ?? "https://hedera.007575.xyz";
+const facilitator = process.env.FACILITATOR_URL || "https://hedera.007575.xyz";
 // Built-in supplier, report agent and activation test buyer. OWN_ACCOUNTS adds more (comma list).
 const builtInAccounts = ["0.0.11734922", "0.0.11734926", "0.0.11734927"];
 
@@ -9,10 +9,13 @@ export type Activity = { settlements: Settlement[]; count: number; revenueOutsid
 
 export const ownAccounts = () => new Set([...builtInAccounts, ...(process.env.OWN_ACCOUNTS ?? "").split(",").map(a => a.trim()).filter(Boolean)]);
 
-/** Successful settlements only. Revenue is split by payer, so our own test buys are never counted as outside revenue. */
+/**
+ * Successful settlements paid to h402 accounts (the facilitator log is shared with other merchants). Revenue is split
+ * by payer, so our own test buys are never counted as outside revenue.
+ */
 export function summarize(rows: LogRow[], own: Set<string>): Activity {
   const settlements = rows
-    .filter(r => r.ok && (r.kind ?? "settle") === "settle" && /^\d{1,19}$/.test(r.amount))
+    .filter(r => r.ok && (r.kind ?? "settle") === "settle" && own.has(r.pay_to) && /^\d{1,19}$/.test(r.amount))
     .map(r => {
       let endpoint = r.resource;
       try { const u = new URL(r.resource); endpoint = u.host.split(".")[0] + u.pathname; } catch { /* keep raw */ }

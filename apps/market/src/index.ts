@@ -21,6 +21,7 @@ app.use(apiHeaders);
 app.use(["/listings", "/audit", "/health"], publicCors);
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "100kb" }));
+app.use((req, _res, next) => { req.body ??= {}; next(); }); // missing body: handlers see {} and answer 400, not a TypeError 500
 app.use((_req, _res, next) => { refreshBazaar(); next(); }); // traffic-driven Bazaar import: at most once per TTL, in the background
 
 // Neon bills compute while the database is awake and suspends it after 5 idle minutes, so nothing here polls.
@@ -39,13 +40,13 @@ app.use(["/listings", "/mcp", "/api", "/agent", "/merchant", "/authorize", "/tok
 });
 
 type Handler = (req: express.Request, res: express.Response) => Promise<unknown>;
-// Errors that carry a 4xx status are meant for the caller; anything else is logged and answered with a generic 500.
+// Errors that carry a 4xx (or 502: upstream merchant) status are meant for the caller; anything else is logged and answered with a generic 500.
 const wrap = (fn: Handler) => (req: express.Request, res: express.Response) =>
   fn(req, res)
     .then(r => { if (!res.headersSent) res.json(r); })
     .catch(e => {
       const status = (e as { status?: unknown } | null)?.status;
-      if (typeof status === "number" && status >= 400 && status < 500) return void res.status(status).json({ error: (e as Error).message });
+      if (typeof status === "number" && (status >= 400 && status < 500 || status === 502)) return void res.status(status).json({ error: (e as Error).message });
       console.error(`${req.method} ${req.path} failed:`, e instanceof Error ? e.stack : e);
       res.status(500).json({ error: "h402 could not complete the request. Try again." });
     });

@@ -214,6 +214,7 @@ async function reconcile(p: { id: string; tx_id: string | null }): Promise<"sett
 const RECONCILE_EVERY_MS = 30_000;
 let reconcileTimer: ReturnType<typeof setTimeout> | undefined;
 let reconciling = false;
+let rerun = false; // a kick arrived mid-pass: the pass may have missed that purchase
 
 /**
  * Settle or release signed purchases; release reservations abandoned before signing. No polling (Neon bills compute
@@ -221,10 +222,12 @@ let reconciling = false;
  * re-arms only while unfinished purchases exist.
  */
 export function kickReconciler(delayMs = RECONCILE_EVERY_MS) {
-  if (reconcileTimer || reconciling) return;
+  if (reconciling) { rerun = true; return; }
+  if (reconcileTimer) return;
   reconcileTimer = setTimeout(async () => {
     reconcileTimer = undefined;
     reconciling = true;
+    rerun = false;
     let pending = false;
     try {
       for (const p of await sql`SELECT id, tx_id FROM purchases WHERE state = 'signed' AND updated_at < now() - interval '20 seconds' LIMIT 50`) {
@@ -236,7 +239,7 @@ export function kickReconciler(delayMs = RECONCILE_EVERY_MS) {
       [{ pending }] = await sql`SELECT EXISTS (SELECT 1 FROM purchases WHERE state IN ('signed','reserved')) AS pending`;
     } catch (e) { console.error("reconciler:", (e as Error).message); pending = true; }
     finally { reconciling = false; }
-    if (pending) kickReconciler();
+    if (pending || rerun) kickReconciler();
   }, delayMs);
 }
 
@@ -288,7 +291,8 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
 
   const wallet = await ensureWallet(p);
   const http = httpClientFor(wallet.account, wallet.key);
-  const quote = await fetchQuote(http, l.url, l.method, input);
+  const quote = await fetchQuote(http, l.url, l.method, input) // the merchant's fault, not ours: pass the reason on
+    .catch(e => { throw Object.assign(new Error(`merchant quote failed: ${(e as Error).message}`), { status: 502 }); });
   const accept = checkQuote(quote, { payTo: l.pay_to, priceAtomic: BigInt(l.price_atomic) }, toAtomic(maxPriceUsd), await knownFeePayers());
   const amount = accept.amount;
   if (p.issuer === walletIssuer && await tokenBalance(wallet.account, USDC) < BigInt(amount)) {

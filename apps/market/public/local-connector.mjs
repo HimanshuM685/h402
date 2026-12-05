@@ -2,7 +2,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { request } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -29,6 +29,8 @@ function deviceKey(config) {
   const privateFile = stat => process.platform === "win32" || (stat.uid === process.getuid() && !(stat.mode & 0o077));
   if (!lstatSync(dir).isDirectory() || !privateFile(lstatSync(dir))) throw new Error("Use a private ~/.h402 directory.");
   const file = join(dir, digest(JSON.stringify(config)) + ".key");
+  // Keys from before the h4o2 -> h402 rename: keep the paired fingerprint.
+  try { writeFileSync(file, readFileSync(join(homedir(), ".h4o2", basename(file)), "utf8"), { flag: "wx", mode: 0o600 }); } catch { /* none, or already moved */ }
   try { writeFileSync(file, randomBytes(32).toString("hex"), { flag: "wx", mode: 0o600 }); }
   catch (error) { if (error.code !== "EEXIST") throw error; }
   if (!lstatSync(file).isFile() || !privateFile(lstatSync(file))) throw new Error("Unsafe device key permissions.");

@@ -40,15 +40,15 @@ docker compose up -d --build
 docker compose run --rm market npx tsx scripts/bootstrap.ts verify   # test-buys each route; all must say "active"
 ```
 
-Check with `curl https://api.$DOMAIN/listings`, which should list 3 routes, or open `https://DOMAIN`.
+Check with `curl https://api.$DOMAIN/listings`, which should include the 3 built-in routes (`/search`, `/extract`, `/report`) as `verified: true`, or open `https://DOMAIN`. Endpoints imported from the facilitator's Bazaar also show up there, as `verified: false`.
 
 ## 4. Connect an agent
 
-Set `WALLETCONNECT_PROJECT_ID` in the market’s `.env` to enable wallet sign-in. Allow `https://api.DOMAIN` in the project's WalletConnect origin settings. If the stack is already running, use the upgrade steps below to apply the schema and recreate the containers with the new configuration.
+Set `WALLETCONNECT_PROJECT_ID` in the market's `.env` to enable wallet sign-in. Allow `https://api.DOMAIN` in the project's WalletConnect origin settings. If the stack is already running, use the upgrade steps below to apply the schema and recreate the containers with the new configuration.
 
 Add `https://api.DOMAIN/mcp` as a remote HTTP MCP URL in your client. Open the browser authorization flow, pair a testnet HashPack account, and approve the sign-in message. Run `wallet_status` to get the spending wallet address and fund it with testnet USDC. Visit `https://api.DOMAIN/agent` to set a budget, approve an endpoint, and manage connections. Run `get_h402_docs` with topic `facilitator` to read the bundled Hedera x402 and HashScan guide.
 
-The [hosted setup guide](https://h402.007575.xyz/docs/mcp) uses [the public h402 MCP](https://api.h402.007575.xyz/mcp). Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API’s HTTPS origin or set `DOMAIN` to the site domain.
+The [hosted setup guide](https://h402.007575.xyz/docs/mcp) uses [the public h402 MCP](https://api.h402.007575.xyz/mcp). Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API's HTTPS origin or set `DOMAIN` to the site domain.
 
 For controlled demos or clients using a preconfigured credential, the original operator-issued token is still available:
 
@@ -57,7 +57,7 @@ docker compose run --rm market npx tsx scripts/issue-token.ts my-agent    # -> {
 claude mcp add --transport http h402 https://api.DOMAIN/mcp --header "Authorization: Bearer h402_..."
 ```
 
-For a judge or reviewer, issue a 24-hour token with a $0.10 budget and the built-in endpoints pre-approved. It prints the `claude mcp add` command:
+For a judge or reviewer, issue a 24-hour token with a $0.10 budget (the budget is its only spending limit: endpoint approvals apply to wallet-owner agents only). It prints the `claude mcp add` command:
 
 ```bash
 docker compose run --rm market npx tsx scripts/issue-judge-token.ts judge-1
@@ -110,13 +110,49 @@ docker compose run --rm market npx tsx scripts/verify-hcs.ts                    
 docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /out/ledger.json   # report agent ledger
 ```
 
+## Local development (no Docker)
+
+```bash
+pnpm install
+```
+
+Fill `.env` as in step 2. Set `DOMAIN` to a public dev domain or tunnel, because the built-in merchants are registered at `https://supplier.DOMAIN` and `https://report.DOMAIN` and the market only accepts public HTTPS merchants. Then run each in its own terminal:
+
+```bash
+pnpm bootstrap
+pnpm market
+pnpm supplier
+pnpm report
+pnpm bootstrap verify
+```
+
+`pnpm test` needs no `.env`. The DB tests run only when `DATABASE_URL` is set.
+
+## The frontend
+
+`docker compose` already runs it as `web`. To run it on its own, start the market first (above), then from the repository root:
+
+```bash
+pnpm install --frozen-lockfile
+MARKET_API_URL=http://127.0.0.1:4000 pnpm --filter @h402/frontend dev
+```
+
+Open `http://localhost:3000` for the landing page, `/marketplace` for the directory, or `/docs` for the public guide. The directory reads the [hosted Bazaar](https://hedera.007575.xyz/bazaar) as well as the market's `GET /listings`, and merges entries with the same network, method, URL and payout account.
+
+To deploy it elsewhere, use a host that supports Next.js server rendering. Set the project root to `apps/h402-frontend`, keep the pnpm workspace and root lockfile available to the host, and set `MARKET_API_URL` to the market's reachable URL. The variable is read on the server; the frontend needs nothing else from the market. Set `PUBLIC_URL` to the market API's HTTPS origin, or `DOMAIN` to the site domain, so the MCP guide shows the right URLs.
+
+```bash
+pnpm --filter @h402/frontend build
+MARKET_API_URL=https://your-market-host pnpm --filter @h402/frontend start
+```
+
 ## If something fails
 
 | Symptom | Fix |
 |---|---|
 | certbot fails | The DNS records don't point at this VM yet, or ports 80/443 are closed in the cloud firewall. On a re-run, the script restores the previous h402 site so TLS keeps working. |
 | `verify`: `challenge not found` | Run `docker compose up -d` again. The supplier and report agent read their challenge from `.env` at start. |
-| `relation "wallet_funding_requests" does not exist` | From the deployed checkout, run `docker compose exec -T market npx tsx scripts/migrate.ts` against the market’s configured database. Retry the funding request after the command prints `schema applied`. |
+| `relation "wallet_funding_requests" does not exist` | From the deployed checkout, run `docker compose exec -T market npx tsx scripts/migrate.ts` against the market's configured database. Retry the funding request after the command prints `schema applied`. |
 | `verify`: `test purchase failed` / `INSUFFICIENT_TOKEN_BALANCE` | Fund TESTBUYER (and REPORT) at the faucet. |
 | `bad_fee_payer` or the facilitator times out | Check `curl https://hedera.007575.xyz/supported`. To use another facilitator, set `FACILITATOR_URL=` in `.env`. |
 | `verify`: `invalid_exact_hedera_payload_preflight_failed` | TESTBUYER has 0 USDC. Fund it at the faucet. |

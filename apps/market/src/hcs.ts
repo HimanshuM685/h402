@@ -15,6 +15,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let due = Infinity;     // when the armed timer fires
 let draining = false;
 let again = false;
+let lastEnqueue = 0;    // an enqueue just before a drain may not have committed yet when that drain reads
 
 /** Drain the outbox soon (default 2 s, so a just-committed transaction is visible). Cheap to call often. */
 export function kickHcs(delayMs = 2000) {
@@ -29,16 +30,18 @@ export function kickHcs(delayMs = 2000) {
 
 async function drain() {
   timer = undefined; due = Infinity; draining = true; again = false;
+  const startedAt = Date.now();
   let retryInMs: number | undefined;
   try {
     for (let rows; (rows = await dueRows()).length;) for (const row of rows) await publish(row);
-    // Rows waiting out a retry backoff: wake once when the earliest is due. Nothing pending: stay asleep.
-    const [next] = await sql`SELECT extract(epoch FROM min(last_attempt_at + least(power(2, attempts) * 5, 600) * interval '1 second') - now()) AS s
+    // Rows waiting out a retry backoff (or committed after the last read): wake once when the earliest is due.
+    // Nothing pending: stay asleep.
+    const [next] = await sql`SELECT extract(epoch FROM min(coalesce(last_attempt_at + least(power(2, attempts) * 5, 600) * interval '1 second', now())) - now()) AS s
       FROM outbox WHERE published_at IS NULL AND attempts < ${MAX_ATTEMPTS}`;
     if (next?.s != null) retryInMs = Math.max(1000, Number(next.s) * 1000);
   } catch (e) { console.error("hcs drain:", (e as Error).message); }
   finally { draining = false; }
-  if (again) kickHcs();
+  if (again || lastEnqueue > startedAt - 5000) kickHcs(); // one more pass picks up late commits, then sleeps
   else if (retryInMs !== undefined) kickHcs(retryInMs);
 }
 
@@ -72,6 +75,6 @@ export function startHcsWorker() {
   if (!topic) { console.warn("HCS_TOPIC_ID unset: outbox events stay unpublished"); return; }
   client = Client.forTestnet().setOperator(process.env.OPERATOR_ID!, PrivateKey.fromStringECDSA(process.env.OPERATOR_KEY!));
   submitKey = process.env.HCS_SUBMIT_KEY ? PrivateKey.fromStringECDSA(process.env.HCS_SUBMIT_KEY) : undefined;
-  onEnqueue(() => kickHcs());
+  onEnqueue(() => { lastEnqueue = Date.now(); kickHcs(); });
   kickHcs(0); // publish whatever an earlier run left
 }

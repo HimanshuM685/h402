@@ -1,10 +1,10 @@
-// Catalog: merchants register routes, prove control, and a route goes active only after a settled test purchase.
+// Catalog: merchants register routes, prove control, and a route goes active only after a settled test purchase (every verify).
 import { randomBytes } from "node:crypto";
 import { PrivateKey } from "@hiero-ledger/sdk";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
 import { enqueue, listingEvent, paymentEvent } from "../../../packages/shared/src/events.ts";
-import { NETWORK, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/src/pins.ts";
+import { NETWORK, PUBLIC_URL, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/src/pins.ts";
 import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { availability } from "./local-status.ts";
@@ -99,22 +99,17 @@ export async function verifyMerchant(merchant: any) {
 }
 
 /**
- * "new": reserved a test purchase under the daily cap. "already": this listing was test-bought at the same price, so
- * re-verify activates without paying again. Throws when the price changed or the daily cap is spent.
+ * Book one test purchase against the outside-merchant daily cap. Every verify pays again (no "already bought" shortcut:
+ * the route, payee or handler may have changed), so the daily cap is what bounds our spend.
  */
-async function reserveTestPurchase(listingId: string, amount: string): Promise<"new" | "already"> {
+async function reserveTestPurchase(listingId: string, amount: string): Promise<string> {
   const dailyCap = toAtomic(Number(process.env.TEST_PURCHASE_DAILY_CAP_USD ?? 0.20)).toString();
   return sql.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('h402:test-purchases', 0))`;
-    const [prior] = await tx`SELECT amount_atomic::text AS amount FROM test_purchases WHERE listing_id = ${listingId}`;
-    if (prior) {
-      if (prior.amount === amount) return "already" as const;
-      throw new Error("this listing was already test-bought at a different price; ask the operator to re-verify it");
-    }
-    const [{ spent }] = await tx`SELECT coalesce(sum(amount_atomic), 0)::text AS spent FROM test_purchases WHERE created_at > now() - interval '1 day'`;
+    const [{ spent }] = await tx`SELECT coalesce(sum(amount_atomic), 0)::text AS spent FROM test_buys WHERE created_at > now() - interval '1 day'`;
     if (BigInt(spent) + BigInt(amount) > BigInt(dailyCap)) throw new Error("the market's daily test-purchase budget is spent; try again tomorrow");
-    await tx`INSERT INTO test_purchases (listing_id, amount_atomic) VALUES (${listingId}, ${amount})`;
-    return "new" as const;
+    const [r] = await tx`INSERT INTO test_buys (listing_id, amount_atomic) VALUES (${listingId}, ${amount}) RETURNING id`;
+    return String(r.id);
   });
 }
 
@@ -130,23 +125,28 @@ export async function activate(l: any) {
   const cap = TEST_PURCHASE_MAX(l.url);
   if (BigInt(accept.amount) > cap) throw new Error(`price ${toUsd(accept.amount)} USD above test-purchase cap ${toUsd(cap)}`);
   if (!(await knownFeePayers()).has((accept.extra as any)?.feePayer)) throw new Error("quote fee payer is not a known facilitator");
-  // Outside merchants: optional allowlist, one test purchase per listing ever, and a daily total. Built-in routes are
-  // exempt so bootstrap can re-price them.
-  const outside = !builtInOrigins().includes(new URL(l.url).origin);
-  if (outside) {
+  // Outside merchants: optional allowlist and a daily total. Built-in routes are exempt so bootstrap can re-price them.
+  const origin = new URL(l.url).origin;
+  const outside = !builtInOrigins().includes(origin);
+  // Local shares live on the market's own origin and are gated by owner pairing, not the merchant allowlist.
+  if (outside && origin !== new URL(PUBLIC_URL).origin) {
     const allow = process.env.MERCHANT_ALLOWLIST?.split(",").map(s => s.trim()).filter(Boolean);
-    if (allow?.length && !allow.includes(new URL(l.url).origin)) throw new Error("this merchant is not on the operator's allowlist");
+    if (allow?.length && !allow.includes(origin)) throw new Error("this merchant is not on the operator's allowlist");
   }
-  const reserved = outside ? await reserveTestPurchase(l.id, accept.amount) : "none";
-  let txId: string | undefined;
-  if (reserved !== "already") {
-    const signed = await signQuote(buyer(), quote, accept);
+  const booking = outside ? await reserveTestPurchase(l.id, accept.amount) : undefined;
+  let signed, txId: string;
+  try {
+    signed = await signQuote(buyer(), quote, accept);
     txId = checkSigned(signed, process.env.TESTBUYER_ID!, accept);
-    const r = await sendSigned(buyer(), l.url, l.method, b.exampleInput, signed);
-    if (!delivered(r.status) || !r.settle?.success) {
-      if (reserved === "new") await sql`DELETE FROM test_purchases WHERE listing_id = ${l.id}`; // nothing settled: allow a retry
-      throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
-    }
+  } catch (e) { // nothing left our process: give the booking back
+    if (booking) await sql`DELETE FROM test_buys WHERE id = ${booking}`;
+    throw e;
+  }
+  // From here the merchant may hold a signed transfer it can settle itself, whatever it answers: the booking stays
+  // counted against the daily cap.
+  const r = await sendSigned(buyer(), l.url, l.method, b.exampleInput, signed);
+  if (!delivered(r.status) || !r.settle?.success) {
+    throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
   }
 
   const metadata = {

@@ -1,0 +1,92 @@
+# Selling a route
+
+A merchant is any HTTPS service that answers an unpaid request with an x402 402 quote and settles through the facilitator. To appear as a verified listing in h402, the merchant proves it controls its origin and lets h402's test buyer make one real purchase. To sell from a laptop instead of a public server, see [laptop-sharing.md](laptop-sharing.md).
+
+## 1. Put a price on an Express route
+
+In this repository, use `marketRoutes()` from `@market/merchant`. It adds the x402 middleware, the Bazaar discovery metadata and the `/.well-known/market-challenge` route.
+
+```ts
+marketRoutes({
+  payTo: "0.0.1234",          // your Hedera account; it must be associated with testnet USDC
+  routes: {
+    "POST /search": {
+      name: "Knowledge Search", // shown as the endpoint title in the marketplace
+      price: "$0.01",
+      description: "Search Hedera documentation",
+      input: { query: "Hedera consensus" },  // example input; h402's test purchase sends exactly this
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+      outputExample: { passages: [] },
+    },
+  },
+})
+```
+
+`payTo` receives every payment and groups your listings into one merchant profile. Listings without a `name` show a title derived from the route. Outside this repository you can do the same with `@x402/express`, `ExactHederaScheme` from `@x402/hedera` and the Bazaar extension from `@x402/extensions`.
+
+The route must quote `exact` on `hedera:testnet` in USDC `0.0.429274`, and its fee payer must be one that a trusted facilitator advertises at `/supported`. Set `FACILITATOR_URL=https://hedera.007575.xyz` (the default). The example input must be safe to run, because h402 pays for it.
+
+## 2. Pick a price that h402 can test-buy
+
+Two limits apply to a route from an outside merchant:
+
+- The facilitator will not settle less than 0.01 USDC.
+- h402's test buyer will not pay more than `TEST_PURCHASE_MAX_USD` (default $0.01).
+
+With default settings that means an outside route must cost exactly $0.01 to be activated. The built-in supplier and report routes have a $0.10 test-purchase cap instead. Operators can raise the cap, limit test purchases to listed origins with `MERCHANT_ALLOWLIST` (laptop shares are exempt; owner pairing gates those), and set a daily total with `TEST_PURCHASE_DAILY_CAP_USD` (default $0.20). See `.env.example`.
+
+## 3. Register and verify
+
+With the CLI against a running market (`MARKET_URL`, default `http://localhost:4000`):
+
+```bash
+pnpm merchant register "My Shop" https://shop.example.com 'POST /search'
+# prints a merchant token (keep it secret) and a challenge
+# serve the challenge: set MARKET_CHALLENGE=<challenge> on the merchant and restart it
+pnpm merchant verify <merchant token>
+```
+
+The same steps over HTTP:
+
+| Request | Body | Auth |
+|---|---|---|
+| `POST /merchants` | `{ "name", "baseUrl" }` | none. Returns `merchantId`, `challenge`, `token`. |
+| `POST /merchant/listings` | `{ "method", "path" }` | `Bearer <merchant token>` |
+| `POST /merchant/verify` | `{}` | `Bearer <merchant token>` |
+| `POST /merchant/listings/:id/disable` | none | `Bearer <merchant token>` |
+
+`baseUrl` must be a public HTTPS origin, and every listed route must be on that origin. Methods can be GET, POST, PUT, PATCH or DELETE. Each merchant can have up to `MAX_LISTINGS_PER_MERCHANT` listings (default 10). Registration and verification are limited to 5 calls per hour per IP address.
+
+## What verification does
+
+`apps/market/src/catalog.ts`:
+
+1. Fetch `/.well-known/market-challenge` from your origin and look for the challenge. No redirects are followed.
+2. Claim each pending listing, so two verify calls at once never buy the same route twice.
+3. Fetch the live 402 quote. It must have an `exact` / `hedera:testnet` / USDC option, Bazaar metadata, a method that matches the listing, a price under the test-purchase cap and a known facilitator fee payer.
+4. The test buyer signs the payment. h402 decodes the signed bytes and checks they move exactly the quoted amount from the test buyer to your `payTo`, the same check it runs on agent purchases. Then it sends the example input with the payment.
+5. If your route answered 2xx and the payment settled, the listing becomes `active`. The `listing.published` (or `listing.updated`) event and the `payment.settled` event go into the HCS outbox in the same database transaction.
+
+A failed listing goes back to `pending` with the error, and you can verify again.
+
+## Changing a listing
+
+Re-submitting a route with `POST /merchant/listings` (new method, price change, re-enabling after disable) sends it back to `pending`, and it needs another verify. Every verify makes a new test purchase, because the route, payee or handler may have changed since the last one. For outside merchants these all count against the operator's daily test-purchase cap.
+
+Agents approve a specific listing version. When a listing changes, its version goes up and owners must approve it again.
+
+If your route was already imported from the facilitator's Bazaar, run `POST /merchant/verify` once to prove you control the origin, then add the route again to take it over.
+
+## Bazaar and facilitator metadata
+
+The facilitator keeps its own directory, the Bazaar. It finds your endpoint after its first settled payment, or you can register it up front with `POST /discovery/register` (`payTo`, optional `network: "testnet"`, up to 25 public HTTPS endpoint URLs or `{ url, method }` entries). The facilitator fetches a live 402 to check the payee and network. Route metadata gives it `serviceName`, `iconUrl`, `description`, `tags` and the MIME type. `@market/merchant` maps your route `name` to `serviceName`. The Bazaar groups merchants by payout account. See the [Bazaar guide](https://hedera.007575.xyz/docs/bazaar).
+
+h402 imports every Hedera testnet USDC endpoint in the Bazaar as an unverified listing, at most once a minute (`BAZAAR_SYNC_SECONDS`). A listing that drops out of the Bazaar is disabled after it has been missing for 10 minutes. Your own verified listing always wins over an import of the same URL.
+
+## Checking it worked
+
+Your route should appear in `GET /listings` and in `search_services`. Use your payout account to find payments on HashScan or on the facilitator's Bazaar pages. Never put merchant tokens or other credentials in listing text, prompts or metadata. Treat the payout account as public.

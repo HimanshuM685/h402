@@ -51,5 +51,7 @@ services:
     ports: ["127.0.0.1:${WEB_PORT:-4433}:3000"]
     environment:
       MARKET_API_URL: "http://market:4000"
+      FACILITATOR_URL: "${FACILITATOR_URL:-}"
+      OWN_ACCOUNTS: "${OWN_ACCOUNTS:-}" # extra h402 account ids (comma list) for the activity feed
       DOMAIN: "${DOMAIN:-}"
       PUBLIC_URL: "${PUBLIC_URL:-}"

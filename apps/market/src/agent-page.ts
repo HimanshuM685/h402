@@ -1,4 +1,5 @@
 import { SITE_URL, USDC } from "../../../packages/shared/src/pins.ts";
+import { merchantText } from "./net.ts";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 const site = new URL(SITE_URL);
@@ -23,7 +24,7 @@ function page(title: string, body: string, content: string) {
 
 export function renderWalletLogin(projectId: string, id: string, callback?: string, clientName?: string) {
   const host = callback ? escape(new URL(callback).host) : null;
-  const client = clientName ? escape(clientName.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80)) : null;
+  const client = clientName ? escape(merchantText(clientName, 80)) || null : null; // also strips bidi overrides
   return page("Connect wallet", `data-login="${escape(id)}" data-project="${escape(projectId)}"`, `
 <div class="connect-layout">
   <div class="connect-intro">

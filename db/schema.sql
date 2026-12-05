@@ -191,12 +191,15 @@ CREATE TABLE IF NOT EXISTS report_jobs (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- Test purchases our TESTBUYER made for outside merchants: one per listing, summed for the daily cap.
-CREATE TABLE IF NOT EXISTS test_purchases (
-  listing_id    bigint PRIMARY KEY REFERENCES listings(id) ON DELETE CASCADE,
+-- Test purchases our TESTBUYER signed for outside merchants (one row per attempt), summed for the daily cap.
+DROP TABLE IF EXISTS test_purchases; -- replaced by test_buys: one row per listing blocked re-verification
+CREATE TABLE IF NOT EXISTS test_buys (
+  id            bigserial PRIMARY KEY,
+  listing_id    bigint NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
   amount_atomic numeric NOT NULL,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS test_buys_created ON test_buys (created_at);
 
 -- The public URL survives device revocation, disconnects, and wallet login sessions.
 CREATE TABLE IF NOT EXISTS local_shares (

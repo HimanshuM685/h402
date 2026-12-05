@@ -6,8 +6,10 @@ export function perIp(max: number, windowMs: number, message = "Too many request
   const hits = new Map<string, { n: number; until: number }>();
   return (req, res, next) => {
     const now = Date.now();
-    if (hits.size > 50_000) for (const [k, v] of hits) if (v.until <= now) hits.delete(k);
-    const key = req.ip ?? "unknown";
+    if (hits.size > 50_000) hits.clear(); // bounded memory; costs an attacker 50k distinct /64s or IPv4s per reset
+    const ip = req.ip ?? "unknown";
+    // IPv6: one subscriber gets a whole /64, so count the prefix, not the address.
+    const key = ip.includes(":") && !ip.startsWith("::ffff:") ? ip.split(":").slice(0, 4).join(":") : ip;
     const h = hits.get(key);
     if (!h || h.until <= now) hits.set(key, { n: 1, until: now + windowMs });
     else if (++h.n > max) { res.status(429).set("Retry-After", String(Math.ceil((h.until - now) / 1000))).json({ error: message }); return; }
