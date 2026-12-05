@@ -74,6 +74,32 @@ async function copy(value: string, message: string) {
   feedback(message, "success");
 }
 
+function codeRow(label: string, value: string, copyable = true) {
+  const row = document.createElement("div");
+  row.className = "code-row";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const code = document.createElement("code");
+  code.textContent = value;
+  row.append(name, code);
+  if (copyable) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-inline";
+    button.dataset.copy = value;
+    button.setAttribute("aria-label", `Copy ${label}`);
+    button.textContent = "Copy";
+    row.append(button);
+  }
+  return row;
+}
+
+document.addEventListener("click", event => {
+  const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-copy]");
+  if (!button?.dataset.copy) return;
+  void run(() => copy(button.dataset.copy!, "Copied."), button);
+});
+
 async function login() {
   const { login: id } = document.body.dataset;
   feedback("Opening WalletConnect…");
@@ -245,13 +271,32 @@ function record(title: string, detail: string, route?: string) {
   const info = document.createElement("div");
   const actions = document.createElement("div");
   actions.className = "record-actions";
-  const fields = [["record-title", title], ["record-detail", detail], ["record-route", route]] as const;
-  for (const [className, value] of fields) {
+  for (const [className, value] of [["record-title", title], ["record-detail", detail]] as const) {
     if (!value) continue;
     const line = document.createElement("p");
     line.className = className;
     line.textContent = value;
     info.append(line);
+  }
+  if (route) {
+    const fold = document.createElement("details");
+    fold.className = "data-fold route-fold";
+    const summary = document.createElement("summary");
+    summary.textContent = "Route";
+    const code = document.createElement("code");
+    code.className = "route-code";
+    code.textContent = route;
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "copy-inline";
+    copyBtn.dataset.copy = route;
+    copyBtn.setAttribute("aria-label", `Copy route for ${title}`);
+    copyBtn.textContent = "Copy";
+    const box = document.createElement("div");
+    box.className = "code-row";
+    box.append(code, copyBtn);
+    fold.append(summary, box);
+    info.append(fold);
   }
   item.append(info, actions);
   return { item, actions };
@@ -329,14 +374,10 @@ async function showSettings(resetBudget = false) {
   const { wallet, blocked, receipts, connections } = settings;
   if (earningsAccount !== undefined && earningsAccount !== wallet.accountId) void showEarnings(); // wallet created or changed
   earningsAccount = wallet.accountId;
-  const details = Object.entries({ "Agent ID": wallet.agentId, "Account": wallet.accountId ?? "Pending" }).flatMap(([key, value]) => {
-    const dt = document.createElement("dt");
-    const dd = document.createElement("dd");
-    dt.textContent = key;
-    dd.textContent = value;
-    return [dt, dd];
-  });
-  select("wallet").replaceChildren(...details);
+  select("wallet").replaceChildren(
+    codeRow("Agent ID", wallet.agentId),
+    codeRow("Account", wallet.accountId ?? "Pending", !!wallet.accountId),
+  );
   renderIdentity(wallet.identity);
   select("balance").textContent = wallet.balanceUsd === null ? "—" : format.format(wallet.balanceUsd);
   select("wallet-actions").hidden = !wallet.accountId;
@@ -525,7 +566,7 @@ async function showShares(scroll = false) {
   const entries = await request<ShareView[]>("/agent/shares");
   setList("local-shares", entries.map(s => {
     const c = s.config;
-    const { item, actions } = record(s.terms?.name ?? c.name, s.terms?.description ?? "Your own x402 API, relayed from this device.", s.url);
+    const { item, actions } = record(s.terms?.name ?? c.name, s.terms?.description ?? "Your own x402 API, relayed from this device.");
     item.id = "local-" + s.id;
     const info = item.firstElementChild!;
     const line = (value: string, className = "record-detail") => {
@@ -541,6 +582,12 @@ async function showShares(scroll = false) {
     line(s.terms ? `${money(s.terms.priceUsd)} per call on testnet → ${s.terms.payTo}, as quoted by your API`
       : "Price and payout come from your API's x402 quote once verified.");
     if (s.expiresAt) line("Permission expires " + new Date(s.expiresAt).toLocaleString());
+    const fold = document.createElement("details");
+    fold.className = "data-fold";
+    const summary = document.createElement("summary");
+    summary.textContent = "Public URL and connector command";
+    fold.append(summary, codeRow("Public URL", s.url), codeRow("Connector command", s.command));
+    info.append(fold);
     const change = async (name: string, fingerprint?: string) => {
       await request("/agent/shares/" + s.id, { action: name, fingerprint });
       await showShares();
