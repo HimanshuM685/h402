@@ -90,4 +90,4 @@ unlinkSync(stateFile);
 
 console.log(`\nDone: ${name} is yours on Sepolia until about ${new Date((now() + Number(duration)) * 1000).toISOString().slice(0, 10)}.`);
 console.log(`See it: https://sepolia.app.ens.domains/${name}`);
-console.log("Next: pnpm ens:setup (needs ens-cli, see DEPLOY.md), then pnpm ens:setup --registry after deploy.");
+console.log("Next: pnpm ens:setup, then pnpm ens:setup --registry after deploy.");

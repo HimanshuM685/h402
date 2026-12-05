@@ -167,16 +167,16 @@ Optional. Publishes the report and supplier agents under an ENS parent name on S
 1. Get Sepolia ETH for three addresses: the operator wallet (about 0.05 ETH), and the report and supplier EVM aliases (0.01 and 0.005 ETH). The aliases are the `evm_address` of `REPORT_ID` and `SUPPLIER_ID` on the mirror node, and they pay gas for their own status updates.
 2. Set `ENS_PARENT_NAME` (e.g. `myagents.eth`), `ENS_OPERATOR_KEY` (a fresh Sepolia wallet's private key) and optionally `SEPOLIA_RPC_URL` in `.env`, then run `pnpm ens:register` (or `docker-compose run --rm market npx tsx scripts/ens-register.ts`). It mints the MockUSDC fee for free, approves it, commits, waits about a minute and registers. Re-running it is safe.
 3. Rebuild (`docker-compose up -d --build`). The market creates the `ens_names` table at start-up.
-4. Publish. `ens:setup` needs [ens-cli](https://github.com/ensdomains/ens-cli) for the subregistry, resolver and subname calldata. Point `ENS_CLI` at it, for example `ENS_CLI="bun /opt/ens-cli/src/index.ts"`:
+4. Publish (no extra tools: the scripts call the ENSv2 contracts directly):
 
 ```bash
-docker-compose run --rm -e ENS_CLI market npx tsx scripts/ens-spike.ts <parent>        # once: data records round-trip
-docker-compose run --rm -e ENS_CLI market npx tsx scripts/ens-setup.ts                 # names, records, EAC grants, consent
-docker-compose run --rm -e ENS_CLI market npx tsx scripts/ens-setup.ts --registry      # ERC-8004 entry + ENSIP-25 record (after deploy)
-docker-compose run --rm -e ENS_CLI market npx tsx scripts/ens-spawn.ts <listingId>     # a name for another verified listing
+docker-compose run --rm market npx tsx scripts/ens-spike.ts <parent>        # once: data records round-trip
+docker-compose run --rm market npx tsx scripts/ens-setup.ts                 # names, records, EAC grants, consent
+docker-compose run --rm market npx tsx scripts/ens-setup.ts --registry      # ERC-8004 entry + ENSIP-25 record (after deploy)
+docker-compose run --rm market npx tsx scripts/ens-spawn.ts <listingId>     # a name for another verified listing
 docker-compose run --rm market npx tsx scripts/ens-set-status.ts report paused         # the agent's own EAC-limited write
 docker-compose run --rm market npx tsx scripts/ens-set-status.ts report --try-context  # shows the same key cannot edit agent-context
 ```
 
-Every step is idempotent and prints each Sepolia transaction hash. Then open `https://DOMAIN/agents/report.<parent>`: every check should be green. If ENS redeploys its Sepolia contracts, check `ens whois <parent> --chain sepolia` and set `ENS_UNIVERSAL_RESOLVER` if needed.
+Every step is idempotent and prints each Sepolia transaction hash. Then open `https://DOMAIN/agents/report.<parent>`: every check should be green. If ENS redeploys its Sepolia contracts, set `ENS_UNIVERSAL_RESOLVER`, `ENS_RESOLVER_FACTORY`, `ENS_RESOLVER_IMPL`, `ENS_USER_REGISTRY_IMPL`, `ENS_ETH_REGISTRAR` and `ENS_PAYMENT_TOKEN` from docs.ens.domains/ens-deployments.
 

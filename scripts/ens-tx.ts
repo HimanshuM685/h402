@@ -1,7 +1,6 @@
-// Shared by the ens:* scripts: Sepolia wallets from env keys, a sender for ens-cli calldata, and PermissionedResolver calls.
+// Shared by the ens:* scripts: Sepolia wallets from env keys, a transaction sender, ENSv2 registry and resolver calls.
 // Keys never leave this process and are never printed.
-import { execFileSync } from "node:child_process";
-import { type Hex, createWalletClient, encodeFunctionData, http, parseAbi } from "viem";
+import { type Hex, concat, createWalletClient, encodeAbiParameters, encodeFunctionData, getContractAddress, http, keccak256, labelhash, namehash, parseAbi, stringToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { PrivateKey } from "@hiero-ledger/sdk";
 import { dnsEncode, ensChain, ensClient, liveReaders } from "../packages/shared/src/ens.ts";
@@ -26,13 +25,6 @@ export async function send(w: Wallet, tx: { to: string; data?: string; value?: s
   const r = await ensClient().waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`${label} reverted: ${hash}`);
   return r;
-}
-
-/** Run ens-cli (ENS_CLI, default `ens`) with --json and parse its output. */
-export function ensCli(...args: string[]): any {
-  const [cmd, ...pre] = (process.env.ENS_CLI || "ens").split(" ");
-  const out = execFileSync(cmd, [...pre, ...args, "--chain", ensChain().name.toLowerCase(), "--json"], { encoding: "utf8", env: { ...process.env, ETH_RPC_URL: process.env.SEPOLIA_RPC_URL ?? "" } });
-  return JSON.parse(out.slice(out.indexOf("{")));
 }
 
 export const resolverAbi = parseAbi([
@@ -66,21 +58,100 @@ export async function canSetText(resolver: Hex, from: Hex, name: string, key: st
 export const sameAddr = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 export const resolverOf = async (name: string) => { try { return await ensClient().getEnsResolver({ name }) as Hex; } catch { return null; } };
 
-/** Resolver proxy for the operator; `salt` undefined = the canonical (shared) OwnedResolver. */
-export async function ensureResolver(op: Wallet, salt?: string): Promise<Hex> {
-  const A = op.account.address;
-  const out = ensCli("resolver", "deploy", A, ...(salt ? ["--salt", salt] : []), "--admin", A);
-  if (!out.resolver) throw new Error(`ens-cli did not return the resolver address: ${JSON.stringify(out)}`);
-  if (!out.alreadyDeployed) await send(op, out, `resolver deploy (salt ${salt ?? "canonical"})`);
-  return out.resolver;
+// ENSv2 structure, called directly (same calls ens-cli builds; github.com/ensdomains/ens-cli src/lib/v2.ts).
+// Sepolia defaults from docs.ens.domains/ens-deployments; override if ENS redeploys.
+const FACTORY = (process.env.ENS_RESOLVER_FACTORY || "0xDa70306C98E97eCe36F997a21368e53298572991") as Hex;
+const RESOLVER_IMPL = (process.env.ENS_RESOLVER_IMPL || "0x115eb53F0c60696633855F90b138178Fb40b2b2C") as Hex;
+const USER_REGISTRY_IMPL = (process.env.ENS_USER_REGISTRY_IMPL || "0x9BD8a88719068D09ecee662f36C0E3856708366a") as Hex;
+const ALL_ROLES = BigInt("0x" + "1".repeat(64)); // EAC: every role, granted to the operator as admin
+// Roles a subname owner gets (ens-cli V2_DEFAULT_OWNER_ROLE_BITMAP): unregister, renew, set subregistry/resolver + their admins, transfer admin.
+const OWNER_ROLES = [12n, 16n, 20n, 24n].reduce((a, b) => a | (1n << b) | ((1n << b) << 128n), 0n) | ((1n << 28n) << 128n);
+
+const factoryAbi = parseAbi(["function proxyLogic() view returns (address)", "function deployProxy(address implementation, uint256 salt, bytes data) returns (address)"]);
+const initAbi = parseAbi([
+  "function initialize((address account, uint256 roleBitmap)[] grants, bytes[] calls)",
+]);
+const userRegistryInitAbi = parseAbi(["function initialize((address account, uint256 roleBitmap)[] grants)"]);
+const registryAbi = parseAbi([
+  "function getState(uint256 anyId) view returns ((uint8 status, uint64 expiry, address latestOwner, uint256 tokenId, uint256 resource))",
+  "function getSubregistry(string label) view returns (address)",
+  "function register(string label, address owner, address registry, address resolver, uint256 roleBitmap, uint64 expires) returns (uint256 tokenId)",
+  "function setResolver(uint256 anyId, address resolver)",
+  "function setSubregistry(uint256 tokenId, address registry)",
+]);
+const REGISTERED = 2;
+
+async function ethRegistry(): Promise<Hex> {
+  const ur = (process.env.ENS_UNIVERSAL_RESOLVER || ensChain().contracts.ensUniversalResolver.address) as Hex;
+  const root = await ensClient().readContract({ address: ur, abi: parseAbi(["function ROOT_REGISTRY() view returns (address)"]), functionName: "ROOT_REGISTRY" }) as Hex;
+  return ensClient().readContract({ address: root, abi: registryAbi, functionName: "getSubregistry", args: ["eth"] }) as Promise<Hex>;
+}
+/** Registry that holds `name`'s label (the .eth registry for a 2LD, else the parent's subregistry). */
+async function parentRegistry(name: string): Promise<Hex> {
+  const labels = name.split(".");
+  if (labels.at(-1) !== "eth") throw new Error(`only .eth names: ${name}`);
+  let reg = await ethRegistry();
+  for (const label of labels.slice(1, -1).reverse()) {
+    reg = await ensClient().readContract({ address: reg, abi: registryAbi, functionName: "getSubregistry", args: [label] }) as Hex;
+    if (sameAddr(reg, zeroAddress)) throw new Error(`${labels.slice(labels.indexOf(label)).join(".")} has no subregistry yet`);
+  }
+  return reg;
+}
+const stateOf = async (reg: Hex, label: string) =>
+  ensClient().readContract({ address: reg, abi: registryAbi, functionName: "getState", args: [BigInt(labelhash(label))] }) as Promise<{ status: number; expiry: bigint; tokenId: bigint }>;
+const hasCode = async (a: Hex) => ((await ensClient().getCode({ address: a })) ?? "0x") !== "0x";
+
+/** CREATE2 address of a VerifiableFactory proxy deployed by `deployer` with `salt`. */
+export async function proxyAddress(deployer: Hex, salt: bigint) {
+  const logic = await ensClient().readContract({ address: FACTORY, abi: factoryAbi, functionName: "proxyLogic" }) as Hex;
+  const outer = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [deployer, salt]));
+  const bytecode = concat(["0x3d604d80600a3d3981f3363d3d373d3d3d363d73", logic, "0x5af43d82803e903d91602b57fd5bf3", outer]);
+  return getContractAddress({ bytecode, from: FACTORY, opcode: "CREATE2", salt: outer });
+}
+const saltFor = (kind: string, x: Hex) => BigInt(keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: x.length === 42 ? "address" : "bytes32" }, { type: "uint256" }], [keccak256(stringToHex(kind)), x, 0n])));
+
+/** The parent's UserRegistry (where subnames live): deploy and attach it if missing. */
+export async function ensureSubregistry(op: Wallet, parent: string): Promise<Hex> {
+  const A = op.account.address, label = parent.split(".")[0];
+  const reg = await parentRegistry(parent);
+  const existing = await ensClient().readContract({ address: reg, abi: registryAbi, functionName: "getSubregistry", args: [label] }) as Hex;
+  if (!sameAddr(existing, zeroAddress)) { console.log(`${parent}: subregistry ${existing}`); return existing; }
+  const salt = saltFor("UserRegistry", namehash(parent));
+  const sub = await proxyAddress(A, salt);
+  if (!(await hasCode(sub))) {
+    const init = encodeFunctionData({ abi: userRegistryInitAbi, functionName: "initialize", args: [[{ account: A, roleBitmap: ALL_ROLES }]] });
+    await send(op, { to: FACTORY, data: encodeFunctionData({ abi: factoryAbi, functionName: "deployProxy", args: [USER_REGISTRY_IMPL, salt, init] }) }, `${parent} subregistry deploy`);
+  }
+  const { status, tokenId } = await stateOf(reg, label);
+  if (status !== REGISTERED) throw new Error(`${parent} is not registered (status ${status})`);
+  await send(op, { to: reg, data: encodeFunctionData({ abi: registryAbi, functionName: "setSubregistry", args: [tokenId, sub] }) }, `${parent} subregistry set`);
+  return sub;
 }
 
-export async function ensureName(op: Wallet, name: string, resolver: Hex) {
+/** Resolver proxy administered by the operator; `salt` undefined = its canonical (shared) OwnedResolver. */
+export async function ensureResolver(op: Wallet, salt?: string): Promise<Hex> {
   const A = op.account.address;
-  const current = await resolverOf(name);
-  if (sameAddr(current, resolver)) return console.log(`${name}: exists on ${resolver}`);
-  if (current) await send(op, ensCli("resolver", "set", name, "--resolver", resolver), `${name} resolver set`);
-  else await send(op, ensCli("subname", "create", name, "--owner", A, "--resolver", resolver), `${name} create`);
+  const s = salt ? BigInt(salt) : saltFor("OwnedResolver", A);
+  const resolver = await proxyAddress(A, s);
+  if (await hasCode(resolver)) return resolver;
+  const init = encodeFunctionData({ abi: initAbi, functionName: "initialize", args: [[{ account: A, roleBitmap: ALL_ROLES }], []] });
+  await send(op, { to: FACTORY, data: encodeFunctionData({ abi: factoryAbi, functionName: "deployProxy", args: [RESOLVER_IMPL, s, init] }) }, `resolver deploy (salt ${salt ?? "canonical"}) ${resolver}`);
+  return resolver;
+}
+
+/** Create `name` under its parent's subregistry (owner = operator), or point it at `resolver` if it exists. */
+export async function ensureName(op: Wallet, name: string, resolver: Hex) {
+  const A = op.account.address, label = name.split(".")[0], parent = name.slice(label.length + 1);
+  const reg = await parentRegistry(name);
+  const st = await stateOf(reg, label);
+  if (st.status === REGISTERED) {
+    if (sameAddr(await resolverOf(name), resolver)) return console.log(`${name}: exists on ${resolver}`);
+    await send(op, { to: reg, data: encodeFunctionData({ abi: registryAbi, functionName: "setResolver", args: [BigInt(labelhash(label)), resolver] }) }, `${name} resolver set`);
+    return;
+  }
+  // A subname may not outlive its parent: expire together with it.
+  const parentState = await stateOf(await parentRegistry(parent), parent.split(".")[0]);
+  await send(op, { to: reg, data: encodeFunctionData({ abi: registryAbi, functionName: "register", args: [label, A, zeroAddress, resolver, OWNER_ROLES, parentState.expiry] }) }, `${name} create`);
 }
 
 /** Write only the records that differ from what resolves today, in one multicall. */

@@ -2,7 +2,6 @@
 //   pnpm ens:setup              subregistry, report + supplier names on dedicated resolvers, records, EAC grants, ENSIP-28 proofs
 //   pnpm ens:setup --registry   ERC-8004 registration for each name + the ENSIP-25 agent-registration record (after deploy)
 // Needs: ENS_PARENT_NAME, ENS_OPERATOR_KEY (owns the parent), SEPOLIA_RPC_URL, REPORT_ID/KEY, SUPPLIER_ID/KEY, DATABASE_URL.
-// Structural steps use ens-cli calldata (ENS_CLI, default `ens`); record writes and grants are direct resolver calls.
 import { type Hex, decodeEventLog, encodeFunctionData, parseAbi } from "viem";
 import { sql } from "../packages/shared/src/db.ts";
 import { PUBLIC_URL } from "../packages/shared/src/pins.ts";
@@ -10,7 +9,7 @@ import { HEDERA_EVM_CHAIN, PRICE_KEY, STATUS_KEY, ensChain, ensClient, erc8004Re
 import { registryKey } from "../packages/shared/src/erc7930.ts";
 import { accountsKey, encodeAccounts, proofKey, signConsent } from "../packages/shared/src/ensip28.ts";
 import { agentRecords, aliasOf, parentName } from "../apps/market/src/ens-agents.ts";
-import { type RecordWrite, canSetText, ensCli, ensureName, ensureResolver, rawKey, resolverAbi, sameAddr, send, textSetter, walletFrom, writeRecords } from "./ens-tx.ts";
+import { type RecordWrite, canSetText, ensureName, ensureSubregistry, ensureResolver, rawKey, resolverAbi, sameAddr, send, textSetter, walletFrom, writeRecords } from "./ens-tx.ts";
 
 const parent = parentName();
 const op = walletFrom("ENS_OPERATOR_KEY");
@@ -24,17 +23,8 @@ const agents = [
   { label: "supplier", idEnv: "SUPPLIER_ID", keyEnv: "SUPPLIER_KEY", salt: "2", delegated: [STATUS_KEY], price: false },
 ];
 
-async function ensureSubregistry() {
-  const out = ensCli("subregistry", "deploy", parent, "--deployer", A);
-  if (out.alreadySet) return console.log(`subregistry for ${parent}: already set`);
-  const registry = out.registry ?? out.subregistry ?? out.address;
-  if (!registry) throw new Error(`ens-cli did not return the subregistry address: ${JSON.stringify(out)}`);
-  if (!out.alreadyDeployed) await send(op, out, "subregistry deploy");
-  await send(op, ensCli("subregistry", "set", parent, "--registry", registry), "subregistry set");
-}
-
 async function setup() {
-  await ensureSubregistry();
+  await ensureSubregistry(op, parent);
   for (const a of agents) {
     const accountId = process.env[a.idEnv];
     if (!accountId) { console.warn(`${a.idEnv} unset: skipping ${a.label}`); continue; }
