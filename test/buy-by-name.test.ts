@@ -24,6 +24,8 @@ describe("buy by ENS name", () => {
     refuse(() => checkBuyable(agent(), accept({ amount: "60000" })), /above/);
     refuse(() => checkBuyable(agent(), accept({ asset: "0.0.1" })), /not USDC/);
     refuse(() => checkBuyable(agent({}, { priceUsd: null })), /--max-usd/);
+    refuse(() => checkBuyable(agent({}, { priceUsd: "5" }), undefined, 0.05), /above your --max-usd/);
+    expect(checkBuyable(agent(), accept(), 1)).toBe(50000n); // advertised 0.05 under the buyer's 1: the lower one caps
     refuse(() => pickRoute(agent(), "/nope"), /does not list/);
     refuse(() => pickRoute(agent()), /2 routes/);
   });

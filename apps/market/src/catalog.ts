@@ -10,7 +10,6 @@ import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { availability } from "./local-status.ts";
 import { checkSigned } from "./policy.ts";
 import { merchantText, readCapped } from "./net.ts";
-import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 
 // Outside merchants register freely and are paid by our test buyer, so one test purchase is capped at
 // TEST_PURCHASE_MAX_USD (default $1) and all of them together at TEST_PURCHASE_DAILY_CAP_USD (default $2 a day).
@@ -102,16 +101,21 @@ export async function verifyMerchant(merchant: any) {
 }
 
 /**
- * Book one test purchase against the outside-merchant daily cap. Every verify pays again (no "already bought" shortcut:
- * the route, payee or handler may have changed), so the daily cap is what bounds our spend.
+ * Book one test purchase against the daily caps. Every verify pays again (no "already bought" shortcut: the route,
+ * payee or handler may have changed), so the caps bound our spend: a total across outside merchants, and a smaller
+ * share per merchant and per payee so one merchant cannot spend the whole budget and block everyone else's verify.
  */
-async function reserveTestPurchase(listingId: string, amount: string): Promise<string> {
-  const dailyCap = toAtomic(Number(process.env.TEST_PURCHASE_DAILY_CAP_USD ?? 2)).toString();
+async function reserveTestPurchase(l: { id: string; merchant_id: string }, payTo: string, amount: string): Promise<string> {
+  const dailyCap = toAtomic(Number(process.env.TEST_PURCHASE_DAILY_CAP_USD ?? 2));
+  const perMerchant = toAtomic(Number(process.env.TEST_PURCHASE_MERCHANT_DAILY_CAP_USD ?? 1));
   return sql.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('h402:test-purchases', 0))`;
-    const [{ spent }] = await tx`SELECT coalesce(sum(amount_atomic), 0)::text AS spent FROM test_buys WHERE created_at > now() - interval '1 day'`;
-    if (BigInt(spent) + BigInt(amount) > BigInt(dailyCap)) throw new Error("the market's daily test-purchase budget is spent; try again tomorrow");
-    const [r] = await tx`INSERT INTO test_buys (listing_id, amount_atomic) VALUES (${listingId}, ${amount}) RETURNING id`;
+    const [{ total, mine }] = await tx`SELECT coalesce(sum(t.amount_atomic), 0)::text AS total,
+      coalesce(sum(t.amount_atomic) FILTER (WHERE l.merchant_id = ${l.merchant_id} OR t.pay_to = ${payTo}), 0)::text AS mine
+      FROM test_buys t LEFT JOIN listings l ON l.id = t.listing_id WHERE t.created_at > now() - interval '1 day'`;
+    if (BigInt(total) + BigInt(amount) > dailyCap) throw new Error("the market's daily test-purchase budget is spent; try again tomorrow");
+    if (BigInt(mine) + BigInt(amount) > perMerchant) throw new Error("this merchant's daily test-purchase budget is spent; try again tomorrow");
+    const [r] = await tx`INSERT INTO test_buys (listing_id, pay_to, amount_atomic) VALUES (${l.id}, ${payTo}, ${amount}) RETURNING id`;
     return String(r.id);
   });
 }
@@ -137,7 +141,7 @@ export async function activate(l: any) {
     const allow = process.env.MERCHANT_ALLOWLIST?.split(",").map(s => s.trim()).filter(Boolean);
     if (allow?.length && !allow.includes(origin)) throw new Error("this merchant is not on the operator's allowlist");
   }
-  const booking = outside ? await reserveTestPurchase(l.id, accept.amount) : undefined;
+  const booking = outside ? await reserveTestPurchase(l, accept.payTo, accept.amount) : undefined;
   let signed, txId: string;
   try {
     signed = await signQuote(http, quote, accept);
@@ -193,20 +197,21 @@ export const listingView = (l: any) => ({
   inputSchema: l.input_schema, outputExample: l.output_example, version: l.version, metadataHash: l.metadata_hash,
 });
 
-/** Active listings, optional full-text query and USD price cap. */
+/**
+ * Active listings, optional full-text query and USD price cap. An ENS name matches only names h402 published (ens_names);
+ * search never reads the chain: other names go through resolve_agent, which also checks the account's consent.
+ */
 export async function searchListings(
   q?: string,
   maxPriceUsd?: number,
   { after, method, limit = 50, verifiedOnly = false }: { after?: string; method?: string; limit?: number; verifiedOnly?: boolean } = {},
 ) {
-  // An agent name (report.<parent>) finds the listings paid to the account it resolves to on chain, verified or not.
-  const byName = q && looksLikeEnsName(q) ? (await resolveAgentCached(q).catch(() => undefined))?.accountId ?? null : null;
   const rows = await sql`SELECT l.*, m.name AS merchant_name, s.id AS share_id, s.paused, s.expires_at,
     s.healthy, s.last_online, s.relay_instance, e.name AS ens_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
     LEFT JOIN local_shares s ON s.listing_id = l.id
     LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired'
     WHERE l.status = 'active'
-    ${q ? sql`AND (lower(coalesce(e.name, '')) = lower(${q}) OR ${byName ? sql`l.pay_to = ${byName} OR ` : sql``}l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
+    ${q ? sql`AND (lower(coalesce(e.name, '')) = lower(${q}) OR l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
       OR strpos(lower(l.description), lower(${q})) > 0 OR strpos(lower(l.display_name), lower(${q})) > 0
       OR strpos(lower(m.name), lower(${q})) > 0 OR strpos(l.pay_to, ${q}) > 0)` : sql``}
     ${after ? sql`AND l.id > ${after}` : sql``}
