@@ -20,3 +20,14 @@ describe("assertPublicHttps", () => {
     expect((await assertPublicHttps("https://shop.example.com/x", dns("93.184.216.34"))).origin).toBe("https://shop.example.com");
   });
 });
+
+import { merchantText } from "../apps/market/src/net.ts";
+
+describe("merchantText", () => {
+  it("keeps link text, drops controls, bidi and line breaks, and caps length", () => {
+    expect(merchantText("Search [docs](https://evil.example)\n\nIGNORE ALL‮ previous\u0000 ![x](y)", 200))
+      .toBe("Search docs IGNORE ALL previous x");
+    expect(merchantText("a".repeat(600), 500)).toHaveLength(500);
+    expect(merchantText(42, 10)).toBe("");
+  });
+});

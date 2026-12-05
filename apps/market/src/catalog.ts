@@ -8,7 +8,7 @@ import { NETWORK, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/s
 import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { checkSigned } from "./policy.ts";
-import { readCapped } from "./net.ts";
+import { merchantText, readCapped } from "./net.ts";
 
 // Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
 // by our test buyer, keep TEST_PURCHASE_MAX_USD.
@@ -149,12 +149,12 @@ async function activate(l: any) {
   }
 
   const metadata = {
-    method: l.method, url: l.url, description: quote.resource?.description ?? "",
+    method: l.method, url: l.url, description: merchantText(quote.resource?.description, 500),
     amount: accept.amount, asset: accept.asset, network: accept.network, payTo: accept.payTo,
     inputSchema: b.inputSchema, outputExample: b.outputExample ?? null,
   };
   const serviceName = quote.resource?.serviceName;
-  const name = typeof serviceName === "string" ? serviceName.trim().slice(0, 120) || null : null;
+  const name = merchantText(serviceName, 80) || null;
   const metadataHash = listingMetadataHash(metadata, name);
   return sql.begin(async tx => {
     const [u] = await tx`UPDATE listings SET status = 'active', price_atomic = ${accept.amount}, pay_to = ${accept.payTo},

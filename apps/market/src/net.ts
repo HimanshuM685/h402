@@ -1,4 +1,4 @@
-// Guards for URLs that outside merchants give us and that the market then fetches (SSRF).
+// Guards for what outside merchants give us: URLs the market then fetches (SSRF), and text agents later read.
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 
@@ -39,3 +39,12 @@ export async function readCapped(res: Response, max = 4096) {
   await reader.cancel().catch(() => {});
   return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, max));
 }
+
+/**
+ * Merchant-written names and descriptions end up in agents' context. Keep them short plain text: no control or
+ * bidi characters, no line breaks, and markdown links reduced to their text.
+ */
+export const merchantText = (v: unknown, max: number) => typeof v !== "string" ? "" : v
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+  .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ")
+  .replace(/\s+/g, " ").trim().slice(0, max);

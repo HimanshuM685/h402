@@ -9,7 +9,7 @@ import { bearer, mountMcp } from "./mcp.ts";
 import { mountOAuth } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
 import { perIp } from "./limit.ts";
-import { assertPublicHttps } from "./net.ts";
+import { assertPublicHttps, merchantText } from "./net.ts";
 import { callService, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
 
 const app = express();
@@ -48,7 +48,7 @@ const merchantAuth = async (req: express.Request) => {
 const merchantLimit = perIp(5, 3_600_000, "Too many merchant registrations or verifications from this address. Try again in an hour.");
 app.post("/merchants", merchantLimit, wrap(async req => {
   const url = await assertPublicHttps(String(req.body?.baseUrl ?? ""));
-  const name = String(req.body?.name ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
+  const name = merchantText(req.body?.name, 80);
   if (!name) throw Object.assign(new Error("name required"), { status: 422 });
   return createMerchant(name, url.origin);
 }));

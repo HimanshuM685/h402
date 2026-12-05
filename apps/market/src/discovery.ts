@@ -7,6 +7,7 @@ import { FACILITATOR_URL, NETWORK, SCHEME, USDC } from "../../../packages/shared
 import { Ajv } from "ajv";
 import { bazaarOf } from "../../../packages/shared/src/x402buy.ts";
 import { LISTING_METHODS, listingMetadataHash, toUsd } from "./catalog.ts";
+import { merchantText } from "./net.ts";
 import { PolicyError } from "./policy.ts";
 import { accountPattern } from "./wallet-proof.ts";
 
@@ -87,7 +88,6 @@ function publicHttpsUrl(raw: string) {
   return u.href;
 }
 
-const plainText = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\u0000/g, "").trim().slice(0, max) : "";
 const jsonFits = (v: unknown) => { const t = JSON.stringify(v ?? null); return t.length <= MAX_JSON_BYTES && !t.includes("\\u0000"); };
 
 export function parseBazaarItem(entry: any): Imported | undefined {
@@ -103,8 +103,8 @@ export function parseBazaarItem(entry: any): Imported | undefined {
   const inputSchema = b?.inputSchema ?? {};
   if (!inputSchema || typeof inputSchema !== "object" || Array.isArray(inputSchema) || !jsonFits(inputSchema)) return;
   try { const { $id: _i, $schema: _s, ...rest } = inputSchema; schemaCheck.compile(rest); } catch { return; } // signer must be able to validate input
-  return { url, origin: new URL(url).origin, method, name: plainText(entry.serviceName, 120) || null,
-    description: plainText(entry.description, 2000), amount: terms.amount, payTo: terms.payTo, inputSchema,
+  return { url, origin: new URL(url).origin, method, name: merchantText(entry.serviceName, 80) || null,
+    description: merchantText(entry.description, 500), amount: terms.amount, payTo: terms.payTo, inputSchema,
     outputExample: jsonFits(b?.outputExample) ? b?.outputExample ?? null : null };
 }
 
