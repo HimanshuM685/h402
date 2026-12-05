@@ -98,7 +98,7 @@ export async function publishShare(profile: Profile, id: string) {
   const row = await getShare(id);
   if (!row || String(row.profile_id) !== String(profile.id)) throw new Error("No such share.");
   if (row.publication === "active") return shareView(row);
-  if (availability(row) !== "online") throw new Error("Approve the connector and wait for a healthy connection.");
+  if (availability(row) !== "online") throw new Error("Pair the connector in agent settings and wait for a healthy connection.");
   const listing = await sql.begin(async tx => {
     const [claimed] = await tx`UPDATE local_shares SET last_test = now() WHERE id = ${id}
       AND generation = ${row.generation} AND (last_test IS NULL OR last_test < now() - interval '5 minutes')

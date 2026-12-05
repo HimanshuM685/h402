@@ -59,7 +59,11 @@ export default async function AgentsIndex() {
                     <code title={live?.account ?? agent.account}>{live?.account ?? agent.account}</code>
                     <span>{agent.merchant}</span>
                     <div className="agent-row-actions">
-                      <span className={`agent-badge ${live?.verified ? "ok" : "bad"}`}>{live?.verified ? "Verified" : "Unverified"}</span>
+                      {live?.verified === false
+                        ? <span className="agent-badge bad">Unverified</span>
+                        : live?.verified
+                          ? <span className="agent-badge ok">Verified</span>
+                          : <span className="agent-badge" title="The chain could not be read right now. Try again in a minute.">Unknown</span>}
                       <ArrowLink href={agentHref(agent.name)}>How to use</ArrowLink>
                     </div>
                   </div>

@@ -16,6 +16,8 @@ import { identityStatus } from "./identity.ts";
 import { replayCandidates, resolveService } from "./ens-agents.ts";
 import { PolicyError, checkQuote, checkSigned } from "./policy.ts";
 
+const settingsUrl = new URL("/agent", PUBLIC_URL).href;
+
 export { knownFeePayers };
 export type Profile = { id: string; issuer: string; subject: string; wallet_state: string; hedera_account: string | null; memo: string };
 export const walletIssuer = "h402-wallet-owner";
@@ -281,7 +283,7 @@ export async function callByService(p: Profile, service: string, path: string | 
 export async function callService(p: Profile, serviceId: string, input: unknown, maxPriceUsd: number, idempotencyKey?: string) {
   if (!Number.isFinite(maxPriceUsd) || !(maxPriceUsd > 0)) throw new PolicyError("bad_input", "max_price must be a finite positive number");
   const l = await getActiveListing(serviceId);
-  if (!l) throw new PolicyError("not_found", `no active listing ${serviceId}`);
+  if (!l) throw new PolicyError("not_found", `No active listing ${serviceId}. Use search_services to find a current serviceId.`);
   const validate = validatorFor(l);
   if (!validate(input)) throw new PolicyError("bad_input", ajv.errorsText(validate.errors));
 
@@ -305,7 +307,7 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
     const [blocked] = await sql`SELECT 1 FROM blocked_listings WHERE profile_id = ${p.id} AND listing_id = ${l.id}`;
     requireNotBlocked(blocked);
     const [budget] = await sql`SELECT limit_atomic - spent - reserved AS remaining FROM budgets WHERE profile_id = ${p.id}`;
-    if (BigInt(budget.remaining) <= 0n) throw new PolicyError("over_budget", "The agent has no remaining budget.");
+    if (BigInt(budget.remaining) <= 0n) throw new PolicyError("over_budget", `The agent has no remaining budget. Ask the owner to raise the cap at ${settingsUrl}.`);
   }
 
   const wallet = await ensureWallet(p);
@@ -315,7 +317,7 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
   const accept = checkQuote(quote, { payTo: l.pay_to, priceAtomic: BigInt(l.price_atomic) }, toAtomic(maxPriceUsd), await knownFeePayers());
   const amount = accept.amount;
   if (p.issuer === walletIssuer && await tokenBalance(wallet.account, USDC) < BigInt(amount)) {
-    throw new PolicyError("insufficient_funds", `Send testnet USDC (${USDC}) to ${wallet.account} and retry after it appears in wallet_status.`);
+    throw new PolicyError("insufficient_funds", `The wallet ${wallet.account} has too little USDC (${USDC}). Call request_wallet_funding and show the owner the approval link, or send testnet USDC to it; retry once wallet_status shows the balance.`);
   }
 
   // Reserve budget and claim the purchase id atomically, before any signing.
@@ -324,7 +326,7 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
     await lockApproval(tx, p, l as unknown as { id: string; version: number });
     const ok = await tx`UPDATE budgets SET reserved = reserved + ${amount}
       WHERE profile_id = ${p.id} AND spent + reserved + ${amount} <= limit_atomic RETURNING 1`;
-    if (!ok.length) throw new PolicyError("over_budget", `purchase of ${toUsd(amount)} USD exceeds remaining budget`);
+    if (!ok.length) throw new PolicyError("over_budget", `This call costs ${toUsd(amount)} USD, more than the remaining budget. Ask the owner to raise the cap at ${settingsUrl}.`);
     const claimed = await tx`INSERT INTO purchases (id, profile_id, listing_id, amount, state, attempt) VALUES (${id}, ${p.id}, ${l.id}, ${amount}, 'reserved', ${attempt})
       ON CONFLICT (id) DO UPDATE SET state = 'reserved', amount = EXCLUDED.amount, attempt = EXCLUDED.attempt, tx_id = NULL, result = NULL, updated_at = now()
       WHERE purchases.state IN ('failed','released') RETURNING 1`;
@@ -391,9 +393,11 @@ export async function walletStatus(p: Profile, provision = true) {
 }
 
 export async function agentReceipts(profile: Profile, limit: number) {
-  const rows = await sql`SELECT id AS "purchaseId", listing_id::text AS "serviceId", receipt
-    FROM purchases WHERE profile_id = ${profile.id} AND state = 'settled' AND receipt IS NOT NULL
-    ORDER BY updated_at DESC, id DESC LIMIT ${limit}`;
+  const rows = await sql`SELECT p.id AS "purchaseId", p.listing_id::text AS "serviceId", l.display_name AS name, l.method, l.url,
+      p.updated_at AS "settledAt", p.receipt
+    FROM purchases p LEFT JOIN listings l ON l.id = p.listing_id
+    WHERE p.profile_id = ${profile.id} AND p.state = 'settled' AND p.receipt IS NOT NULL
+    ORDER BY p.updated_at DESC, p.id DESC LIMIT ${limit}`;
   return rows;
 }
 

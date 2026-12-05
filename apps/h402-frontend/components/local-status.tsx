@@ -28,6 +28,6 @@ export function MerchantStatus({ states, total }: { states: Local["status"][]; t
   const label = states.length === 1 ? { online: "Online", paused: "Paused", offline: "Offline" }[status]
     : `${online} of ${states.length} online`;
   return <span className="local-status" data-state={status}>
-    {states.length === total ? "Local merchant" : "Local endpoints"} <span>{label}</span>
+    {states.length === total ? "Local endpoint" : "Local endpoints"} <span>{label}</span>
   </span>;
 }

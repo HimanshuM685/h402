@@ -289,7 +289,7 @@ code, pre { font-family: var(--mono); }
 .catalog-meta a, .detail-links a { text-decoration: underline; text-underline-offset: 4px; }
 .catalog-meta a:hover, .detail-links a:hover { color: #fff; }
 
-.catalog-list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.catalog-list { border: 1px solid var(--line); border-radius: 10px; overflow: visible; } /* the ENS chain popover must not be clipped */
 .catalog-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, .88fr) minmax(0, 1.05fr) minmax(110px, .65fr) 18px; align-items: center; gap: clamp(12px, 2.2vw, 28px); padding-inline: 20px; }
 .catalog-head { min-height: 44px; background: var(--bg-2); color: #ababaf; font-size: 13px; }
 .catalog-head span:nth-child(4) { text-align: right; }
@@ -590,7 +590,7 @@ body:has(.directory) { background: #000; }
   --line: rgb(255 255 255 / 9%);
   --line-strong: rgb(255 255 255 / 18%);
   --muted: #a1a1a1;
-  --dim: #737373;
+  --dim: #8a8a8a;
   --chip: rgb(255 255 255 / 3%);
   --directory-accent: #fff;
   background: #000;
@@ -711,12 +711,12 @@ body:has(.directory) { background: #000; }
 }
 .site-footer > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; }
 .footer-brand { color: var(--ink); font: 600 16px/1 var(--sans); letter-spacing: -.035em; }
-.site-footer nav { display: flex; gap: 22px; }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 10px 22px; }
 .site-footer nav a { color: var(--muted); }
 .site-footer nav a:hover { color: var(--ink); }
 
 @media (max-width: 670px) {
-  .header-cta { display: none; }
+  .header-cta { display: none; } /* no room next to the nav; the footer links Connect agent */
   .page-intro { margin-bottom: 30px; }
   .page-actions { padding-bottom: 0; }
   .directory .docs-layout { grid-template-columns: minmax(0, 1fr); }

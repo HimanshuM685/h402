@@ -96,7 +96,7 @@ async function start(config) {
   const { origin, id, ...target } = config;
   const secret = deviceKey(config);
   console.log(`Share ${origin}/share/${id} → x402 POST 127.0.0.1:${target.port}${target.path} (health GET ${target.health_path}).`);
-  console.log(`Pair only in your own wallet settings at ${origin}/agent#local-${id}\nDevice fingerprint: ${digest(secret)}\nCtrl-C to disconnect.`);
+  console.log(`Pair this device in Agent settings at ${origin}/agent#local-${id}\nDevice fingerprint: ${digest(secret)}\nCtrl-C to disconnect.`);
 
   let generation, lastState, checked = 0, healthy = false;
   function state(value) {

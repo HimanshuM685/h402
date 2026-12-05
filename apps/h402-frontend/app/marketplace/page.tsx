@@ -1,5 +1,6 @@
 import { MerchantStatus, RefreshAvailability } from "../../components/local-status";
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { Header } from "../../components/header";
 import { ChevronIcon, SearchIcon } from "../../components/icons";
@@ -62,6 +63,9 @@ function MerchantEntry({ merchant, ens, sharedPayout }: { merchant: Merchant; en
   );
 }
 
+async function ActivitySection() { return <LiveActivity activity={await getActivity()} />; }
+async function BooksSection() { return <JobBooks books={await getBooks(10)} />; }
+
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function Marketplace({ searchParams }: { searchParams: SearchParams }) {
@@ -76,7 +80,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
   const requestedPage = typeof params.page === "string" && /^\d{1,7}$/.test(params.page) ? Number(params.page) : 1;
   const filters: CatalogFilters = { view, q, method, wallet, sort, network };
 
-  const [local, bazaar, audit, activity, books] = await Promise.all([getCatalog(), getBazaarCatalog(), getAudit(), getActivity(), getBooks(10)]);
+  const [local, bazaar, audit] = await Promise.all([getCatalog(), getBazaarCatalog(), getAudit()]);
   const catalog = mergeCatalog(bazaar.listings, local ?? []);
   const available = local !== null || bazaar.available;
   const merchants = groupMerchants(catalog);
@@ -185,6 +189,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
               {filtered && <Link href={catalogHref({ view })}>Clear filters</Link>}
             </div>
             {available && bazaar.incomplete && <p className="catalog-source-note">Some Bazaar listings are temporarily unavailable.</p>}
+            {local === null && bazaar.available && <p className="catalog-source-note">h402 endpoints, including live local ones, are unavailable right now. Showing Bazaar listings only.</p>}
 
             {total > 0 ? (
               view ? (
@@ -232,8 +237,9 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
           </div>
         </section>
 
-        <LiveActivity activity={activity} />
-        <JobBooks books={books} />
+        {/* The settlement log does ENS lookups per account: stream it in, never hold the catalog back. */}
+        <Suspense fallback={<p className="catalog-source-note" role="status">Loading live activity…</p>}><ActivitySection /></Suspense>
+        <Suspense fallback={null}><BooksSection /></Suspense>
       </main>
       <SiteFooter />
     </div>

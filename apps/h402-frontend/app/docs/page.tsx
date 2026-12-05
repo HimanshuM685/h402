@@ -89,8 +89,8 @@ export default function Docs() {
               <h2 id="publish-heading">Publish an endpoint</h2>
               <ol>
                 <li>Configure the route with <code>marketRoutes()</code> from <code>@market/merchant</code>. Set <code>name</code> to the title you want on the marketplace and <code>payTo</code> to the Hedera account that should receive USDC.</li>
-                <li>Use the current merchant registration flow to add the route and serve the ownership challenge at <code>/.well-known/market-challenge</code>.</li>
-                <li>Verify the listing. The market checks the quote and completes a test purchase before making the route public. Re-submit and verify again when the listing metadata changes.</li>
+                <li>Register with <code>pnpm merchant register "My Shop" https://shop.example.com 'POST /search'</code> and serve the ownership challenge it prints at <code>/.well-known/market-challenge</code>.</li>
+                <li>Verify with <code>pnpm merchant verify &lt;merchant token&gt;</code>. The market checks the quote and completes a test purchase before making the route public. Re-submit and verify again when the listing metadata changes.</li>
               </ol>
               <CodeExample name="Merchant route configuration" code={listingExample} />
               <p>Use the repository’s CLI to activate routes for h402 MCP payments. <a href="https://github.com/HimanshuM685/h402#setup">View CLI setup on GitHub</a></p>

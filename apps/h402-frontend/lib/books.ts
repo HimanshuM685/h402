@@ -1,4 +1,4 @@
-const market = process.env.MARKET_API_URL || "https://api.h402.007575.xyz";
+import { marketApiUrl as market } from "./market";
 
 export type BookInput = {
   step: string;

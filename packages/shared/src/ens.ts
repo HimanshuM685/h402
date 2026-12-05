@@ -1,6 +1,6 @@
 // ENS (ENSv2, Sepolia by default) agent identity: read an agent's records live and check them against Hedera.
 // The chain is the source of truth; nothing here trusts the market database for identity.
-import { type Hex, createPublicClient, decodeFunctionResult, encodeFunctionData, http, isAddress, namehash, parseAbi, toHex } from "viem";
+import { BaseError, ContractFunctionRevertedError, type Hex, createPublicClient, decodeFunctionResult, encodeFunctionData, http, isAddress, namehash, parseAbi, toHex } from "viem";
 import { mainnet, sepolia } from "viem/chains";
 import { normalize } from "viem/ens";
 import { USDC } from "./pins.ts";
@@ -36,14 +36,18 @@ const dataAbi = parseAbi(["function data(bytes32 node, string key) view returns 
 const registryAbi = parseAbi(["function tokenURI(uint256 agentId) view returns (string)"]);
 const universalResolver = () => (process.env.ENS_UNIVERSAL_RESOLVER || ensChain().contracts.ensUniversalResolver.address) as Hex;
 
-/** ENSIP-24 data record through the Universal Resolver. Null when unset or the name has no resolver. */
+/** ENSIP-24 data record through the Universal Resolver. Null when unset or the name has no resolver (a revert).
+ *  RPC and timeout errors throw, so callers record a warning instead of reading "no consent". */
 export async function getData(name: string, key: string): Promise<Hex | null> {
   const call = encodeFunctionData({ abi: dataAbi, args: [namehash(name), key] });
   try {
     const [res] = await ensClient().readContract({ address: universalResolver(), abi: urAbi, functionName: "resolve", args: [dnsEncode(name), call] }) as [Hex, Hex];
     const v = decodeFunctionResult({ abi: dataAbi, data: res }) as Hex;
     return v === "0x" ? null : v;
-  } catch { return null; }
+  } catch (e) {
+    if (e instanceof BaseError && e.walk(c => c instanceof ContractFunctionRevertedError)) return null;
+    throw e;
+  }
 }
 
 /** Live readers, swappable in tests. */
@@ -85,7 +89,8 @@ export type AgentView = {
   accounts: { address: string; chainId: number; consent: Consent; expiresAt?: number }[];
   registry: { registry: string; agentId: string; textRecord: boolean; uriNamesThisName: boolean } | null;
   checks: { forward: boolean; mirror: boolean; consent: boolean; registry: boolean; payment: boolean };
-  verified: boolean; warnings: string[]; chainId: number;
+  /** True when a lookup failed (RPC down, rate limit), so an unverified result is not final. */
+  verified: boolean; incomplete: boolean; warnings: string[]; chainId: number;
 };
 
 /** Read one agent name. `agentId` is a hint (from the market's cache); both directions of the link are checked on chain. */
@@ -93,7 +98,8 @@ export async function resolveAgent(rawName: string, opts: { agentId?: string | n
   const name = normalize(rawName);
   const chainId = ensChain().id;
   const warnings: string[] = [];
-  const soft = <T>(p: Promise<T>, what: string, fallback: T) => p.catch(e => { warnings.push(`${what}: ${(e as Error).message.split("\n")[0]}`); return fallback; });
+  let incomplete = false;
+  const soft = <T>(p: Promise<T>, what: string, fallback: T) => p.catch(e => { incomplete = true; warnings.push(`${what}: ${(e as Error).message.split("\n")[0]}`); return fallback; });
 
   const [hederaAddr, ethAddr, context, mcp, web, a2a, status, priceUsd, pref, listed] = await Promise.all([
     soft(r.addr(name, HEDERA_COIN_TYPE), "address (Hedera)", null), soft(r.addr(name, 60), "address (ETH)", null),
@@ -142,7 +148,7 @@ export async function resolveAgent(rawName: string, opts: { agentId?: string | n
     name, node: namehash(name), alias, accountId,
     records: { context, endpoints: { mcp, web, a2a }, status, priceUsd },
     paymentPreference: { raw: pref, entries, usdcHederaTestnet }, accounts, registry, checks,
-    verified: checks.forward && checks.mirror && checks.consent, warnings, chainId,
+    verified: checks.forward && checks.mirror && checks.consent, incomplete, warnings, chainId,
   };
 }
 

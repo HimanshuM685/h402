@@ -17,7 +17,13 @@ export function checkQuote(quote: Quote, listing: ListingTerms, maxAtomic: bigin
     if (a.scheme !== SCHEME || a.network !== NETWORK || a.asset !== USDC) continue;
     if (method !== TRANSFER_METHOD) { reason = new PolicyError("bad_method", `transfer method ${method}`); continue; }
     if (a.payTo !== listing.payTo) { reason = new PolicyError("bad_payee", `payTo ${a.payTo} != approved ${listing.payTo}`); continue; }
-    if (BigInt(a.amount) > cap) { reason = new PolicyError("over_price", `amount ${a.amount} > cap ${cap}`); continue; }
+    if (BigInt(a.amount) > cap) {
+      const usd = (n: bigint | string) => `${Number(n) / 1e6} USD`;
+      reason = new PolicyError("over_price", BigInt(a.amount) > listing.priceAtomic
+        ? `The merchant now asks ${usd(a.amount)}, more than the listed ${usd(listing.priceAtomic)}. Nothing was paid. Search again for the current price.`
+        : `This call costs ${usd(a.amount)}, above your max_price of ${usd(maxAtomic)}. Nothing was paid. Retry with a higher max_price if that is acceptable.`);
+      continue;
+    }
     if (BigInt(a.amount) <= 0n) { reason = new PolicyError("bad_amount", `amount ${a.amount}`); continue; }
     const fp = (a.extra as any)?.feePayer;
     if (!feePayers.has(fp)) { reason = new PolicyError("bad_fee_payer", `feePayer ${fp} not a known facilitator signer`); continue; }

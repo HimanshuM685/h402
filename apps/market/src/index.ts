@@ -199,7 +199,8 @@ app.get("/ens", wrap(async req => {
     return { account, name: a?.accountId === account ? a.name : null };
   }
   const a = await resolveAgentCached(ensNameParam(req.query.name));
-  return { name: a.name, alias: a.alias, account: a.accountId, verified: a.verified };
+  // verified: null means "could not check right now" (RPC trouble), never shown as Unverified.
+  return { name: a.name, alias: a.alias, account: a.accountId, verified: a.verified || !a.incomplete ? a.verified : null };
 }));
 // ERC-8004 registration file (the agentURI). /agents/:account belongs to the HCS-14 identity resolver (identity.ts).
 app.get("/ens/agents/:file", wrap(async (req, res) => {

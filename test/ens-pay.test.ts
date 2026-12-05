@@ -8,7 +8,7 @@ const agent = (over: Partial<AgentView> = {}, status = "active", ctx = both): Ag
   name: "supplier.parent.eth", node: "0x00", alias: "0xabc", accountId: "0.0.11734922",
   records: { context: ctx, endpoints: { mcp: null, web: null, a2a: null }, status, priceUsd: null },
   paymentPreference: { raw: null, entries: null, usdcHederaTestnet: true }, accounts: [], registry: null,
-  checks: { forward: true, mirror: true, consent: true, registry: true, payment: true }, verified: true, warnings: [], chainId: 11155111, ...over,
+  checks: { forward: true, mirror: true, consent: true, registry: true, payment: true }, verified: true, incomplete: false, warnings: [], chainId: 11155111, ...over,
 });
 const deps = (a: AgentView, routes = [{ id: "1", method: "POST", url: "https://s.example/search" }, { id: "2", method: "POST", url: "https://s.example/extract" }]): ServiceDeps => ({
   resolve: async () => a, routes: async () => routes,

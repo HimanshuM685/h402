@@ -2,7 +2,7 @@ import type { Activity } from "../lib/activity";
 import { EnsIdentity } from "./ens-identity";
 import { ArrowLink } from "./ui";
 
-const time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const time = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const usd = (n: number) => `${n.toFixed(2)} USDC`;
 
 export function LiveActivity({ activity }: { activity: Activity | null }) {
@@ -18,7 +18,7 @@ export function LiveActivity({ activity }: { activity: Activity | null }) {
           <div><dt>Revenue (outside)</dt><dd>{usd(activity.revenueOutsideUsd)}</dd></div>
           <div><dt>Revenue (ours)</dt><dd>{usd(activity.revenueOursUsd)}</dd></div>
         </dl>
-        <p className="activity-note">Last {activity.count} settlements on Hedera testnet. “Ours” are payments from h402’s own accounts (test buyer, report agent); they are not counted as outside revenue. Times in IST. ENS names come from live /ens reverse lookup.</p>
+        <p className="activity-note">Last {activity.count} settlements on Hedera testnet. “Ours” are payments from h402’s own accounts (test buyer, report agent); they are not counted as outside revenue. Times in UTC. ENS names come from live /ens reverse lookup.</p>
         {activity.settlements.length > 0 && <div className="activity-table" role="table" aria-label="Recent settlements">
           <div role="row" className="activity-row activity-row-head">
             <span role="columnheader">Time</span>

@@ -19,7 +19,7 @@ export function routesOf(context: string | null): { method: string; url: string 
 export function pickRoute(agent: AgentView, path?: string) {
   const routes = routesOf(agent.records.context);
   const hit = path ? routes.find(r => new URL(r.url).pathname === path) : routes.length === 1 ? routes[0] : undefined;
-  if (!hit) throw new Refused(path ? `${agent.name} does not list ${path}; it lists ${routes.map(r => new URL(r.url).pathname).join(", ") || "no routes"}` : `${agent.name} lists ${routes.length} routes; name one`);
+  if (!hit) throw new Refused(path ? `${agent.name} does not list ${path}; it lists ${routes.map(r => new URL(r.url).pathname).join(", ") || "no routes"}` : `${agent.name} lists ${routes.length} routes; name one with path: ${routes.map(r => new URL(r.url).pathname).join(", ")}`);
   return hit;
 }
 
@@ -30,6 +30,8 @@ export function nameRefusal(agent: AgentView): { code: "ens_unverified" | "ens_i
   if (down && (!agent.checks.forward || !agent.checks.mirror)) return { code: "ens_unavailable", message: `could not check ${agent.name} right now (${down}); retry shortly` };
   if (!agent.checks.forward) return { code: "ens_unverified", message: `${agent.name} does not resolve to an address` };
   if (!agent.checks.mirror) return { code: "ens_unverified", message: `no Hedera account carries ${agent.name}'s address ${agent.alias}` };
+  const consentDown = agent.warnings.find(w => /^(accounts|consent)/.test(w)); // the consent record could not be read: retry, not distrust
+  if (!agent.checks.consent && consentDown) return { code: "ens_unavailable", message: `could not check ${agent.name}'s consent right now (${consentDown}); retry shortly` };
   if (!agent.checks.consent) return { code: "ens_unverified", message: `${agent.accountId} has no valid ENSIP-28 consent on ${agent.name}` };
   if (agent.records.status !== "active") return { code: "ens_inactive", message: `${agent.name} is ${agent.records.status ?? "not marked active"}` };
   return null;

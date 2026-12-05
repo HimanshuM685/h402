@@ -1,7 +1,7 @@
 import type { JobBook } from "../lib/books";
 
 const usd = (n: number) => `${Number(n).toFixed(3)} USDC`;
-const time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const time = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function JobBooks({ books }: { books: JobBook[] | null }) {
   return (
@@ -16,7 +16,7 @@ export function JobBooks({ books }: { books: JobBook[] | null }) {
       ) : (
         <>
           <p className="activity-note">
-            Per-job P&amp;L for the report package agent: buyer revenue minus tinyx402 input costs and inference. Times in IST.
+            Per-job P&amp;L for the report package agent: buyer revenue minus tinyx402 input costs and inference. Times in UTC.
           </p>
           <div className="activity-table books-table" role="table" aria-label="Package agent job books">
             <div role="row" className="activity-row activity-row-head books-row">

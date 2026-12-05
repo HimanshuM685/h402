@@ -33,7 +33,10 @@ export function SiteFooter() {
         <span>Paid APIs on Hedera. Buyers pay merchants directly in USDC through x402.</span>
       </div>
       <nav aria-label="Footer">
+        <Link href="/marketplace">Marketplace</Link>
         <Link href="/agents">Agents</Link>
+        <Link href="/docs">Docs</Link>
+        <Link href="/docs/mcp">Connect agent</Link>
         <a href="https://hedera.007575.xyz">Facilitator</a>
         <a href="https://hedera.007575.xyz/bazaar">Bazaar</a>
         <a href="https://github.com/HimanshuM685/h402">GitHub</a>

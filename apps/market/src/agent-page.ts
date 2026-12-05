@@ -32,12 +32,14 @@ export function renderWalletLogin(projectId: string, id: string, callback?: stri
   const client = clientName ? escape(merchantText(clientName, 80)) || null : null; // also strips bidi overrides
   return page("Connect wallet", `data-login="${escape(id)}" data-project="${escape(projectId)}"`, `
 <header class="page-intro">
-  <p class="page-label">Agent settings</p>
+  <p class="page-label">${host ? "Connect client" : "Agent settings"}</p>
   <h1>${host ? "Connect your agent" : "Open agent settings"}</h1>
   <p class="lede">${host ? "Link a testnet wallet to use your h402 agent from this MCP client." : "Manage the wallet your AI client pays from, its budget, and which endpoints it may call."}</p>
 </header>
 
-${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client}</strong> (self-reported name), which returns to` : "to"}</span><strong>${host}</strong></p>` : `
+${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client}</strong> (self-reported name), which returns to` : "to"}</span><strong>${host}</strong></p>
+<p class="client-note">${client ?? "This client"} can pay endpoints from your agent's budget for 30 days. Revoke it anytime under Connected clients in <a href="/agent" target="_blank" rel="noopener">agent settings</a>.
+New agents start with a $0 cap: after connecting, open <a href="/agent" target="_blank" rel="noopener">agent settings</a> to create the spending wallet, fund it and set a cap.</p>` : `
 <section class="stack-section" aria-labelledby="about-title">
   <h2 id="about-title">What this is</h2>
   <p>This page is for owners of an h402 agent. Just looking? <a href="${marketplace}">Browse the marketplace</a> or read the <a href="${docs}">MCP guide</a> — no sign-in needed.</p>
@@ -61,6 +63,7 @@ ${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client
     <h2>Scan to pair</h2><p>Scan the QR code in HashPack mobile, or paste the pairing link into your wallet.</p>
     <img id="pairing-qr" alt="WalletConnect pairing QR code" width="224" height="224">
     <button id="copy-link" type="button">Copy pairing link</button>
+    <button id="cancel-pairing" type="button">Cancel</button>
   </div>
   <div id="account-label" hidden>
     <h2>Choose your account</h2><p>Use the same account to reopen your agent in another client.</p>
@@ -84,6 +87,7 @@ export function renderDashboard(projectId: string) {
   <button id="sign-out" type="button">Sign out</button>
 </header>
 <p class="feedback" id="status" role="status" aria-atomic="true">Loading your agent…</p>
+<p class="next-step" id="next-step" hidden></p>
 
 <section class="stack-section" aria-labelledby="wallet-title">
   <div class="section-heading"><h2 id="wallet-title">Wallet and payments</h2></div>
@@ -119,7 +123,7 @@ export function renderDashboard(projectId: string) {
       <code id="identity-uaid"></code>
       <button type="button" id="identity-copy">Copy</button>
     </div>
-    <p class="funding" id="identity-status"></p>
+    <p class="funding" id="identity-status" role="status"></p>
     <div class="actions">
       <button id="identity-publish" type="button" hidden>Publish on Hedera</button>
       <button id="identity-check" type="button" hidden>Check status</button>
@@ -140,7 +144,7 @@ export function renderDashboard(projectId: string) {
   <form id="budget" class="controls budget-controls">
     <label>Total cap in testnet USDC<input name="limit" type="number" min="0" max="1000" step="0.000001" inputmode="decimal" required disabled></label>
     <button class="primary" type="submit" disabled>Save budget</button>
-    <button id="quickstart" type="button" disabled>Quick start: $0.10 cap</button>
+    <button id="quickstart" type="button" disabled>Set cap to 0.10 USDC</button>
   </form>
 </section>
 
@@ -198,28 +202,28 @@ export function renderDashboard(projectId: string) {
 <section class="stack-section scroll-panel" id="endpoints" tabindex="0" aria-labelledby="endpoints-title">
   <div class="section-heading"><h2 id="endpoints-title">Blocked endpoints</h2><span id="blocked-count" class="muted"></span></div>
   <p>Every marketplace endpoint is allowed by default. Block any you don’t want your agent to pay.</p>
-  <ul class="records" id="blocked" aria-label="Blocked endpoints"></ul>
+  <ul class="records" id="blocked" aria-label="Blocked endpoints"><li class="empty">Loading…</li></ul>
   <div class="endpoint-search">
     <h3>Find an endpoint</h3>
     <form id="service-search" class="controls"><label class="search-label"><span class="sr-only">Search marketplace endpoints</span>
       <input name="query" type="search" placeholder="Endpoint, merchant, or payout address" maxlength="200" disabled></label><button type="submit" disabled>Search</button></form>
-    <ul class="records" id="services" aria-label="Marketplace search results"></ul>
+    <ul class="records" id="services" aria-label="Marketplace search results"><li class="empty">Loading…</li></ul>
   </div>
 </section>
 
 <section class="stack-section" aria-labelledby="shares-title">
   <div class="section-heading"><h2 id="shares-title">Local endpoints</h2><button type="button" id="shares-refresh">Refresh</button></div>
-  <p>Pair only a device you own. Approval opens one route for 24 hours and allows a paid verification call using the public example. Buyers control the input — only share APIs that are safe with untrusted data.</p>
-  <ul class="records share-records" id="local-shares"></ul>
+  <p>Pair only a device you own. Pairing opens one route for 24 hours and allows a paid verification call using the public example. Buyers control the input — only share APIs that are safe with untrusted data.</p>
+  <ul class="records share-records" id="local-shares"><li class="empty">Loading…</li></ul>
 </section>
 
 <section class="stack-section" aria-labelledby="activity-title">
   <h2 id="activity-title">Recent receipts</h2>
-  <ul class="records" id="receipts"></ul>
+  <ul class="records" id="receipts"><li class="empty">Loading…</li></ul>
 </section>
 
 <section class="stack-section" aria-labelledby="client-title">
   <h2 id="client-title">Connected clients</h2>
-  <ul class="records" id="clients"></ul>
+  <ul class="records" id="clients"><li class="empty">Loading…</li></ul>
 </section>`);
 }

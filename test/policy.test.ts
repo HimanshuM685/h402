@@ -23,6 +23,10 @@ describe("checkQuote", () => {
   ])("rejects %j", (over, code) => expect(() => checkQuote(quote(over), listing, 10_000n, fps)).toThrow(expect.objectContaining({ code })));
   it("respects max_price below listing price", () =>
     expect(() => checkQuote(quote(), listing, 1999n, fps)).toThrow(expect.objectContaining({ code: "over_price" })));
+  it("over_price says which limit was hit, in USD", () => {
+    expect(() => checkQuote(quote(), listing, 1999n, fps)).toThrow(/above your max_price of 0\.001999 USD/);
+    expect(() => checkQuote(quote({ amount: "2001" }), listing, 10_000n, fps)).toThrow(/merchant now asks 0\.002001 USD, more than the listed/);
+  });
 });
 
 describe("checkSigned", () => {

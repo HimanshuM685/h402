@@ -1,4 +1,5 @@
 import type { Listing } from "./catalog";
+import { marketApiUrl } from "./market";
 
 export type LocalAgent = { name: string; listings: Listing[] };
 export type PublicWalletEarnings = {
@@ -17,7 +18,7 @@ export type PublicEarnings = { days: number; wallets: PublicWalletEarnings[]; un
 
 export async function getLocalAgentData<T>(id: string, resource: "" | "/earnings" = ""): Promise<T | null | "unavailable"> {
   try {
-    const url = new URL(`/local-agents/${encodeURIComponent(id)}${resource}`, process.env.MARKET_API_URL || "https://api.h402.007575.xyz");
+    const url = new URL(`/local-agents/${encodeURIComponent(id)}${resource}`, marketApiUrl);
     const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(resource ? 12_000 : 5_000) });
     if (response.status === 404) return null;
     return response.ok ? await response.json() as T : "unavailable";
