@@ -9,7 +9,7 @@ import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { verifyWalletMessage, walletChallenge } from "../apps/market/src/wallet-proof.ts";
 import { agentIdentity } from "../packages/shared/src/uaid.ts";
-import { HCS_MAX_ATTEMPTS, paymentEvent, paymentEventId } from "../packages/shared/src/events.ts";
+import { HCS_MAX_ATTEMPTS } from "../packages/shared/src/events.ts";
 
 it("derives a stable HCS-14 AID from the canonical Hedera account fields", () => {
   expect(agentIdentity("0.0.8001").uaid).toBe(
@@ -45,7 +45,9 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
   const outsideBuyer = `0.0.${Date.now() + 3}`;
   const facilitator = "0.0.2442";
   const earningsSeconds = Math.floor(Date.now() / 1000) - 20;
-  const historicalSale = `${facilitator}@${earningsSeconds}.000000008`;
+  const payout = "0.0.8002";
+  const secondPayout = "0.0.8004";
+  const logQueries: string[] = [];
   const identityTopic = "0.0.9550";
   const nativeFetch = globalThis.fetch;
   let server: Server;
@@ -75,6 +77,37 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       if (String(url) === "https://facilitator.example/supported") {
         return Promise.resolve(Response.json({ kinds: [{ extra: { feePayer: facilitator } }] }));
       }
+      if (String(url).startsWith("https://facilitator.example/api/logs?")) {
+        const query = new URL(String(url)).searchParams;
+        logQueries.push(query.toString());
+        const row = (index: number, payer: string, payTo: string, amount: string) => ({
+          kind: "settle", ok: true, network: "hedera:testnet", asset: "0.0.429274", payer, pay_to: payTo,
+          amount, tx_hash: `${facilitator}@${earningsSeconds}.00000000${index}`,
+          created_at: new Date((earningsSeconds + index) * 1000).toISOString(),
+        });
+        const sale = row(6, outsideBuyer, payout, "50000");
+        if (query.get("payTo") === payout) {
+          if (query.get("before") === "older") return Promise.resolve(Response.json({ rows: [
+            { ...sale, tx_hash: `${facilitator}-${earningsSeconds}-000000006` },
+            row(3, "0.0.3002", payout, "10000"),
+          ] }));
+          return Promise.resolve(Response.json({ rows: [
+            { ...row(9, account, payout, "1000000"), kind: "funding" },
+            { ...row(8, outsideBuyer, payout, "180000"), kind: "verify" },
+            { ...row(7, outsideBuyer, payout, "180000"), ok: false },
+            sale,
+            { ...row(5, outsideBuyer, payout, "100000"), asset: "HBAR" },
+            row(4, outsideBuyer, secondPayout, "50000"),
+          ], nextBefore: "older" }));
+        }
+        if (query.get("payer") === payout) return Promise.resolve(Response.json({ rows: [
+          row(2, payout, "0.0.8003", "30000"), row(1, payout, payout, "50000"),
+        ] }));
+        if (query.get("payTo") === secondPayout || query.get("payer") === secondPayout) {
+          return Promise.resolve(Response.json({ rows: [] }));
+        }
+        return Promise.resolve(new Response(null, { status: 400 }));
+      }
       if (String(url).startsWith(`https://testnet.mirrornode.hedera.com/api/v1/transactions?account.id=${earningsAccount}&`)) {
         const seconds = earningsSeconds;
         const transaction = (index: number, payer: string, counterparty: string, amount: number, fee = 0, result = "SUCCESS") => ({
@@ -84,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
             { account: counterparty, amount: -amount, token_id: "0.0.429274" }],
         });
         return Promise.resolve(Response.json({ transactions: [
-          transaction(8, facilitator, "0.0.8998", 10_000), // an older h402 purchase with a settlement event
+          transaction(8, facilitator, "0.0.8998", 10_000),
           transaction(7, facilitator, "0.0.8999", 90_000), // a direct sale using the same wallet, outside the relay
           transaction(6, earningsAccount, "0.0.8003", 0, 1_000_000, "FAIL_INVALID"),
           transaction(5, facilitator, outsideBuyer, 50_000),
@@ -133,7 +166,6 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     if (!sql) return;
     try {
       await sql`DELETE FROM outbox WHERE payload->>'uaid' = ${agentIdentity(identityAccount).uaid}`;
-      await sql`DELETE FROM outbox WHERE event_id = ${paymentEventId(historicalSale)}`;
       await sql`DELETE FROM agent_costs WHERE account_id = ${earningsAccount}`;
       await sql`DELETE FROM counterparties WHERE account_id = ${outsideBuyer}`;
       const [profile] = await sql`SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account}`;
@@ -143,9 +175,13 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
         await sql`DELETE FROM wallet_keys WHERE profile_id = ${profile.profile_id}`;
         await sql`DELETE FROM local_payment_claims WHERE share_id IN (SELECT id FROM local_shares WHERE profile_id = ${profile.profile_id})`;
         const shares = await sql`DELETE FROM local_shares WHERE profile_id = ${profile.profile_id} RETURNING listing_id`;
+        const merchantIds = new Set<string>();
         for (const share of shares) {
           const [listing] = await sql`DELETE FROM listings WHERE id = ${share.listing_id} RETURNING merchant_id`;
-          await sql`DELETE FROM merchants WHERE id = ${listing.merchant_id}`;
+          merchantIds.add(listing.merchant_id);
+        }
+        if (merchantIds.size) {
+          await sql`DELETE FROM merchants WHERE id = ANY(${[...merchantIds]})`;
         }
         await sql`DELETE FROM profiles WHERE id = ${profile.profile_id}`;
       }
@@ -383,48 +419,43 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     expect(earnings.marginUsd).toBeCloseTo(0.186);
   });
 
-  it("lets only the owner publish matched local sales and hides public earnings again on opt-out", async () => {
+  it("shows facilitator sales and spend publicly for an offline listing's payout wallet", async () => {
     const { ownerCookie } = await connect("Local publisher test", "https://client.example/local-publisher", "none");
     const [profile] = await sql`UPDATE profiles SET wallet_state = 'ready', hedera_account = ${earningsAccount}
       WHERE id = (SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account})
       RETURNING id, public_agent_id`;
     const [merchant] = await sql`INSERT INTO merchants (name, base_url, challenge, token_hash)
       VALUES ('Local Research', 'https://research.example', 'test', ${randomBytes(15).toString("hex")}) RETURNING id`;
-    const [listing] = await sql`INSERT INTO listings (merchant_id, method, url, price_atomic, pay_to, status)
-      VALUES (${merchant.id}, 'POST', ${`${base}/share/publisher-${account}`}, 50000, '0.0.8002', 'active') RETURNING id`;
-    const [share] = await sql`INSERT INTO local_shares (id, profile_id, listing_id, config, paused, expires_at)
-      VALUES (gen_random_uuid(), ${profile.id}, ${listing.id}, '{}'::jsonb, false, now() + interval '1 hour') RETURNING id`;
+    const listings = [];
+    for (const [index, payTo] of [payout, payout, secondPayout].entries()) {
+      const [listing] = await sql`INSERT INTO listings (merchant_id, method, url, price_atomic, pay_to, status)
+        VALUES (${merchant.id}, 'POST', ${`${base}/share/publisher-${account}-${index}`}, 50000, ${payTo}, 'active') RETURNING id`;
+      listings.push(listing);
+      await sql`INSERT INTO local_shares (id, profile_id, listing_id, config, paused, expires_at)
+        VALUES (gen_random_uuid(), ${profile.id}, ${listing.id}, '{}'::jsonb, false, now() + interval '1 hour')`;
+    }
     const publicPath = `/local-agents/${profile.public_agent_id}`;
-    const publication = "/agent/earnings/publication";
-    const optIn = () => post(publication, { enabled: true }, ownerCookie);
-    expect((await get(publicPath + "/earnings")).status).toBe(404);
-    expect((await post(publication, { enabled: true })).status).toBe(401);
-    expect((await post(publication, { enabled: true }, ownerCookie, "https://outside.example")).status).toBe(403);
-    expect((await optIn()).status).toBe(409);
     const profileResponse = await get(publicPath);
-    expect(await profileResponse.json()).toMatchObject({ name: "Local Research", listings: [
-      { serviceId: String(listing.id), local: { status: "offline", agentId: profile.public_agent_id } },
-    ] });
+    expect(await profileResponse.json()).toMatchObject({ name: "Local Research", listings: listings.map(listing => ({
+      serviceId: String(listing.id), local: { status: "offline", agentId: profile.public_agent_id },
+    })) });
 
-    await sql`UPDATE listings SET pay_to = ${earningsAccount} WHERE id = ${listing.id}`;
-    await sql`INSERT INTO local_payment_claims (payment_key, share_id, settlement_reported_at) VALUES
-      (${`${facilitator}@${earningsSeconds}.000000005`}, ${share.id}, now()),
-      (${`${facilitator}@${earningsSeconds}.000000003`}, ${share.id}, now()),
-      (${`${facilitator}@${earningsSeconds}.000000007`}, ${share.id}, NULL)`;
-    const event = paymentEvent({ listingId: String(listing.id), txId: historicalSale, asset: "0.0.429274", amount: "10000" });
-    await sql`INSERT INTO outbox (event_id, payload) VALUES (${event.eventId}, ${sql.json(event as any)})`;
-    expect((await optIn()).status).toBe(200);
     const publicEarnings = await get(publicPath + "/earnings");
+    expect(publicEarnings.status).toBe(200);
     expect(publicEarnings.headers.get("cache-control")).toBe("no-store");
     const result = await publicEarnings.json();
-    expect(result).toMatchObject({ salesUsd: 0.06, supplierUsd: 0.03, x402PnlUsd: 0.03, sold: 2, bought: 1,
-      rows: [{ kind: "sale", amountUsd: 0.01 }, { kind: "sale", amountUsd: 0.05 }, { kind: "supplier" }] });
-    expect(result.series).toHaveLength(7);
-    expect(result.series.at(-1).pnlUsd).toBe(0.03);
-    expect(result.rows[0]).not.toHaveProperty("outside");
-    expect(result).not.toHaveProperty("otherIncomingUsd");
-    expect((await post(publication, { enabled: false }, ownerCookie)).status).toBe(200);
-    expect((await get(publicPath + "/earnings")).status).toBe(404);
+    expect(result).toMatchObject({ days: 7, unavailableAccounts: [], wallets: [
+      { account: payout, salesUsd: 0.06, testSalesUsd: 0.01, supplierUsd: 0.03, x402PnlUsd: 0.03, sold: 2, bought: 1,
+        rows: [{ kind: "sale", amountUsd: 0.05, hashscanUrl: expect.stringContaining("hashscan.io/testnet/transaction/") },
+          { kind: "sale", amountUsd: 0.01, test: true }, { kind: "supplier", amountUsd: 0.03 }] },
+      { account: secondPayout, sold: 0, bought: 0, x402PnlUsd: 0, rows: [] },
+    ] });
+    expect(result.wallets[0].series).toHaveLength(7);
+    expect(result.wallets[0].series.at(-1).pnlUsd).toBe(0.03);
+    expect(result.wallets[0]).not.toHaveProperty("otherIncomingUsd");
+    expect(logQueries).toHaveLength(5);
+    expect(logQueries.every(query => !query.includes(earningsAccount))).toBe(true);
+    expect((await post("/agent/earnings/publication", { enabled: false }, ownerCookie)).status).toBe(404);
   });
 
   it("requires owner approval for a deposit and keeps its source, destination and transaction fixed", async () => {

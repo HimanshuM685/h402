@@ -59,7 +59,6 @@ CREATE TABLE IF NOT EXISTS listings (
 );
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS api_token_expires_at timestamptz; -- judge tokens expire; NULL never does
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS public_agent_id uuid NOT NULL DEFAULT gen_random_uuid();
-ALTER TABLE profiles ADD COLUMN IF NOT EXISTS public_earnings boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS profiles_public_agent_id ON profiles (public_agent_id);
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS display_name text;
 -- 'bazaar' = imported from the facilitator Bazaar (payable, but no h402 test purchase); see apps/market/src/discovery.ts

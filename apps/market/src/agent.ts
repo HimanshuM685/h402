@@ -7,7 +7,7 @@ import { toAtomic, toUsd } from "./catalog.ts";
 import { agentEarnings } from "./earnings.ts";
 import { fundingSchema, fundingStatus, prepareFunding, requestFunding } from "./funding.ts";
 import { identityTopic, publishIdentity } from "./identity.ts";
-import { localPublisherSettings, setLocalEarnings } from "./local-agents.ts";
+import { localPublisherSettings } from "./local-agents.ts";
 import { perIp } from "./limit.ts";
 import { browserHeaders, endOwnerSession, ownerProfile, sameOrigin, startWalletLogin, walletProjectId } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
@@ -80,15 +80,6 @@ export function mountAgentPages(app: express.Express) {
       console.warn("agent earnings:", (error as Error).message);
       res.status(503).json({ error: "Earnings are temporarily unavailable. Try refreshing." });
     }
-  });
-  app.post("/agent/earnings/publication", sameOrigin, async (req, res) => {
-    const profile = await ownerProfile(req);
-    if (!profile) { res.status(401).json({ error: "Sign in to manage public earnings." }); return; }
-    const input = z.object({ enabled: z.boolean() }).safeParse(req.body);
-    if (!input.success) { res.status(400).json({ error: "Choose whether to show earnings on your profile." }); return; }
-    const result = await setLocalEarnings(profile.id, input.data.enabled);
-    if (!result) { res.status(409).json({ error: "Publish a local endpoint that pays your agent’s spending wallet first." }); return; }
-    res.json(result);
   });
   app.post("/agent/identity", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);

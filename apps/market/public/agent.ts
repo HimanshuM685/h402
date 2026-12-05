@@ -372,17 +372,8 @@ function renderIdentity(identity: Settings["wallet"]["identity"]) {
 }
 
 function renderLocalPublisher(publisher: Settings["localPublisher"]) {
-  select("public-earnings-setting").hidden = !publisher?.profileUrl && !publisher?.enabled;
-  if (!publisher) return;
-  const link = select<HTMLAnchorElement>("local-agent-profile");
-  link.hidden = !publisher.profileUrl;
-  if (publisher.profileUrl) link.href = publisher.profileUrl;
-  const toggle = select<HTMLButtonElement>("public-earnings-toggle");
-  toggle.hidden = !publisher.eligible && !publisher.enabled;
-  toggle.textContent = publisher.enabled ? "Hide public earnings" : "Show public earnings";
-  select("public-earnings-description").textContent = !publisher.eligible
-    ? "Set a published local endpoint’s payout to your agent’s spending wallet to show earnings."
-    : "Share settled local sales, x402 supplier spend, and related transaction links on your agent profile.";
+  select("public-agent-profile").hidden = !publisher?.profileUrl;
+  if (publisher?.profileUrl) select<HTMLAnchorElement>("local-agent-profile").href = publisher.profileUrl;
 }
 
 async function showSettings(resetBudget = false) {
@@ -635,12 +626,6 @@ async function showShares(scroll = false) {
 if ("dashboard" in document.body.dataset) {
   bindFunding();
   select<HTMLButtonElement>("earnings-refresh").onclick = () => void showEarnings();
-  const publicEarnings = select<HTMLButtonElement>("public-earnings-toggle");
-  publicEarnings.onclick = () => void run(async () => {
-    settings.localPublisher = await request<Settings["localPublisher"]>("/agent/earnings/publication", { enabled: !settings.localPublisher.enabled });
-    renderLocalPublisher(settings.localPublisher);
-    feedback(settings.localPublisher.enabled ? "Earnings are public." : "Earnings are private.", "success");
-  }, publicEarnings);
   void showEarnings();
   select<HTMLButtonElement>("shares-refresh").onclick = () => void run(async () => {
     await Promise.all([showShares(), showSettings()]);
