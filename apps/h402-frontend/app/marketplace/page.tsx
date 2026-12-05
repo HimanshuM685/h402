@@ -7,6 +7,8 @@ import { MerchantMark } from "../../components/merchant-mark";
 import { CatalogFilterForm } from "../../components/catalog-filter-form";
 import { AuditTrail } from "../../components/audit-trail";
 import { getAudit } from "../../lib/audit";
+import { LiveActivity } from "../../components/live-activity";
+import { getActivity } from "../../lib/activity";
 import { bazaarUrl, getBazaarCatalog } from "../../lib/bazaar";
 import {
   catalogHref, comparePrices, endpointTitle, getCatalog, groupMerchants, listingPrice, matchesSearch,
@@ -58,7 +60,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
   const requestedPage = typeof params.page === "string" && /^\d{1,7}$/.test(params.page) ? Number(params.page) : 1;
   const filters: CatalogFilters = { view, q, method, wallet, sort, network };
 
-  const [local, bazaar, audit] = await Promise.all([getCatalog(), getBazaarCatalog(), getAudit()]);
+  const [local, bazaar, audit, activity] = await Promise.all([getCatalog(), getBazaarCatalog(), getAudit(), getActivity()]);
   const catalog = mergeCatalog(bazaar.listings, local ?? []);
   const available = local !== null || bazaar.available;
   const merchants = groupMerchants(catalog);
@@ -182,6 +184,8 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
             )}
           </div>
         </section>
+
+        <LiveActivity activity={activity} />
       </main>
       <footer className="directory-footer"><Link href="/">h4o2</Link><span>Hedera for You 2</span></footer>
     </div>
