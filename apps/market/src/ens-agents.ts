@@ -2,10 +2,11 @@
 import { sql } from "../../../packages/shared/src/db.ts";
 import { NETWORK, PUBLIC_URL, SITE_URL, USDC } from "../../../packages/shared/src/pins.ts";
 import { encodeAbiParameters, type Hex } from "viem";
+import { normalize } from "viem/ens";
 import { HEDERA_COIN_TYPE, HEDERA_EVM_CHAIN, PRICE_KEY, STATUS_KEY, type AgentView, ensChain, erc8004Registry, liveReaders, looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
-import { type RecordWrite, ensureName, ensureResolver, walletFrom, writeRecords } from "../../../packages/shared/src/ens-tx.ts";
+import { type RecordWrite, ensureName, ensureResolver, isRegistered, walletFrom, writeRecords } from "../../../packages/shared/src/ens-tx.ts";
 import { accountsKey, consentTypedData, encodeAccounts, proofKey, verifyConsent } from "../../../packages/shared/src/ensip28.ts";
-import { nameRefusal } from "../../../packages/shared/src/buy-by-name.ts";
+import { nameRefusal, pickRoute } from "../../../packages/shared/src/buy-by-name.ts";
 import { PolicyError } from "./policy.ts";
 import { encodeEntry, hederaLongZero } from "../../../packages/shared/src/erc7930.ts";
 import { mirror } from "../../../packages/shared/src/mirror.ts";
@@ -26,10 +27,18 @@ export async function aliasOf(accountId: string) {
   return evm && !/^0x0{24}/.test(evm) ? evm : null; // long-zero form means no alias
 }
 
-/** Active h402-verified listings paid to `accountId`. */
-const listingsOf = (accountId: string) => sql`SELECT l.method, l.url, l.description, l.display_name, l.input_schema, l.price_atomic,
-  m.name AS merchant FROM listings l JOIN merchants m ON m.id = l.merchant_id
-  WHERE l.pay_to = ${accountId} AND l.status = 'active' AND l.source = 'h402' ORDER BY l.id`;
+/**
+ * Active h402-verified listings paid to `accountId` from the merchant that owns its name: the one recorded on the name,
+ * else the first merchant to list that payee. pay_to is only what a merchant's own quote claims, so another merchant
+ * quoting the same account must not add routes to the name.
+ * ponytail: before a name exists, the first lister wins; it still cannot get Verified without the payee key's consent.
+ */
+const listingsOf = (accountId: string) => sql`SELECT l.id::text AS id, l.method, l.url, l.description, l.display_name, l.input_schema,
+  l.price_atomic, m.name AS merchant FROM listings l JOIN merchants m ON m.id = l.merchant_id
+  WHERE l.pay_to = ${accountId} AND l.status = 'active' AND l.source = 'h402'
+    AND l.merchant_id = coalesce((SELECT merchant_id FROM ens_names WHERE pay_to = ${accountId}),
+      (SELECT merchant_id FROM listings WHERE pay_to = ${accountId} AND status = 'active' AND source = 'h402' ORDER BY id LIMIT 1))
+  ORDER BY l.id`;
 
 /** ENSIP-26 agent-context: Markdown plus one JSON block. Price is left out (it lives in com.h402.price-usd). */
 export async function agentContext(accountId: string) {
@@ -102,86 +111,127 @@ export async function registrationFile(label: string) {
 
 type Route = { id: string; method: string; url: string };
 export type ServiceDeps = {
-  resolve(name: string, agentId: string | null): Promise<AgentView>;
+  resolve(name: string): Promise<AgentView>;
   routes(accountId: string): Promise<Route[]>;
-  agentId(name: string): Promise<string | null>;
 };
 const liveDeps: ServiceDeps = {
-  resolve: (name, agentId) => resolveAgentCached(name, { agentId, fresh: true }),
-  routes: accountId => sql`SELECT id::text AS id, method, url FROM listings
-    WHERE pay_to = ${accountId} AND status = 'active' AND source = 'h402' ORDER BY id` as unknown as Promise<Route[]>,
-  agentId: async name => (await sql`SELECT agent_id FROM ens_names WHERE name = ${name}`)[0]?.agent_id ?? null,
+  // No agentId: paying needs forward, mirror and consent, not the ERC-8004 link.
+  resolve: name => resolveAgentCached(name, { fresh: true }),
+  routes: accountId => listingsOf(accountId) as unknown as Promise<Route[]>,
 };
+
+/** ENSIP-15 normalized name, or a bad_input refusal. */
+export function ensName(s: string) {
+  try { return normalize(s.trim().toLowerCase()); } catch { throw new PolicyError("bad_input", `${s} is not a valid ENS name`); }
+}
 
 /**
  * A serviceId passes through. An ENS name is read live on chain and must be verified (name, Hedera account and the
- * account's ENSIP-28 consent agree) and active; then the route at `path` paid to that account is the service.
+ * account's ENSIP-28 consent agree) and active. The route comes from the name's on-chain agent-context and must be an
+ * active h402 listing of the name's own merchant, paid to that account.
  */
 export async function resolveService(service: string, path?: string, deps: ServiceDeps = liveDeps): Promise<{ serviceId: string; ensName?: string }> {
   const s = service.trim();
   if (!looksLikeEnsName(s)) return { serviceId: s };
-  const name = s.toLowerCase();
-  const agent = await deps.resolve(name, await deps.agentId(name));
+  const agent = await deps.resolve(ensName(s));
   const refusal = nameRefusal(agent);
   if (refusal) throw new PolicyError(refusal.code, refusal.message);
-  const routes = await deps.routes(agent.accountId!);
-  const paths = routes.map(r => new URL(r.url).pathname);
-  const hit = path ? routes.find(r => new URL(r.url).pathname === path) : routes.length === 1 ? routes[0] : undefined;
-  if (!hit) throw new PolicyError("not_found", !routes.length ? `${agent.name} has no active h402 listing`
-    : path ? `${agent.name} does not sell ${path}; it sells ${paths.join(", ")}` : `${agent.name} sells ${paths.join(", ")}; pass path`);
+  let route: { method: string; url: string };
+  try { route = pickRoute(agent, path); } catch (e) { throw new PolicyError("not_found", (e as Error).message); }
+  const hit = (await deps.routes(agent.accountId!)).find(r => r.url === route.url && r.method.toUpperCase() === route.method);
+  if (!hit) throw new PolicyError("not_found", `${agent.name} lists ${route.method} ${route.url}, but that is not an active h402 listing of the name's merchant`);
   return { serviceId: hit.id, ensName: agent.name };
+}
+
+/** Listing ids a name could have been paid through (DB only), for replaying a settled purchase while the chain is unreachable. */
+export async function replayCandidates(service: string, path?: string): Promise<string[]> {
+  const [row] = await sql`SELECT pay_to FROM ens_names WHERE name = ${ensName(service)}`;
+  if (!row) return [];
+  const routes = await listingsOf(row.pay_to);
+  return routes.filter(r => !path || new URL(r.url).pathname === path).map(r => r.id as string);
 }
 
 // ---- Automatic merchant names ----------------------------------------------------------------------------------
 
 /** Names can be written only when the operator key and parent are configured. */
 export const canSpawn = () => !!process.env.ENS_OPERATOR_KEY && !!process.env.ENS_PARENT_NAME?.trim();
+const dailyCap = () => {
+  const n = Number.parseInt(process.env.ENS_SPAWN_DAILY_CAP ?? "", 10);
+  return Number.isFinite(n) && n >= 0 ? n : 5;
+};
+
+// Every ENS_OPERATOR_KEY transaction goes through one queue, so two writers never take the same nonce.
+let opChain: Promise<unknown> = Promise.resolve();
+export function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = opChain.then(fn, fn);
+  opChain = run.catch(() => undefined);
+  return run;
+}
+
+/** The first of `base`, `base-<listingId>` that is free both in ens_names and on chain. Never write to someone else's name. */
+async function freeLabel(base: string, listingId: string) {
+  for (const label of [base, `${base.slice(0, 31 - listingId.length).replace(/-+$/, "")}-${listingId}`]) {
+    const [taken] = await sql`SELECT 1 FROM ens_names WHERE label = ${label}`;
+    if (!taken && !(await isRegistered(`${label}.${parentName()}`))) return label;
+  }
+  throw new Error(`labels ${base} and ${base}-${listingId} are both taken`);
+}
 
 /**
  * Give the Hedera account `payTo` (an active h402 listing's payee) the name <slug>.<parent>, or refresh its records.
- * The name resolves at once; it reads Verified only after the account signs ENSIP-28 consent (consentRecords).
+ * The name resolves at once; it reads Verified only after the account signs ENSIP-28 consent (saveConsent).
  */
 export async function spawnName(payTo: string) {
-  const [l] = await sql`SELECT l.id, l.pay_to, l.display_name, m.name AS merchant FROM listings l JOIN merchants m ON m.id = l.merchant_id
+  const [l] = await sql`SELECT l.id::text AS id, l.merchant_id, l.display_name, m.name AS merchant FROM listings l JOIN merchants m ON m.id = l.merchant_id
     WHERE l.pay_to = ${payTo} AND l.status = 'active' AND l.source = 'h402' ORDER BY l.id LIMIT 1`;
   if (!l) throw new Error(`${payTo} has no active h402-verified listing`);
-  const op = walletFrom("ENS_OPERATOR_KEY");
   const [known] = await sql`SELECT * FROM ens_names WHERE pay_to = ${payTo}`;
-  const resolver = known?.resolver ?? await ensureResolver(op);
+  const alias = await aliasOf(payTo);
   let name: string, label: string;
   if (known) ({ name, label } = known);
   else {
-    const cap = Number(process.env.ENS_SPAWN_DAILY_CAP ?? 5);
+    // Cheap checks first: no gas or cap slot for a payee that could never be verified.
+    if (!alias) throw new Error("the payee has no EVM alias, so its name could never be Verified; use an ECDSA Hedera account as payTo");
+    const cap = dailyCap();
     const [{ n }] = await sql`SELECT count(*)::int AS n FROM ens_names WHERE created_at > now() - interval '1 day'`;
-    if (n >= cap) throw new Error(`ENS_SPAWN_DAILY_CAP (${cap}) reached`);
-    label = slug(l.display_name || l.merchant) || `listing-${l.id}`;
-    const [taken] = await sql`SELECT 1 FROM ens_names WHERE label = ${label}`;
-    if (taken) label = `${label.slice(0, 32 - String(l.id).length - 1)}-${l.id}`;
+    if (n >= cap) throw new Error(`the daily limit of ${cap} new names is reached; it is retried when you check GET /merchant/ens`);
+    label = await freeLabel(slug(l.display_name || l.merchant) || `listing-${l.id}`, l.id);
     name = `${label}.${parentName()}`;
   }
-  await ensureName(op, name, resolver);
-  const alias = await aliasOf(payTo);
-  if (!alias) console.warn(`ens: ${payTo} has no EVM alias; ${name} gets records but no address (cannot be verified)`);
-  // Status belongs to the merchant after the first write: never overwrite it on a refresh.
-  const writes = (await agentRecords(payTo, alias)).filter(w => known?.status !== "active" || !(w.type === "text" && w.key === STATUS_KEY));
-  await writeRecords(op, name, resolver, writes);
-  await sql`INSERT INTO ens_names (pay_to, label, name, resolver, status) VALUES (${payTo}, ${label}, ${name}, ${resolver}, 'active')
-    ON CONFLICT (pay_to) DO UPDATE SET status = 'active'`;
-  console.log(`ens: ${name} -> ${payTo}`);
-  return name;
+  return serial(async () => {
+    const op = walletFrom("ENS_OPERATOR_KEY");
+    const resolver = known?.resolver ?? await ensureResolver(op);
+    await ensureName(op, name, resolver);
+    // Status belongs to the merchant after the first write: never overwrite it on a refresh.
+    const writes = (await agentRecords(payTo, alias)).filter(w => !known || !(w.type === "text" && w.key === STATUS_KEY));
+    await writeRecords(op, name, resolver, writes);
+    await sql`INSERT INTO ens_names (pay_to, label, name, resolver, status, merchant_id) VALUES (${payTo}, ${label}, ${name}, ${resolver}, 'active', ${l.merchant_id})
+      ON CONFLICT (pay_to) DO UPDATE SET merchant_id = coalesce(ens_names.merchant_id, excluded.merchant_id)`;
+    console.log(`ens: ${name} -> ${payTo}`);
+    return name;
+  });
 }
 
-// ponytail: in-process serial queue, no DB polling. A crash mid-spawn is retried only by the next boot backfill or
-// `pnpm ens:spawn`; move to the outbox if names must survive restarts exactly once.
-let chain = Promise.resolve();
-const queued = new Set<string>();
+// Only the market process spawns (enableSpawns at boot): scripts that activate listings (bootstrap verify) exit right
+// after, and would race the market for the same payees.
+// ponytail: in-process queue, no DB polling. A crash mid-spawn is retried by the next boot backfill, the merchant's
+// next GET /merchant/ens, or `pnpm ens:spawn`; move to the outbox if names must survive restarts exactly once.
+let spawnsEnabled = false;
+export const enableSpawns = () => { spawnsEnabled = true; };
+const pending = new Set<string>(), again = new Set<string>();
+const spawnErrors = new Map<string, string>();
+/** Name the payee, or refresh its records (agent-context lists every route) after another listing is verified. */
 export function queueSpawn(payTo: string) {
-  if (!canSpawn() || queued.has(payTo)) return;
-  queued.add(payTo);
-  chain = chain.then(async () => {
-    const [has] = await sql`SELECT 1 FROM ens_names WHERE pay_to = ${payTo} AND status <> 'retired'`;
-    if (!has) await spawnName(payTo);
-  }).catch(e => console.warn(`ens spawn ${payTo}:`, (e as Error).message)).finally(() => queued.delete(payTo));
+  if (!spawnsEnabled || !canSpawn()) return;
+  if (pending.has(payTo)) { again.add(payTo); return; } // the running spawn may have read the listings too early: run once more
+  pending.add(payTo);
+  spawnName(payTo).then(() => spawnErrors.delete(payTo), e => {
+    spawnErrors.set(payTo, (e as Error).message);
+    console.warn(`ens spawn ${payTo}:`, (e as Error).message);
+  }).finally(() => {
+    pending.delete(payTo);
+    if (again.delete(payTo)) queueSpawn(payTo);
+  });
 }
 
 /** Boot backfill (one query, not a poll): name every active h402 payee that has none yet. */
@@ -196,18 +246,32 @@ export async function backfillNames() {
 
 export const CONSENT_DAYS = 90;
 
+/** The merchant's own name row (bound by merchant_id, not by a shared payTo). */
+async function nameOf(merchantId: string | number) {
+  const [row] = await sql`SELECT name, status, pay_to, resolver FROM ens_names WHERE merchant_id = ${merchantId} AND status <> 'retired' LIMIT 1`;
+  return row;
+}
+
 /** The merchant's name and what to sign. bigint fields are decimal strings so the payload survives JSON. */
 export async function merchantEns(merchantId: string | number) {
-  const [row] = await sql`SELECT e.name, e.status, e.pay_to FROM listings l JOIN ens_names e ON e.pay_to = l.pay_to
-    WHERE l.merchant_id = ${merchantId} AND l.status = 'active' AND e.status <> 'retired' ORDER BY l.id LIMIT 1`;
-  if (!row) return { name: null, message: canSpawn() ? "No name yet: one is created after your first listing is verified." : "Automatic ENS names are off on this server." };
+  const row = await nameOf(merchantId);
+  if (!row) {
+    if (!canSpawn()) return { name: null, message: "Automatic ENS names are off on this server." };
+    const [l] = await sql`SELECT pay_to FROM listings WHERE merchant_id = ${merchantId} AND status = 'active' AND source = 'h402' ORDER BY id LIMIT 1`;
+    if (!l) return { name: null, message: "No name yet: one is created after your first listing is verified." };
+    queueSpawn(l.pay_to); // retry a spawn that hit the daily cap or failed
+    const why = spawnErrors.get(l.pay_to);
+    return { name: null, message: why ? `No name yet: ${why}.` : "Your name is being created. Check again in a minute." };
+  }
   const alias = await aliasOf(row.pay_to);
   if (!alias) return { name: row.name, accountId: row.pay_to, verified: false, message: "Your payee needs an ECDSA Hedera account with an EVM alias to sign consent." };
-  const agent = await resolveAgentCached(row.name, { fresh: true });
+  const agent = await resolveAgentCached(row.name);
   const expiresAt = BigInt(Math.floor(Date.now() / 1000) + CONSENT_DAYS * 86400);
   const typed = consentTypedData(row.name, HEDERA_EVM_CHAIN, alias, expiresAt, ensChain().id);
   return {
     name: row.name, accountId: row.pay_to, alias, status: row.status, verified: agent.verified,
+    // Expiry of the published proof (unix seconds), so the merchant can renew with pnpm ens:consent before it lapses.
+    consentExpiresAt: agent.accounts.find(a => a.address === alias && a.consent === "valid")?.expiresAt ?? null,
     expiresAt: expiresAt.toString(), recordsChainId: ensChain().id,
     typedData: JSON.parse(JSON.stringify(typed, (_k, v) => typeof v === "bigint" ? v.toString() : v)),
   };
@@ -215,18 +279,22 @@ export async function merchantEns(merchantId: string | number) {
 
 /** Check a consent signature locally, then have the operator publish it on the name. */
 export async function saveConsent(merchantId: string | number, signature: Hex, expiresAt: string) {
-  const info = await merchantEns(merchantId);
-  if (!info.name || !("alias" in info) || !info.alias) throw Object.assign(new Error(info.message ?? "No ENS name to sign for."), { status: 409 });
   if (!canSpawn()) throw Object.assign(new Error("Automatic ENS names are off on this server."), { status: 503 });
+  const row = await nameOf(merchantId);
+  if (!row) throw Object.assign(new Error("No ENS name to sign for yet: check GET /merchant/ens."), { status: 409 });
+  const alias = await aliasOf(row.pay_to);
+  if (!alias) throw Object.assign(new Error("Your payee needs an ECDSA Hedera account with an EVM alias to sign consent."), { status: 409 });
   const proof = encodeAbiParameters([{ type: "uint256" }, { type: "bytes" }], [BigInt(expiresAt), signature]);
-  const check = await verifyConsent({ name: info.name, accountChainId: HEDERA_EVM_CHAIN, account: info.alias, proof, recordsChainId: ensChain().id, hasCode: liveReaders.hasCode });
+  const check = await verifyConsent({ name: row.name, accountChainId: HEDERA_EVM_CHAIN, account: alias, proof, recordsChainId: ensChain().id, hasCode: liveReaders.hasCode });
   if (check.consent !== "valid") throw Object.assign(new Error(`Consent is ${check.consent}: sign the typedData from GET /merchant/ens with the payee account's key.`), { status: 400 });
-  const [row] = await sql`SELECT resolver FROM ens_names WHERE name = ${info.name}`;
+  // Never replace a published proof with one that expires sooner (an older, still-valid signature replayed).
+  const published = (await resolveAgentCached(row.name, { fresh: true })).accounts.find(a => a.address === alias && a.consent === "valid")?.expiresAt;
+  if (published && (check.expiresAt ?? 0) <= published) throw Object.assign(new Error("A consent that lasts as long or longer is already published."), { status: 409 });
   const writes: RecordWrite[] = [
-    { type: "data", key: accountsKey(HEDERA_EVM_CHAIN), value: encodeAccounts([info.alias]) },
+    { type: "data", key: accountsKey(HEDERA_EVM_CHAIN), value: encodeAccounts([alias]) },
     { type: "data", key: "accounts-chains", value: `0x${BigInt(HEDERA_EVM_CHAIN).toString(16).padStart(64, "0")}` },
-    { type: "data", key: proofKey(HEDERA_EVM_CHAIN, info.alias), value: proof },
+    { type: "data", key: proofKey(HEDERA_EVM_CHAIN, alias), value: proof },
   ];
-  await writeRecords(walletFrom("ENS_OPERATOR_KEY"), info.name, row.resolver, writes);
-  return { name: info.name, consent: "valid", expiresAt: check.expiresAt };
+  await serial(() => writeRecords(walletFrom("ENS_OPERATOR_KEY"), row.name, row.resolver, writes));
+  return { name: row.name, consent: "valid", expiresAt: check.expiresAt };
 }

@@ -24,7 +24,10 @@ export function pickRoute(agent: AgentView, path?: string) {
 }
 
 /** Why a name may not be paid yet, or null. Shared by the CLI and the MCP so both refuse with the same words. */
-export function nameRefusal(agent: AgentView): { code: "ens_unverified" | "ens_inactive"; message: string } | null {
+export function nameRefusal(agent: AgentView): { code: "ens_unverified" | "ens_inactive" | "ens_unavailable"; message: string } | null {
+  // A failed read is not a failed check: say the chain or mirror was unreachable, so the caller retries instead of distrusting the name.
+  const down = agent.warnings.find(w => /^(address|mirror)/.test(w) && w !== "no Hedera account has this EVM alias");
+  if (down && (!agent.checks.forward || !agent.checks.mirror)) return { code: "ens_unavailable", message: `could not check ${agent.name} right now (${down}); retry shortly` };
   if (!agent.checks.forward) return { code: "ens_unverified", message: `${agent.name} does not resolve to an address` };
   if (!agent.checks.mirror) return { code: "ens_unverified", message: `no Hedera account carries ${agent.name}'s address ${agent.alias}` };
   if (!agent.checks.consent) return { code: "ens_unverified", message: `${agent.accountId} has no valid ENSIP-28 consent on ${agent.name}` };

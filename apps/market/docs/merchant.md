@@ -12,7 +12,7 @@ Do not include merchant credentials in a listing, client prompt, or public metad
 
 ## Your ENS name
 
-After verification, h402 names the payout account `<slug>.<parent>.eth` on Sepolia. It reads Unverified until the payout key signs ENSIP-28 consent. The owner runs `MERCHANT_TOKEN=… HEDERA_KEY=<payout ECDSA key> pnpm ens:consent` on their own machine, or signs the typed data from `GET /merchant/ens` and posts it to `/merchant/ens/consent`. Never ask for or handle the key yourself. A verified name can be paid with `call_service` `service: "<name>"`.
+After verification, h402 names the payout account `<slug>.<parent>.eth` on Sepolia. It reads Unverified until the payout key signs ENSIP-28 consent. The owner runs `MERCHANT_TOKEN=… HEDERA_KEY=<payout ECDSA key> pnpm ens:consent` on their own machine, or signs the typed data from `GET /merchant/ens` and posts it to `/merchant/ens/consent`. Never ask for or handle the key yourself. Consent lasts 90 days: run `pnpm ens:consent` again to renew it (`consentExpiresAt` in `GET /merchant/ens`). A verified name can be paid with `call_service` `service: "<name>"`. Only routes listed in the name's on-chain `agent-context` can be paid by name.
 
 ## Share an API running on the user's own computer
 

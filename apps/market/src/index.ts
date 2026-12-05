@@ -13,11 +13,11 @@ import { mountOAuth } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
 import { perIp } from "./limit.ts";
 import { assertPublicHttps, merchantText } from "./net.ts";
-import { callService, callUrl, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
+import { callByService, callUrl, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 import { normalize } from "viem/ens";
-import { backfillNames, merchantEns, registrationFile, resolveService, saveConsent } from "./ens-agents.ts";
+import { backfillNames, enableSpawns, merchantEns, registrationFile, saveConsent } from "./ens-agents.ts";
 
 const app = express();
 app.disable("x-powered-by");
@@ -50,7 +50,7 @@ const wrap = (fn: Handler) => (req: express.Request, res: express.Response) =>
     .then(r => { if (!res.headersSent) res.json(r); })
     .catch(e => {
       const status = (e as { status?: unknown } | null)?.status;
-      if (typeof status === "number" && (status >= 400 && status < 500 || status === 502)) return void res.status(status).json({ error: (e as Error).message });
+      if (typeof status === "number" && (status >= 400 && status < 500 || status === 502 || status === 503)) return void res.status(status).json({ error: (e as Error).message });
       console.error(`${req.method} ${req.path} failed:`, e instanceof Error ? e.stack : e);
       res.status(500).json({ error: "h402 could not complete the request. Try again." });
     });
@@ -76,8 +76,9 @@ app.post("/merchant/verify", merchantLimit, wrap(async req => {
   return verifyMerchant(merchant);
 }));
 // The merchant's ENS name, and the ENSIP-28 consent its payee key signs to make the name Verified.
-app.get("/merchant/ens", wrap(async req => merchantEns((await merchantAuth(req)).id)));
-app.post("/merchant/ens/consent", merchantLimit, wrap(async req => {
+// Each read resolves the name on chain, so it has its own limit; consent has its own bucket, apart from register/verify.
+app.get("/merchant/ens", perIp(30, 60_000), wrap(async req => merchantEns((await merchantAuth(req)).id)));
+app.post("/merchant/ens/consent", perIp(10, 3_600_000, "Too many consent attempts from this address. Try again in an hour."), wrap(async req => {
   const merchant = await merchantAuth(req);
   const { signature, expiresAt } = req.body ?? {};
   if (!/^0x[0-9a-f]{130}$/i.test(String(signature)) || !/^\d{1,12}$/.test(String(expiresAt))) {
@@ -99,9 +100,8 @@ const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
 app.post("/api/call_service", agent(async req => {
   const profile = await agentAuth(req);
   // service may be a serviceId or a verified ENS name (+ path); service_id is the older field.
-  const { serviceId, ensName } = await resolveService(String(req.body.service ?? req.body.service_id ?? ""), req.body.path ? String(req.body.path) : undefined);
-  const out = await callService(profile, serviceId, req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key);
-  return ensName ? { ensName, serviceId, ...out } : out;
+  return callByService(profile, String(req.body.service ?? req.body.service_id ?? ""), req.body.path ? String(req.body.path) : undefined,
+    req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key);
 }));
 app.post("/api/call_url", agent(async req => callUrl(
   await agentAuth(req), String(req.body.url ?? ""), String(req.body.method ?? "POST"),
@@ -239,6 +239,7 @@ app.use((error: unknown, _req: express.Request, res: express.Response, next: exp
 await applySchema();
 app.listen(port, () => {
   console.log(`market on :${port}`);
+  enableSpawns();
   backfillNames().catch(e => console.warn("ens backfill:", (e as Error).message));
 });
 startHcsWorker();

@@ -13,6 +13,7 @@ import { PUBLIC_URL, SITE_URL, USDC, hashscanTx } from "../../../packages/shared
 import { bazaarOf, buildMemo, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { getActiveListing, listingMetadataHash, toAtomic, toUsd } from "./catalog.ts";
 import { identityStatus } from "./identity.ts";
+import { replayCandidates, resolveService } from "./ens-agents.ts";
 import { PolicyError, checkQuote, checkSigned } from "./policy.ts";
 
 export { knownFeePayers };
@@ -257,6 +258,24 @@ async function lockApproval(tx: TransactionSql, profile: Profile, listing: { id:
     FROM listings l WHERE l.id = ${listing.id} AND l.status = 'active' AND l.version = ${listing.version} FOR SHARE OF l`;
   if (!l) throw new PolicyError("not_found", "This listing changed or was removed. Search for it again.");
   requireNotBlocked(l.blocked);
+}
+
+/**
+ * call_service by serviceId or ENS name. A retry with the same idempotency_key gets its settled receipt even when the
+ * name cannot be checked or paid right now (chain down, name paused): the earlier purchase already passed the checks.
+ */
+export async function callByService(p: Profile, service: string, path: string | undefined, input: unknown, maxPriceUsd: number, idempotencyKey?: string) {
+  let target: { serviceId: string; ensName?: string };
+  try { target = await resolveService(service, path); }
+  catch (e) {
+    if (!(e instanceof PolicyError) || !e.code.startsWith("ens_") || !idempotencyKey) throw e;
+    const ids = (await replayCandidates(service, path)).map(l => purchaseIdFor(p.id, l, input, idempotencyKey));
+    const [prev] = ids.length ? await sql`SELECT * FROM purchases WHERE id = ANY(${ids}) AND state = 'settled' LIMIT 1` : [];
+    if (!prev) throw e;
+    return { serviceId: String(prev.listing_id), ...done(prev, "already paid; no second charge") };
+  }
+  const out = await callService(p, target.serviceId, input, maxPriceUsd, idempotencyKey);
+  return target.ensName ? { ensName: target.ensName, serviceId: target.serviceId, ...out } : out;
 }
 
 export async function callService(p: Profile, serviceId: string, input: unknown, maxPriceUsd: number, idempotencyKey?: string) {

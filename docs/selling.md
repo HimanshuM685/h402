@@ -91,15 +91,15 @@ h402 imports every Hedera testnet USDC endpoint in the Bazaar as an unverified l
 
 ## An ENS name for your listing
 
-Once your listing passes verification, h402 gives your payout account a name under its parent on Sepolia, such as `jokes.<parent>.eth` (up to `ENS_SPAWN_DAILY_CAP`, default 5 new names a day; the operator can retry with `pnpm ens:spawn <listingId>`). The name shows next to your listing at once, marked **Unverified**.
+Once your listing passes verification, h402 gives your payout account a name under its parent on Sepolia, such as `jokes.<parent>.eth` (up to `ENS_SPAWN_DAILY_CAP`, default 5 new names a day). If the limit was reached, checking `GET /merchant/ens` retries and says why; the operator can also run `pnpm ens:spawn <listingId>`. The name shows next to your listing at once, marked **Unverified**. It lists only your own verified routes. When you verify another route, the name's records are refreshed to include it. Another merchant whose quote names the same payout account cannot add routes to your name.
 
-To make it **Verified**, your payout account signs ENSIP-28 consent that the name may list it. Run this once from your own machine. The key never leaves it, and h402 checks the signature before publishing it:
+To make it **Verified**, your payout account signs ENSIP-28 consent that the name may list it. Run this from your own machine. The key never leaves it, and h402 checks the signature before publishing it:
 
 ```bash
 MERCHANT_TOKEN=<your merchant token> HEDERA_KEY=<payout account ECDSA key> pnpm ens:consent
 ```
 
-After that, agents can pay you by name (`call_service` with `service: "jokes.<parent>.eth"`), and your `/agents/<name>` page shows buyers how. `GET /merchant/ens` shows your name, whether it is verified, and the exact EIP-712 payload, if you prefer to sign with another wallet and `POST /merchant/ens/consent { signature, expiresAt }` yourself. Consent lasts 90 days. The payout account needs an ECDSA key with an EVM alias. An ED25519 account gets a name but cannot verify it.
+After that, agents can pay you by name (`call_service` with `service: "jokes.<parent>.eth"`), and your `/agents/<name>` page shows buyers how. `GET /merchant/ens` shows your name, whether it is verified, and the exact EIP-712 payload, if you prefer to sign with another wallet and `POST /merchant/ens/consent { signature, expiresAt }` yourself. Consent lasts 90 days. Run `pnpm ens:consent` again in the last 30 days to renew it, or at any time with `--renew`; `GET /merchant/ens` returns the current expiry as `consentExpiresAt`. A proof that would expire sooner than the published one is refused. The payout account needs an ECDSA key with an EVM alias. An ED25519 payout account gets no name, because it could never be verified.
 
 ## Checking it worked
 

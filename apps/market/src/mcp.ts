@@ -13,11 +13,10 @@ import { publicCors } from "../../../packages/shared/src/headers.ts";
 import { PUBLIC_URL, SITE_URL } from "../../../packages/shared/src/pins.ts";
 import { logoPath } from "./brand.ts";
 import { discoverFacilitatorServices } from "./discovery.ts";
-import { resolveService } from "./ens-agents.ts";
 import { fundingInput, fundingStatus, requestFunding } from "./funding.ts";
 import { agentUrl, oauthProfile, resourceMetadataUrl, walletProjectId } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
-import { agentReceipts, callService, profileByToken, walletIssuer, walletStatus, type Profile } from "./signer.ts";
+import { agentReceipts, callByService, profileByToken, walletIssuer, walletStatus, type Profile } from "./signer.ts";
 
 const topics = ["buyer", "merchant", "facilitator"] as const;
 const docs = {
@@ -143,9 +142,7 @@ function registerWalletTools(s: McpServer, profile: Profile) {
   }, safe(async ({ service, path, service_id, input, max_price, idempotency_key }) => {
     const target = service ?? service_id;
     if (!target) throw new PolicyError("bad_input", "pass service (a serviceId or ENS name)");
-    const { serviceId, ensName } = await resolveService(target, path);
-    const out = await callService(profile, serviceId, input, max_price, idempotency_key);
-    return ensName ? { ensName, serviceId, ...out } : out;
+    return callByService(profile, target, path, input, max_price, idempotency_key);
   }));
 
   s.registerTool("wallet_status", {
