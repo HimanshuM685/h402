@@ -6,6 +6,14 @@ import { PrivateKey } from "@hiero-ledger/sdk";
 import { dnsEncode, ensChain, ensClient, liveReaders } from "./ens.ts";
 
 /** A Sepolia wallet for the key in env var `keyEnv`. Hedera ECDSA keys (DER or raw hex) work too: same secp256k1 key. */
+/** h402's own agent names: label -> the Hedera account and key env vars, and the resolver salt. One list for every ens:* script. */
+export const ENS_AGENTS = new Map([
+  ["report", { idEnv: "REPORT_ID", keyEnv: "REPORT_KEY", salt: "1" }],
+  ["supplier", { idEnv: "SUPPLIER_ID", keyEnv: "SUPPLIER_KEY", salt: "2" }],
+  ["quote", { idEnv: "QUOTE_ID", keyEnv: "QUOTE_KEY", salt: "3" }],
+]);
+export const ENS_AGENT_LABELS = [...ENS_AGENTS.keys()].join("|");
+
 export function rawKey(keyEnv: string): Hex {
   const raw = process.env[keyEnv];
   if (!raw) throw new Error(`${keyEnv} is not set`);

@@ -127,6 +127,29 @@ describe("package pipeline", () => {
     expect(out.citations[0]).toMatchObject({ source: "https://app.uniswap.org/swap?chain=base", heading: "Uniswap quote" });
   });
 
+  it("keeps a quote supplier pinned by listing id without a URL, and books name that listing", async () => {
+    vi.stubEnv("PACKAGE_QUOTE_SERVICE_ID", "42");
+    vi.stubEnv("PACKAGE_QUOTE_URL", "");
+    vi.stubEnv("DOMAIN", "");
+    try {
+      const { packageSuppliers } = await import("../apps/report-agent/src/config.ts");
+      expect(packageSuppliers().find(s => s.id === "quote")).toMatchObject({ serviceId: "42", url: "" });
+    } finally { vi.unstubAllEnvs(); }
+    const steps: string[] = [], inputs: any[] = [];
+    const marketBuy = buyWith(steps, inputs, () => ({
+      result: { routing: "CLASSIC", amountOut: "1", appUrl: "https://app.uniswap.org/swap" },
+      receipt: { amountUsd: 0.01, transactionId: "0.0.1@5", hashscanUrl: "https://hashscan.io/t/5" },
+    }));
+    const pinned = withQuote.map(s => s.id === "quote" ? { ...s, url: "", serviceId: "42" } : s);
+    const out = await runPackageJob("What is the price of 1 ETH in USDC?", "pay-q2", {
+      marketBuy, listSuppliers: () => pinned, chatFn, accountId: "0.0.1",
+      revenueUsd: 0.10, supplyBudget: 0.095, inferenceReserveUsd: 0.005,
+      save: async () => {}, logInference: async () => {},
+    });
+    expect(marketBuy.mock.calls[2][0]).toMatchObject({ serviceId: "42", url: undefined });
+    expect(out.books.inputs[2]).toMatchObject({ step: "quote", endpoint: "listing:42" });
+  });
+
   it("notes a failed quote and still writes the report", async () => {
     const steps: string[] = [];
     const marketBuy = buyWith(steps, [], () => { throw new Error("market /api/call_url: quote agent down"); });

@@ -9,7 +9,7 @@ import { HEDERA_EVM_CHAIN, PRICE_KEY, STATUS_KEY, ensChain, ensClient, erc8004Re
 import { registryKey } from "../packages/shared/src/erc7930.ts";
 import { accountsKey, encodeAccounts, proofKey, signConsent } from "../packages/shared/src/ensip28.ts";
 import { agentRecords, aliasOf, parentName } from "../apps/market/src/ens-agents.ts";
-import { type RecordWrite, canSetText, ensureName, ensureSubregistry, ensureResolver, rawKey, resolverAbi, sameAddr, send, textSetter, walletFrom, writeRecords } from "../packages/shared/src/ens-tx.ts";
+import { ENS_AGENTS, type RecordWrite, canSetText, ensureName, ensureSubregistry, ensureResolver, rawKey, resolverAbi, sameAddr, send, textSetter, walletFrom, writeRecords } from "../packages/shared/src/ens-tx.ts";
 
 const parent = parentName();
 const op = walletFrom("ENS_OPERATOR_KEY");
@@ -18,11 +18,7 @@ const chainId = ensChain().id;
 const CONSENT_DAYS = 90;
 
 // Each agent gets its own resolver: EAC roles are per resolver instance, so a delegated key stays scoped to one name.
-const agents = [
-  { label: "report", idEnv: "REPORT_ID", keyEnv: "REPORT_KEY", salt: "1", delegated: [STATUS_KEY, PRICE_KEY], price: true },
-  { label: "supplier", idEnv: "SUPPLIER_ID", keyEnv: "SUPPLIER_KEY", salt: "2", delegated: [STATUS_KEY, PRICE_KEY], price: true },
-  { label: "quote", idEnv: "QUOTE_ID", keyEnv: "QUOTE_KEY", salt: "3", delegated: [STATUS_KEY, PRICE_KEY], price: true },
-];
+const agents = [...ENS_AGENTS].map(([label, a]) => ({ label, ...a, delegated: [STATUS_KEY, PRICE_KEY], price: true }));
 
 async function setup() {
   await ensureSubregistry(op, parent);

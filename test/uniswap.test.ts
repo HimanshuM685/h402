@@ -59,6 +59,14 @@ describe("uniswap quote client", () => {
       .rejects.toThrow(/CLASSIC/);
   });
 
+  it("refuses ETH<->WETH before calling Uniswap (it answers WRAP/UNWRAP, not a quote)", async () => {
+    let called = false;
+    const spy = (async () => { called = true; return new Response("{}"); }) as typeof fetch;
+    await expect(uniswapQuote({ tokenIn: "ETH", tokenOut: "WETH", amount: "1" }, { apiKey: "k", fetchFn: spy })).rejects.toMatchObject({ status: 422 });
+    expect(() => resolveQuote({ tokenIn: "0x4200000000000000000000000000000000000006", tokenOut: "eth", amount: "1" })).toThrow(/wrap/);
+    expect(called).toBe(false);
+  });
+
   it("resolves testnets and raw addresses", () => {
     const r = resolveQuote({ chain: "sepolia", tokenIn: "USDC", tokenOut: "0x1111111111111111111111111111111111111111", amount: "5", type: "EXACT_OUTPUT" });
     expect(r.chain.id).toBe(11155111);
@@ -77,6 +85,7 @@ describe("topicToQuote", () => {
     expect(topicToQuote("How does x402 settle on Hedera?")).toBeNull();
     expect(topicToQuote("We moved 1 ETH to USDC last year")).toBeNull();
     expect(topicToQuote("price of 1 USDC in USDC")).toBeNull();
+    expect(topicToQuote("price of 1 ETH in WETH")).toBeNull();
     expect(topicToQuote("price of 1.1234567 USDC in ETH")).toBeNull();
   });
 });

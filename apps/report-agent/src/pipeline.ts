@@ -33,6 +33,9 @@ export type PipelineDeps = {
 
 type Passage = { source: string; heading?: string; text: string };
 
+// Books name what was bought: a pinned listing by its id (the configured URL may point elsewhere), else the URL.
+const endpointOf = (ep: { url: string; serviceId?: string }) => ep.serviceId ? `listing:${ep.serviceId}` : ep.url;
+
 const looksLikeJsShell = (text: string) => {
   const t = text.trim();
   if (t.length < 120) return true;
@@ -122,7 +125,7 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
       maxPrice: Math.min(ep.maxPriceUsd, left),
       idempotencyKey: `${jobId}:${step}`,
     });
-    const cost = costFromReceipt(step, ep.url, bought, note);
+    const cost = costFromReceipt(step, endpointOf(ep), bought, note);
     if (!(cost.amountUsd > 0) && bought.receipt) {
       // settlement_pending: reserve the max so we never overspend on the next call
       cost.amountUsd = Math.min(ep.maxPriceUsd, left);
@@ -179,7 +182,7 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
     } catch (e) {
       fetchFailed = true;
       inputs.push({
-        step: "fetch", endpoint: fetchEp.url, amountUsd: 0,
+        step: "fetch", endpoint: endpointOf(fetchEp), amountUsd: 0,
         note: `skipped/failed before or during pay: ${(e as Error).message}`,
       });
     }
@@ -199,13 +202,13 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
         usedBrowser = true;
       } catch (e) {
         inputs.push({
-          step: "browser", endpoint: browser.url, amountUsd: 0,
+          step: "browser", endpoint: endpointOf(browser), amountUsd: 0,
           note: `browser failed: ${(e as Error).message}`,
         });
       }
     } else {
       inputs.push({
-        step: "browser", endpoint: browser.url, amountUsd: 0,
+        step: "browser", endpoint: endpointOf(browser), amountUsd: 0,
         note: `needed but skipped: max $${browser.maxPriceUsd} > remaining $${left}`,
       });
     }
@@ -221,17 +224,17 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
         const got = await buy(quoteEp, quoteInput, "quote");
         const q = got.result ?? {};
         passages = [{
-          source: String(q.appUrl ?? quoteEp.url),
+          source: String(q.appUrl ?? endpointOf(quoteEp)),
           heading: "Uniswap quote",
           text: `Uniswap Trading API quote on ${q.chain ?? quoteInput.chain} (${q.routing ?? "CLASSIC"}): ${q.amountIn ?? quoteInput.amount} atomic ${quoteInput.tokenIn} `
             + `-> ${q.amountOut ?? "?"} atomic ${quoteInput.tokenOut}; price impact ${q.priceImpactPct ?? "n/a"}%; gas fee $${q.gasFeeUSD ?? "n/a"}; route ${q.routeString ?? "n/a"}.`,
         }, ...passages].slice(0, 8);
         usedQuote = true;
       } catch (e) {
-        inputs.push({ step: "quote", endpoint: quoteEp.url, amountUsd: 0, note: `quote skipped: ${(e as Error).message}` });
+        inputs.push({ step: "quote", endpoint: endpointOf(quoteEp), amountUsd: 0, note: `quote skipped: ${(e as Error).message}` });
       }
     } else {
-      inputs.push({ step: "quote", endpoint: quoteEp.url, amountUsd: 0, note: `quote skipped: max $${quoteEp.maxPriceUsd} > remaining $${left}` });
+      inputs.push({ step: "quote", endpoint: endpointOf(quoteEp), amountUsd: 0, note: `quote skipped: max $${quoteEp.maxPriceUsd} > remaining $${left}` });
     }
   }
 

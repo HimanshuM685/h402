@@ -32,7 +32,7 @@ To inspect a name first, call `resolve_agent`:
 
 ## Uniswap quotes
 
-`uniswap_quote` buys a Uniswap swap quote ($0.01) from h402's quote agent: `chain` (default `base`), `tokenIn`, `tokenOut` (ETH, WETH, USDC or a 0x address), `amount` in atomic units, optional `type`. It returns amounts, price impact, gas, route and a Uniswap app link, plus a receipt. Quotes only: nothing is swapped.
+`uniswap_quote` buys a Uniswap swap quote ($0.01) from h402's quote agent. The quote uses AMM pools only (V2, V3, V4, no UniswapX), so the Uniswap app link can show a better price for large trades. Inputs: `chain` (default `base`), `tokenIn`, `tokenOut` (ETH, WETH, USDC or a 0x address), `amount` in atomic units, optional `type`. It returns amounts, price impact, gas, route and a Uniswap app link, plus a receipt. Quotes only: nothing is swapped.
 
 ## Request a deposit
 

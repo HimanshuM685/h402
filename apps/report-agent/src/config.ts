@@ -80,7 +80,7 @@ export function supplyBudgetUsd(): number {
 export function packageSuppliers(): SupplierEndpoint[] {
   const ids = (["search", "fetch", "browser", "quote"] as const).filter(id => {
     if (id === "browser") return process.env.PACKAGE_BROWSER_ENABLED !== "0";
-    if (id === "quote") return process.env.PACKAGE_QUOTE_ENABLED !== "0" && !!quoteUrl();
+    if (id === "quote") return process.env.PACKAGE_QUOTE_ENABLED !== "0" && !!(quoteUrl() || opt("PACKAGE_QUOTE_SERVICE_ID"));
     return true;
   });
   return ids.map(id => {
@@ -88,7 +88,7 @@ export function packageSuppliers(): SupplierEndpoint[] {
     const prefix = `PACKAGE_${id.toUpperCase()}`;
     return {
       id,
-      url: id === "quote" ? quoteUrl()! : opt(`${prefix}_URL`) ?? d.url,
+      url: id === "quote" ? quoteUrl() ?? "" : opt(`${prefix}_URL`) ?? d.url, // empty only when pinned by serviceId
       method: ((opt(`${prefix}_METHOD`) ?? d.method).toUpperCase() as "GET" | "POST"),
       maxPriceUsd: num(opt(`${prefix}_MAX_USD`), d.maxPriceUsd),
       serviceId: opt(`${prefix}_SERVICE_ID`),

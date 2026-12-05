@@ -5,7 +5,8 @@ const NATIVE = "0x0000000000000000000000000000000000000000";
 // Placeholder swapper: a quote needs one, and we never build a swap from it. A plain address, not 0x…01 (a precompile).
 export const QUOTE_SWAPPER = "0x000000000000000000000000000000000000dEaD";
 // AMM pools only (Uniswap's equivalent of the old CLASSIC preference): UniswapX answers have none of the fields we sell.
-export const QUOTE_PROTOCOLS = ["V2", "V3", "V4"];
+// So a quote is the best AMM route, which can be worse than the Uniswap app's (it also routes through UniswapX).
+const QUOTE_PROTOCOLS: readonly string[] = Object.freeze(["V2", "V3", "V4"]);
 
 type Token = { address: string; decimals: number };
 type Chain = { id: number; slug: string; tokens: Record<string, Token> };
@@ -85,6 +86,11 @@ export function resolveQuote(input: unknown) {
   if (i.swapper !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(String(i.swapper))) throw bad("swapper must be a 0x address");
   const tIn = token(chain, i.tokenIn), tOut = token(chain, i.tokenOut);
   if (tIn.address.toLowerCase() === tOut.address.toLowerCase()) throw bad("tokenIn and tokenOut must differ");
+  // Uniswap answers ETH<->WETH with WRAP/UNWRAP routing, not an AMM quote: refuse before the paid upstream call.
+  const wethAddr = chain.tokens.WETH.address.toLowerCase();
+  if ([tIn.address.toLowerCase(), tOut.address.toLowerCase()].sort().join() === [NATIVE, wethAddr].sort().join()) {
+    throw bad("ETH and WETH wrap 1:1; no quote needed");
+  }
   return { chainName, chain, type, tokenIn: tIn, tokenOut: tOut, amount: i.amount, swapper: i.swapper ?? QUOTE_SWAPPER };
 }
 
@@ -175,6 +181,7 @@ export function topicToQuote(topic: string): QuoteInput | null {
   const chainName = onChain && CHAINS[onChain.toLowerCase()] ? onChain.toLowerCase() : DEFAULT_CHAIN;
   const t = CHAINS[chainName].tokens[from.toUpperCase()];
   if (from.toUpperCase() === to.toUpperCase()) return null;
+  if (/^W?ETH$/i.test(from) && /^W?ETH$/i.test(to)) return null; // wraps 1:1, nothing to quote
   const [w, f = ""] = num.split(".");
   if (f.length > t.decimals) return null;
   const amount = BigInt(w + f.padEnd(t.decimals, "0")).toString();

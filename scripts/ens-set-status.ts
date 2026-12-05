@@ -5,11 +5,11 @@ import { encodeFunctionData } from "viem";
 import { sql } from "../packages/shared/src/db.ts";
 import { STATUS_KEY } from "../packages/shared/src/ens.ts";
 import { dnsEncode } from "../packages/shared/src/ens.ts";
-import { canSetText, resolverAbi, send, walletFrom } from "../packages/shared/src/ens-tx.ts";
+import { ENS_AGENTS, ENS_AGENT_LABELS, canSetText, resolverAbi, send, walletFrom } from "../packages/shared/src/ens-tx.ts";
 
 const [label, arg] = process.argv.slice(2);
-const keyEnv = { report: "REPORT_KEY", supplier: "SUPPLIER_KEY", quote: "QUOTE_KEY" }[label as "report"];
-if (!keyEnv || !arg) throw new Error("usage: pnpm ens:status <report|supplier|quote> <active|paused|--try-context>");
+const keyEnv = ENS_AGENTS.get(label)?.keyEnv;
+if (!keyEnv || !arg) throw new Error(`usage: pnpm ens:status <${ENS_AGENT_LABELS}> <active|paused|--try-context>`);
 const [row] = await sql`SELECT name, resolver FROM ens_names WHERE label = ${label}`;
 await sql.end();
 if (!row) throw new Error(`no ens_names row for ${label}; run pnpm ens:setup first`);

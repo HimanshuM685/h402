@@ -137,7 +137,7 @@ export function buildServer(profile?: Profile) {
     }, async () => err(new PolicyError("sign_in_required",
       `This is the public read-only server. Connect ${PUBLIC_URL}/mcp (OAuth sign-in with a Hedera wallet) to pay for calls. Owner settings: ${agentUrl}`)));
     s.registerTool("uniswap_quote", {
-      description: `Uniswap swap quote (Trading API, CLASSIC routing; Base by default) sold by h402's quote agent for $${QUOTE_PRICE_USD.toFixed(2)} in Hedera testnet USDC. `
+      description: `Uniswap swap quote (Trading API, AMM pools V2/V3/V4 only, no UniswapX; Base by default) sold by h402's quote agent for $${QUOTE_PRICE_USD.toFixed(2)} in Hedera testnet USDC. `
         + "This public server cannot pay: it returns the input schema, price and how to buy.",
       inputSchema: quoteArgs,
       annotations: { readOnlyHint: true },
@@ -216,7 +216,7 @@ function registerWalletTools(s: McpServer, profile: Profile) {
   }));
 
   s.registerTool("uniswap_quote", {
-    description: `Buy a Uniswap swap quote (Trading API, CLASSIC routing; Base by default, also Ethereum, Unichain and Sepolia testnets) from h402's quote agent for $${QUOTE_PRICE_USD.toFixed(2)}, paid from your wallet like call_service. `
+    description: `Buy a Uniswap swap quote (Trading API, AMM pools V2/V3/V4 only, no UniswapX, so the app link can show a better price; Base by default, also Ethereum, Unichain and Sepolia testnets) from h402's quote agent for $${QUOTE_PRICE_USD.toFixed(2)}, paid from your wallet like call_service. `
       + "Returns amounts, price impact, gas estimate, route and a Uniswap app link, plus a receipt. Quotes only: nothing is swapped.",
     inputSchema: {
       ...quoteArgs,
