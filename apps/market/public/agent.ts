@@ -26,9 +26,12 @@ function connectWalletClient() {
     });
 }
 
+let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
 function feedback(message = "", kind: "info" | "error" | "success" = "info") {
   statusLine.dataset.kind = kind;
   statusLine.textContent = message;
+  clearTimeout(feedbackTimer); // the dashboard banner is sticky: success notes clear themselves
+  if (kind === "success") feedbackTimer = setTimeout(() => { if (statusLine.textContent === message) feedback(); }, 4_000);
 }
 
 async function request<T>(url: string, body?: object): Promise<T> {
@@ -181,7 +184,7 @@ type Settings = {
     identity: Awaited<ReturnType<typeof identityStatus>> | null;
     budget: { limitUsd: number; remainingUsd: number; spentUsd: number; reservedUsd: number } };
   blocked: { id: string; name: string | null; url: string; method: string }[];
-  receipts: { serviceId: string; receipt: { amountUsd: number; transactionId: string } }[];
+  receipts: { serviceId: string; name: string | null; settledAt: string; receipt: { amountUsd: number; transactionId: string } }[];
   connections: { id: string; name: string | null; callback: string; connectedAt: string }[];
 };
 let settings: Settings;
@@ -319,8 +322,17 @@ function action(label: string, title: string, onClick: () => Promise<void>) {
   button.type = "button";
   button.textContent = label;
   button.setAttribute("aria-label", `${label} ${title}`);
-  button.onclick = () => void run(onClick, button);
+  button.onclick = () => { const section = button.closest("section"); void run(onClick, button).then(() => keepFocus(section, title)); };
   return button;
+}
+
+// Lists re-render after an action, which drops focus: put it back on the same item's new button, or the section heading.
+function keepFocus(section: HTMLElement | null, title: string) {
+  if (!section || (document.activeElement && document.activeElement !== document.body)) return;
+  const next = [...section.querySelectorAll<HTMLElement>("button[aria-label]")].find(b => b.getAttribute("aria-label")!.endsWith(` ${title}`));
+  const heading = section.querySelector<HTMLElement>("h2");
+  if (!next && heading) heading.tabIndex = -1;
+  (next ?? heading)?.focus();
 }
 
 function markBlocked() {
@@ -354,8 +366,27 @@ function renderServices() {
 }
 
 async function showServices(query: string) {
-  listings = await request<Listing[]>(`/listings?q=${encodeURIComponent(query)}&limit=20`);
+  try { listings = await request<Listing[]>(`/listings?q=${encodeURIComponent(query)}&limit=20`); }
+  catch (error) { setList("services", [], "Couldn't load endpoints. Search again or reload."); throw error; }
   renderServices();
+}
+
+// One clear next step for a new agent: wallet, then money, then a cap.
+function renderNextStep(wallet: Settings["wallet"]) {
+  const line = select("next-step");
+  line.replaceChildren();
+  const step = !wallet.accountId ? "Next: create your spending wallet below."
+    : wallet.balanceUsd === 0 ? "Next: fund your wallet. Use Fund from HashPack, or get testnet USDC from the "
+    : !wallet.budget.limitUsd ? "Next: set a spending cap so your agent can pay for calls." : "";
+  line.hidden = !step;
+  if (!step) return;
+  line.append(step);
+  if (wallet.accountId && wallet.balanceUsd === 0) {
+    const faucet = document.createElement("a");
+    faucet.href = "https://faucet.circle.com/";
+    faucet.textContent = "Circle faucet";
+    line.append(faucet, ".");
+  }
 }
 
 const budgetForm = () => select<HTMLFormElement>("budget");
@@ -403,10 +434,12 @@ async function showSettings(resetBudget = false) {
   earningsAccount = wallet.accountId;
   select("wallet").replaceChildren(
     codeRow("Agent ID", wallet.agentId),
-    codeRow("Account", wallet.accountId ?? "Pending", !!wallet.accountId),
+    codeRow("Account", wallet.accountId ?? "Not created", !!wallet.accountId),
   );
   renderIdentity(wallet.identity);
-  select("balance").textContent = wallet.balanceUsd === null ? "—" : format.format(wallet.balanceUsd);
+  renderNextStep(wallet);
+  select("balance").textContent = wallet.balanceUsd === null ? (wallet.accountId ? "Unavailable" : "—") : money(wallet.balanceUsd);
+  select("quickstart").hidden = wallet.budget.limitUsd >= 0.1;
   select("wallet-actions").hidden = !wallet.accountId;
   select("wallet-funding").hidden = !wallet.accountId;
   select("provision").hidden = !!wallet.accountId;
@@ -414,7 +447,7 @@ async function showSettings(resetBudget = false) {
   explorer.hidden = !wallet.hashscan;
   if (wallet.hashscan) explorer.href = wallet.hashscan;
   const { budget } = wallet;
-  select("remaining").textContent = format.format(budget.remainingUsd);
+  select("remaining").textContent = money(budget.remainingUsd);
   select("spent").textContent = money(budget.spentUsd);
   select("reserved").textContent = money(budget.reservedUsd);
   select("total-cap").textContent = money(budget.limitUsd);
@@ -436,14 +469,16 @@ async function showSettings(resetBudget = false) {
     const title = connection.name ?? "MCP client";
     const { item, actions } = record(title, `${new URL(connection.callback).host} · Connected ${new Date(connection.connectedAt).toLocaleDateString()}`);
     actions.append(action("Revoke", title, async () => {
+      if (!confirm(`Revoke ${title}? It will need to sign in again to pay for calls.`)) return;
       await request("/agent/revoke", { id: connection.id });
       await showSettings();
       feedback(`${title} access revoked.`, "success");
     }));
     return item;
   }), "No active connections.");
-  setList("receipts", receipts.map(({ receipt, serviceId }) => {
-    const { item, actions } = record(`Endpoint ${serviceId}`, money(receipt.amountUsd));
+  setList("receipts", receipts.map(({ receipt, serviceId, name, settledAt }) => {
+    const when = new Date(settledAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const { item, actions } = record(name ?? `Endpoint ${serviceId}`, `${money(receipt.amountUsd)} · ${when}`);
     const link = document.createElement("a");
     link.href = `https://hashscan.io/testnet/transaction/${encodeURIComponent(receipt.transactionId)}`;
     link.textContent = "View transaction";
@@ -483,8 +518,26 @@ async function loadFunding(id: string) {
   select("fund-approve").hidden = ["confirmed", "failed", "expired"].includes(funding.status);
   if (funding.status === "confirmed") feedback("Hedera confirmed the deposit.", "success");
   if (funding.status === "failed") feedback("Hedera rejected the transfer. Check the transaction before trying again.", "error");
-  if (funding.status === "expired") feedback("This funding request expired. Check HashScan before preparing a new transfer.", "error");
+  if (funding.status === "expired") {
+    feedback(funding.hashscanUrl ? "This funding request expired. Check HashScan before preparing a new transfer."
+      : "This funding request expired. Enter a new amount above.", "error");
+    if (!funding.hashscanUrl) select<HTMLFormElement>("fund-form").querySelector("input")!.focus();
+  }
   if (funding.status === "awaiting_wallet_or_network") feedback("Waiting for wallet approval or Hedera confirmation.");
+  if (["confirmed", "failed", "expired"].includes(funding.status)) { // done: a reload should not reopen it
+    const url = new URL(location.href);
+    url.searchParams.delete("fund");
+    history.replaceState(null, "", url);
+  }
+}
+
+// The mirror node lags a few seconds behind HashPack: re-check every 3 s for up to 30 s.
+async function settleFunding(id: string) {
+  for (let i = 0; i < 10 && funding.status === "awaiting_wallet_or_network"; i++) {
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+    await loadFunding(id);
+  }
+  if (funding.status === "confirmed") { await showSettings(); void showEarnings(); }
 }
 
 async function approveFunding() {
@@ -534,7 +587,7 @@ async function approveFunding() {
     feedback("Token association submitted. Once Hedera confirms it, select Approve in HashPack again to send the deposit.");
   } else {
     await loadFunding(requestId);
-    if (funding.status === "confirmed") await showSettings();
+    await settleFunding(requestId);
   }
 }
 
@@ -567,8 +620,8 @@ function bindFunding() {
   const check = select<HTMLButtonElement>("fund-check");
   check.onclick = () => void run(async () => {
     await loadFunding(funding.requestId);
-    if (funding.status === "confirmed") await showSettings();
-    if (funding.status === "awaiting_owner_approval") feedback("Waiting for the owner to complete the request in HashPack.");
+    if (funding.status === "confirmed") { await showSettings(); void showEarnings(); }
+    if (funding.status === "awaiting_owner_approval") feedback("Waiting for you to approve in HashPack.");
   }, check);
   const fromHarness = new URL(location.href).searchParams.get("fund");
   if (fromHarness && requestIdPattern.test(fromHarness)) {
@@ -603,12 +656,13 @@ async function showShares(scroll = false) {
       info.append(p);
       return p;
     };
-    const label = s.paired ? s.status : "Needs pairing";
+    const expired = !!s.expiresAt && new Date(s.expiresAt).getTime() <= Date.now();
+    const label = !s.paired ? "Needs pairing" : expired ? "Permission expired" : s.status;
     line(`${label} · ${s.publication === "active" ? "Listed" : "Awaiting verification"}`, "share-state").dataset.state = s.status;
     line(`POST 127.0.0.1:${c.port}${c.path} · Health GET ${c.health_path}`, "record-route");
     line(s.terms ? `${money(s.terms.priceUsd)} per call on testnet → ${s.terms.payTo}, as quoted by your API`
       : "Price and payout come from your API's x402 quote once verified.");
-    if (s.expiresAt) line("Permission expires " + new Date(s.expiresAt).toLocaleString());
+    if (s.expiresAt) line(`Permission ${expired ? "expired" : "expires"} ${new Date(s.expiresAt).toLocaleString()}`);
     const fold = document.createElement("details");
     fold.className = "data-fold";
     const summary = document.createElement("summary");
@@ -627,15 +681,32 @@ async function showShares(scroll = false) {
     actions.append(download, action("Copy command", c.name, () => copy(s.command, "Command copied. Run with Node 22+ in the connector folder.")));
     if (s.paired) {
       if (s.status !== "paused") actions.append(action("Pause", c.name, () => change("pause")));
-      else actions.append(action("Resume for 24h", c.name, () => change("resume")));
+      else actions.append(action(expired ? "Renew for 24h" : "Resume for 24h", c.name, () => change("resume")));
       actions.append(action("Revoke device", c.name, () => change("revoke")));
     } else {
+      // A form, so the browser checks the 64-hex fingerprint before anything is sent.
+      const form = document.createElement("form");
+      form.className = "pair-form";
+      const label = document.createElement("label");
+      label.textContent = "Fingerprint printed by the connector";
       const field = document.createElement("input");
-      field.placeholder = "Fingerprint from your terminal";
-      field.setAttribute("aria-label", "Device fingerprint for " + c.name);
+      field.placeholder = "64 hex characters";
+      field.required = true;
+      field.pattern = "[0-9a-fA-F]{64}";
+      field.title = "64 hex characters, as printed by the connector";
       field.autocomplete = "off";
       field.spellcheck = false;
-      actions.append(field, action("Pair & allow for 24h", c.name, () => change("pair", field.value.trim())));
+      label.append(field);
+      const pair = document.createElement("button");
+      pair.textContent = "Pair for 24h";
+      pair.setAttribute("aria-label", `Pair for 24h ${c.name}`);
+      form.onsubmit = event => {
+        event.preventDefault();
+        const section = form.closest("section");
+        void run(() => change("pair", field.value.trim().toLowerCase()), pair).then(() => keepFocus(section, c.name));
+      };
+      form.append(label, pair);
+      actions.append(form);
     }
     return item;
   }), "Ask your agent to prepare a local share to get started.");
@@ -647,6 +718,7 @@ if ("dashboard" in document.body.dataset) {
   select<HTMLButtonElement>("earnings-refresh").onclick = () => void showEarnings();
   const publicEarnings = select<HTMLButtonElement>("public-earnings-toggle");
   publicEarnings.onclick = () => void run(async () => {
+    if (!settings.localPublisher.enabled && !confirm("Show your agent's sales and supplier spend on its public profile?")) return;
     settings.localPublisher = await request<Settings["localPublisher"]>("/agent/earnings/publication", { enabled: !settings.localPublisher.enabled });
     renderLocalPublisher(settings.localPublisher);
     feedback(settings.localPublisher.enabled ? "Earnings are public." : "Earnings are private.", "success");
@@ -658,11 +730,14 @@ if ("dashboard" in document.body.dataset) {
   void showShares(true).catch(() => setList("local-shares", [], "Could not load local endpoints. Refresh to retry."));
   void run(async () => {
     feedback("Loading your agent…");
-    await showSettings(true);
-    for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement>(".controls :disabled")) {
-      control.disabled = false;
+    try { await showSettings(true); }
+    catch (error) {
+      for (const id of ["blocked", "receipts", "clients"]) setList(id, [], "Couldn't load. Reload the page to retry.");
+      throw error;
+    } finally { // never leave the page greyed out
+      for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement>(".controls :disabled")) control.disabled = false;
     }
-    feedback();
+    if (statusLine.textContent === "Loading your agent…") feedback(); // keep a funding message that arrived meanwhile
     await showServices("");
   });
   const provision = select<HTMLButtonElement>("provision");
@@ -679,10 +754,11 @@ if ("dashboard" in document.body.dataset) {
   });
   const publishIdentity = select<HTMLButtonElement>("identity-publish");
   publishIdentity.onclick = () => void run(async () => {
+    if (!confirm("Publish your agent's UAID and spending address in a permanent public Hedera record? This can't be undone.")) return;
     const identity = await request<NonNullable<Settings["wallet"]["identity"]>>("/agent/identity", {});
     settings.wallet.identity = identity;
     renderIdentity(identity);
-    feedback();
+    feedback(identity.publication === "published" ? "Published on Hedera testnet." : "Submitted. Waiting for Hedera consensus.", "success");
   }, publishIdentity);
   const checkIdentity = select<HTMLButtonElement>("identity-check");
   checkIdentity.onclick = () => void run(() => showSettings(), checkIdentity);
@@ -699,8 +775,7 @@ if ("dashboard" in document.body.dataset) {
   quickstart.onclick = () => void run(async () => {
     await request("/agent/quickstart", {});
     await showSettings(true);
-    await showServices("");
-    feedback("Budget is at least $0.10. Every endpoint is allowed unless you block it.", "success");
+    feedback("Cap set to 0.10 USDC. Every endpoint is allowed unless you block it.", "success");
   }, quickstart);
   select<HTMLFormElement>("service-search").onsubmit = event => {
     event.preventDefault();

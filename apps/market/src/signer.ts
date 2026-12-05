@@ -393,9 +393,11 @@ export async function walletStatus(p: Profile, provision = true) {
 }
 
 export async function agentReceipts(profile: Profile, limit: number) {
-  const rows = await sql`SELECT id AS "purchaseId", listing_id::text AS "serviceId", receipt
-    FROM purchases WHERE profile_id = ${profile.id} AND state = 'settled' AND receipt IS NOT NULL
-    ORDER BY updated_at DESC, id DESC LIMIT ${limit}`;
+  const rows = await sql`SELECT p.id AS "purchaseId", p.listing_id::text AS "serviceId", l.display_name AS name, l.method, l.url,
+      p.updated_at AS "settledAt", p.receipt
+    FROM purchases p LEFT JOIN listings l ON l.id = p.listing_id
+    WHERE p.profile_id = ${profile.id} AND p.state = 'settled' AND p.receipt IS NOT NULL
+    ORDER BY p.updated_at DESC, p.id DESC LIMIT ${limit}`;
   return rows;
 }
 

@@ -6,7 +6,7 @@
   --line-strong: rgb(255 255 255 / 18%);
   --ink: #ededed;
   --muted: #a1a1a1;
-  --dim: #737373;
+  --dim: #8a8a8a; /* 4.5:1+ on the panels for small text */
   --accent: #fff;
   --good: #3ecf8e;
   --caution: #efc795;
@@ -401,6 +401,8 @@ meter::-moz-meter-bar { background: var(--accent); }
   .earnings-figures { border-inline-start: 0; border-top: 1px solid var(--line); }
   .code-row { grid-template-columns: minmax(0, 1fr) auto; }
   .code-row > span { grid-column: 1 / -1; }
+  .stack-section.scroll-panel { max-height: none; overflow: visible; } /* no scroll trap on touch screens */
+  .copy-inline, .code-row > button { min-height: 40px; }
 }
 @media (max-width: 430px) {
   .site-header { padding-block: 10px; }
@@ -412,3 +414,8 @@ meter::-moz-meter-bar { background: var(--accent); }
   .funding-panel form, .budget-controls { align-items: stretch; flex-direction: column; display: flex; }
   .connection { max-width: none; }
 }
+
+.next-step { margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: 8px; color: #fff; }
+.pair-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.pair-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.pair-form input:invalid:not(:placeholder-shown) { border-color: var(--bad, #f87171); }
