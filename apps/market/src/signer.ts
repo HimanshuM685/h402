@@ -10,7 +10,7 @@ import { enqueue, paymentEvent } from "../../../packages/shared/src/events.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { getTx, mirror, tokenBalance } from "../../../packages/shared/src/mirror.ts";
 import { PUBLIC_URL, SITE_URL, USDC, hashscanTx } from "../../../packages/shared/src/pins.ts";
-import { delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
+import { buildMemo, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { getActiveListing, toAtomic, toUsd } from "./catalog.ts";
 import { identityStatus } from "./identity.ts";
 import { PolicyError, checkQuote, checkSigned } from "./policy.ts";
@@ -291,7 +291,7 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
   }
 
   const wallet = await ensureWallet(p);
-  const http = httpClientFor(wallet.account, wallet.key);
+  const http = httpClientFor(wallet.account, wallet.key, buildMemo(new URL(l.url).pathname));
   const quote = await fetchQuote(http, l.url, l.method, input) // the merchant's fault, not ours: pass the reason on
     .catch(e => { throw Object.assign(new Error(`merchant quote failed: ${(e as Error).message}`), { status: 502 }); });
   const accept = checkQuote(quote, { payTo: l.pay_to, priceAtomic: BigInt(l.price_atomic) }, toAtomic(maxPriceUsd), await knownFeePayers());

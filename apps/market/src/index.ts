@@ -15,6 +15,9 @@ import { perIp } from "./limit.ts";
 import { assertPublicHttps, merchantText } from "./net.ts";
 import { callService, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
+import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
+import { normalize } from "viem/ens";
+import { registrationFile } from "./ens-agents.ts";
 
 const app = express();
 app.disable("x-powered-by");
@@ -137,6 +140,38 @@ app.get("/listings", (_req, res, next) => {
     limit: Number.isInteger(pageSize) ? Math.min(50, Math.max(1, pageSize)) : 50,
     verifiedOnly: verified === "1" || verified === "true",
   });
+}));
+
+// ENS agent names (Sepolia, ENSv2). Read live from chain; ens_names is only a hint (agentId) and a reverse index.
+app.use(["/ens", "/agents"], publicCors, perIp(120, 60_000));
+const ensNameParam = (v: unknown) => {
+  const name = typeof v === "string" ? v.trim().toLowerCase() : "";
+  if (!looksLikeEnsName(name) || name.length > 255) throw Object.assign(new Error("name must be an ENS name such as agent.example.eth"), { status: 400 });
+  try { return normalize(name); } catch { throw Object.assign(new Error("name is not a valid ENS name"), { status: 400 }); }
+};
+const agentIdHint = async (name: string) => (await sql`SELECT agent_id FROM ens_names WHERE name = ${name}`)[0]?.agent_id ?? null;
+app.get("/ens/agent", wrap(async req => {
+  const name = ensNameParam(req.query.name);
+  return resolveAgentCached(name, { agentId: await agentIdHint(name) });
+}));
+// Small forward (?name=) and reverse (?account=0.0.x) lookups. Reverse answers only when the name resolves back to it.
+app.get("/ens", wrap(async req => {
+  if (typeof req.query.account === "string") {
+    const account = req.query.account;
+    if (!/^0\.0\.\d{1,12}$/.test(account)) throw Object.assign(new Error("account must be 0.0.x"), { status: 400 });
+    const [row] = await sql`SELECT name FROM ens_names WHERE pay_to = ${account} AND status <> 'retired'`;
+    const a = row ? await resolveAgentCached(row.name).catch(() => undefined) : undefined;
+    return { account, name: a?.accountId === account ? a.name : null };
+  }
+  const a = await resolveAgentCached(ensNameParam(req.query.name));
+  return { name: a.name, alias: a.alias, account: a.accountId, verified: a.verified };
+}));
+app.get("/agents/:file", wrap(async (req, res) => {
+  const label = String(req.params.file).match(/^([a-z0-9-]{1,32})\.json$/)?.[1];
+  const file = label ? await registrationFile(label) : undefined;
+  if (!file) throw Object.assign(new Error("no such agent"), { status: 404 });
+  res.set("Cache-Control", "public, max-age=60");
+  return file;
 }));
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);

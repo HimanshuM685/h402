@@ -3,9 +3,8 @@
 // HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> npx tsx buyer-example.ts [url] [json body]
 // With no url it buys one $0.01 search from the live h402 supplier.
 import { x402Client, x402HTTPClient } from "@x402/core/client";
-import { createClientHederaSigner } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
-import { AccountId, Client, PrivateKey, TokenAssociateTransaction } from "@hiero-ledger/sdk";
+import { AccountId, Client, PrivateKey, TokenAssociateTransaction, TransactionId, TransferTransaction } from "@hiero-ledger/sdk";
 
 const USDC = "0.0.429274";
 const MIRROR = "https://testnet.mirrornode.hedera.com";
@@ -34,8 +33,20 @@ if (balance === undefined) {
 const post = (h = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...h }, body });
 const quoteRes = await post();
 if (quoteRes.status !== 402) fail(`Expected 402 Payment Required from ${url}, got ${quoteRes.status}: ${(await quoteRes.text()).slice(0, 200)}`);
-const http = new x402HTTPClient(new x402Client().register("hedera:testnet", new ExactHederaScheme(
-  createClientHederaSigner(HEDERA_ID!, key!, { network: "hedera:testnet" }))));
+// Same transfer the @x402/hedera signer builds, plus a memo naming the route (format: x402v2|h402|<path>, max 100 bytes).
+const memo = ("x402v2|h402|" + new URL(url).pathname).slice(0, 100);
+const signer = {
+  accountId: HEDERA_ID!,
+  async createPartiallySignedTransferTransaction(req: { asset: string; amount: string; payTo: string; extra?: Record<string, unknown> }) {
+    const amount = BigInt(req.amount);
+    const tx = new TransferTransaction()
+      .addTokenTransfer(req.asset, HEDERA_ID!, -amount).addTokenTransfer(req.asset, req.payTo, amount)
+      .setTransactionId(TransactionId.generate(String(req.extra?.feePayer))).setTransactionMemo(memo);
+    const client = Client.forTestnet();
+    try { return Buffer.from((await tx.freezeWith(client).sign(key!)).toBytes()).toString("base64"); } finally { client.close(); }
+  },
+};
+const http = new x402HTTPClient(new x402Client().register("hedera:testnet", new ExactHederaScheme(signer as any)));
 const quote = http.getPaymentRequiredResponse(h => quoteRes.headers.get(h), await quoteRes.json());
 const { amount, payTo } = quote.accepts[0];
 console.log(`price: ${Number(amount) / 1e6} USDC to ${payTo}; your balance: ${balance / 1e6} USDC`);

@@ -221,3 +221,16 @@ CREATE TABLE IF NOT EXISTS local_payment_claims (
   payment_key text PRIMARY KEY,
   share_id uuid NOT NULL REFERENCES local_shares(id)
 );
+
+-- ENS agent names under ENS_PARENT_NAME (Sepolia). A cache for listing views and the ERC-8004 registration file:
+-- identity is always re-read from chain (packages/shared/src/ens.ts).
+CREATE TABLE IF NOT EXISTS ens_names (
+  pay_to     text PRIMARY KEY,
+  label      text UNIQUE NOT NULL,
+  name       text NOT NULL,
+  resolver   text,
+  agent_id   text, -- ERC-8004 IdentityRegistry agentId, once registered
+  status     text NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','retired')),
+  tx         text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

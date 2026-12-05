@@ -11,7 +11,7 @@ describe("public MCP", () => {
     const client = new Client({ name: "test", version: "0" });
     await client.connect(b);
     const { tools } = await client.listTools();
-    expect(tools.map(t => t.name).sort()).toEqual(["discover_facilitator_services", "get_h402_docs", "search_services"]);
+    expect(tools.map(t => t.name).sort()).toEqual(["discover_facilitator_services", "get_h402_docs", "resolve_agent", "search_services"]);
     await client.close();
   });
 });

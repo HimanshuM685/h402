@@ -30,3 +30,24 @@ export async function hbarBalance(account: string): Promise<bigint> {
   const r = await mirror<{ balance: { balance: number } }>(`/api/v1/accounts/${account}`);
   return BigInt(r?.balance?.balance ?? 0);
 }
+
+type MirrorAccount = { account: string; evm_address: string | null; key: { _type: string; key: string } | null };
+
+/** The account whose EVM alias is `evm` (0x…), or undefined when the mirror has none (404). */
+export const accountByEvm = (evm: string) => mirror<MirrorAccount>(`/api/v1/accounts/${evm.toLowerCase()}`);
+export const accountsByPublicKey = async (key: string) =>
+  (await mirror<{ accounts: MirrorAccount[] }>(`/api/v1/accounts?account.publickey=${key}&limit=25`))?.accounts ?? [];
+
+/**
+ * Hedera account for an EVM alias, guarded against one key controlling several accounts: exactly one account with
+ * that key must carry the alias. Undefined when the alias is unknown.
+ */
+export async function payToFromEvm(evm: string): Promise<{ accountId: string; warnings: string[] } | undefined> {
+  const a = await accountByEvm(evm);
+  if (!a) return undefined;
+  if (!a.key?.key) return { accountId: a.account, warnings: [] };
+  const all = await accountsByPublicKey(a.key.key);
+  const match = all.filter(x => x.evm_address?.toLowerCase() === evm.toLowerCase());
+  if (match.length !== 1) throw new Error(`alias ${evm} maps to ${match.length} accounts with its key: ${all.map(x => x.account).join(", ")}`);
+  return { accountId: match[0].account, warnings: all.length > 1 ? [`key also controls ${all.filter(x => x !== match[0]).map(x => x.account).join(", ")}`] : [] };
+}
