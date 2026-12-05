@@ -18,7 +18,7 @@ export function Header({ page }: { page: "home" | "marketplace" | "docs" }) {
       </div>
       <div className="header-right">
         <SearchShortcut />
-        <a className="icon-button" href="https://github.com/notlevi911/h402" aria-label="h4o2 on GitHub">
+        <a className="icon-button" href="https://github.com/HimanshuM685/h402" aria-label="h4o2 on GitHub">
           <GitHubIcon width="18" height="18" />
         </a>
       </div>

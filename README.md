@@ -23,7 +23,7 @@ h4o2 (Hedera for You 2) is the public directory for paid Hedera APIs. The browse
 - [x] Publish the hosted Hedera testnet facilitator (@HimanshuM685).
 - [x] Review the facilitator docs and check the live capability, health, and discovery endpoints.
 - [x] Set both built-in supplier routes to the hosted facilitator’s 0.01 USDC minimum.
-- [ ] Verify a real testnet payment through the hosted facilitator.
+- [x] Verify a real testnet payment through the hosted facilitator: [/search settlement](https://hashscan.io/testnet/transaction/0.0.11722455%401796423061.384750657).
 - [x] Show the hosted facilitator’s Bazaar merchants and endpoints in the public marketplace.
 - [x] Open a dedicated profile from each merchant name and View endpoints button. Profiles show Bazaar branding when published, payout details, recent payments, and the merchant’s endpoints.
 - [x] Add brief route and directory-view transitions with a reduced-motion fallback.
@@ -152,7 +152,7 @@ The facilitator can discover a merchant’s endpoint after its first settled pay
 | `GET /api/stats`, `GET /api/logs`, `/logs` | Aggregate and per-payment views. The API documents HashScan links and the facilitator’s HBAR fees. Keep settlement totals separate by asset. |
 | `GET /api/registry` | Network-specific HCS-2 topic pointers. The documented registry publishes entries for verified endpoints and removes them with HCS-2 delete events. h4o2’s marketplace audit outbox is a separate feed. |
 
-On December 5, 2026 the public Bazaar had zero verified testnet entries, the statistics and log APIs showed zero recorded settlements, and `/api/registry` returned a null topic. Testnet health and discovery reads succeeded. The pinned `HTTPFacilitatorClient` and `withBazaar` client read the live responses. An offline signing check with a synthetic one-cent quote produced a transaction that named the advertised fee payer and allowed a maximum fee of 1 HBAR, below the documented cap. The hosted paid path still needs an end-to-end test. [API reference](https://hedera.007575.xyz/docs/api-reference) · [HCS-2 registry docs](https://hedera.007575.xyz/docs/hcs-registry) · [Live registry response](https://hedera.007575.xyz/api/registry)
+As of December 5, 2026 the public Bazaar lists 4 verified testnet endpoints, including h402's built-in routes. `/api/stats` reports 7 settled testnet payments (0.11 USDC, no failures) from 3 payers, and the [marketplace](https://h402.007575.xyz/marketplace) shows them live, split by h402's own accounts and outside payers. `/api/registry` still returns a null HCS-2 topic; h402's own audit topic is listed under Verification. [API reference](https://hedera.007575.xyz/docs/api-reference) · [HCS-2 registry docs](https://hedera.007575.xyz/docs/hcs-registry) · [Live registry response](https://hedera.007575.xyz/api/registry)
 
 The hosted service is enough for the first integration. The facilitator’s separate self-hosting guide documents Node 22+, pnpm, an HBAR-funded fee payer, optional Postgres for Bazaar and logs, and optional WalletConnect on its `/test` page. h4o2’s Postgres remains required for its own profiles, catalog, keys, budgets, and receipts. The deployment guide on upstream `main` describes the existing Amnt Compose stack. Updating that stack is separate from using the hosted URL for the testnet smoke test. [Facilitator self-hosting](https://hedera.007575.xyz/docs/self-host) · [Existing h4o2 deploy guide](https://github.com/HimanshuM685/h402/blob/cad032b7539bba36eeb1a64835300de071072f71/DEPLOY.md)
 
@@ -275,7 +275,19 @@ Net margin = revenue − supplier − inference − fees, reported both with and
 
 ## AI use
 
-Code was written with Claude Code (Anthropic) under human direction. The report agent and `/extract` call LLMs through OpenRouter.
+- **Building h402.** Most code, tests and docs were written with AI coding agents (mainly Claude Code) under human direction. The team chose the architecture, the pinned protocol values and the accounts, reviewed the changes and ran the testnet payments. AI-assisted code review was run before submission, and its findings were fixed in separate commits.
+- **Inside h402.** The report agent writes its answer and `/extract` summarises pages with LLMs through OpenRouter (`LLM_MODEL`). `/search` is plain keyword search, with no LLM.
+- **Using h402.** The product is made for AI agents: they find, pay for and call APIs through the MCP. Merchant-written names and descriptions are untrusted text to those agents.
+- `docs/plans/` holds the planning drafts used to steer the agents.
+
+## Team
+
+- Himanshu Malik ([@HimanshuM685](https://github.com/HimanshuM685)): hosted Hedera x402 facilitator, settlement, HCS audit trail, deployment.
+- [@notlevi911](https://github.com/notlevi911): MCP, wallet sign-in, marketplace frontend and Bazaar integration.
+
+## License
+
+[MIT](LICENSE)
 
 ## Limits
 

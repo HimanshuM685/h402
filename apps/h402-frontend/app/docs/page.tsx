@@ -93,7 +93,7 @@ export default function Docs() {
                 <li>Verify the listing. The market checks the quote and completes a test purchase before making the route public. Re-submit and verify again when the listing metadata changes.</li>
               </ol>
               <CodeExample name="Merchant route configuration" code={listingExample} />
-              <p>Use the repository’s CLI to activate routes for h4o2 MCP payments. <a href="https://github.com/notlevi911/h402#setup">View CLI setup on GitHub</a></p>
+              <p>Use the repository’s CLI to activate routes for h4o2 MCP payments. <a href="https://github.com/HimanshuM685/h402#setup">View CLI setup on GitHub</a></p>
             </section>
 
             <section id="protocol" aria-labelledby="protocol-heading">
