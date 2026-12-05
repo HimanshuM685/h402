@@ -38,7 +38,7 @@ function buildServer(profile: Profile) {
   });
 
   s.registerTool("search_services", {
-    description: "Search paid HTTP services by keyword, endpoint, merchant name, or payout account. Returns serviceId, current price, payee, and input JSON schema.",
+    description: "Search paid HTTP services by keyword, endpoint, merchant name, or payout account. Returns serviceId, current price, payee, and input JSON schema. Listings with verified=false come from the facilitator Bazaar: payable, but not test-bought by h4o2.",
     inputSchema: { query: z.string().max(200).describe("Keywords, merchant, or payout account"), max_price: z.number().positive().optional().describe("max price per call in USD") },
     annotations: { readOnlyHint: true },
   }, safe(async ({ query, max_price }) => searchListings(query || undefined, max_price)));

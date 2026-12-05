@@ -35,7 +35,7 @@ export async function runJob(topic: string) {
   const jobId = randomUUID();
   // 1. discover: cheapest active search service other than ourselves
   const found: any[] = await market(`/listings?q=${encodeURIComponent("search")}&max_price=${SUPPLY_BUDGET_USD}`);
-  const searchSvc = found.filter(s => s.payTo !== ACCOUNT && /search/i.test(s.url)).sort((a, b) => a.priceUsd - b.priceUsd)[0];
+  const searchSvc = found.filter(s => s.payTo !== ACCOUNT && s.source !== "bazaar" && /search/i.test(s.url)).sort((a, b) => a.priceUsd - b.priceUsd)[0];
   if (!searchSvc) throw new Error("no affordable search supplier in catalog");
 
   // 2. buy evidence (idempotency key per job, so a retry never pays twice)

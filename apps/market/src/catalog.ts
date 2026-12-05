@@ -8,6 +8,7 @@ import { NETWORK, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/s
 import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { checkSigned } from "./policy.ts";
+import { refreshBazaar } from "./discovery.ts";
 
 // Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
 // by our test buyer, keep TEST_PURCHASE_MAX_USD.
@@ -52,8 +53,8 @@ export async function addListing(merchant: any, method: string, path: string) {
     const [l] = await tx`INSERT INTO listings (merchant_id, method, url)
       SELECT ${merchant.id}, ${method}, ${url}
       WHERE ${n} < ${MAX_LISTINGS()} OR EXISTS (SELECT 1 FROM listings WHERE url = ${url} AND merchant_id = ${merchant.id})
-      ON CONFLICT (url) DO UPDATE SET method = EXCLUDED.method, merchant_id = EXCLUDED.merchant_id, status = 'pending', updated_at = now()
-      WHERE listings.status <> 'verifying' AND (listings.merchant_id = ${merchant.id}
+      ON CONFLICT (url) DO UPDATE SET method = EXCLUDED.method, merchant_id = EXCLUDED.merchant_id, status = 'pending', source = 'h402', updated_at = now()
+      WHERE listings.status <> 'verifying' AND (listings.merchant_id = ${merchant.id} OR listings.source = 'bazaar'
         OR (listings.status = 'pending' AND (SELECT verified_at FROM merchants WHERE id = listings.merchant_id) IS NULL))
       RETURNING id, status`;
     if (l) return { listingId: Number(l.id), status: l.status };
@@ -136,7 +137,7 @@ export const toAtomic = (usd: number) => BigInt(Math.round(usd * 10 ** USDC_DECI
 
 export const listingView = (l: any) => ({
   serviceId: String(l.id), merchant: l.merchant_name, name: l.display_name ?? null, method: l.method, url: l.url, description: l.description,
-  priceUsd: toUsd(l.price_atomic), priceAtomic: String(l.price_atomic), asset: USDC, network: NETWORK, payTo: l.pay_to,
+  source: l.source, verified: l.source === "h402", priceUsd: toUsd(l.price_atomic), priceAtomic: String(l.price_atomic), asset: USDC, network: NETWORK, payTo: l.pay_to,
   inputSchema: l.input_schema, outputExample: l.output_example, version: l.version, metadataHash: l.metadata_hash,
 });
 
@@ -146,6 +147,7 @@ export async function searchListings(
   maxPriceUsd?: number,
   { after, method, limit = 50 }: { after?: string; method?: string; limit?: number } = {},
 ) {
+  await refreshBazaar();
   const rows = await sql`SELECT l.*, m.name AS merchant_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
     WHERE l.status = 'active'
     ${q ? sql`AND (l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
