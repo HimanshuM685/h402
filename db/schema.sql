@@ -197,3 +197,24 @@ CREATE TABLE IF NOT EXISTS test_purchases (
   amount_atomic numeric NOT NULL,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
+
+-- The public URL survives device revocation, disconnects, and wallet login sessions.
+CREATE TABLE IF NOT EXISTS local_shares (
+  id uuid PRIMARY KEY,
+  profile_id bigint NOT NULL REFERENCES profiles(id),
+  listing_id bigint UNIQUE NOT NULL REFERENCES listings(id),
+  config jsonb NOT NULL,
+  device_hash text,
+  paused boolean NOT NULL DEFAULT true,
+  expires_at timestamptz,
+  last_online timestamptz,
+  healthy boolean NOT NULL DEFAULT false,
+  relay_instance uuid,
+  last_test timestamptz,
+  generation bigint NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS local_shares_owner ON local_shares(profile_id);
+CREATE TABLE IF NOT EXISTS local_payment_claims (
+  payment_key text PRIMARY KEY,
+  share_id uuid NOT NULL REFERENCES local_shares(id)
+);

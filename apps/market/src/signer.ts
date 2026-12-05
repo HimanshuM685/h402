@@ -1,3 +1,4 @@
+import { availability } from "./local-status.ts";
 // Wallet signer: the only module that decrypts keys. No HTTP routes of its own; MCP/REST handlers call it.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { Ajv, type ValidateFunction } from "ajv";
@@ -276,6 +277,7 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
     }
   }
 
+  if (l.share_id && availability(l as any) !== "online") throw new PolicyError("unavailable", "This local endpoint is offline or paused.");
   if (p.issuer === walletIssuer) {
     const [approval] = await sql`SELECT 1 FROM approved_listings
       WHERE profile_id = ${p.id} AND listing_id = ${l.id} AND version = ${l.version}`;

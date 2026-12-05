@@ -1,3 +1,4 @@
+import { LocalStatus } from "./local-status";
 import Link from "next/link";
 import { bazaarUrl } from "../lib/bazaar";
 import { endpointPath, endpointTitle, listingPrice, merchantProfileHref, networkLabel, offerLabel, walletExplorer, type Listing } from "../lib/catalog";
@@ -5,6 +6,7 @@ import { CopyButton } from "./copy-button";
 import { ChevronIcon } from "./icons";
 
 export function Endpoint({ listing, showMerchant = true }: { listing: Listing; showMerchant?: boolean }) {
+  const local = listing.local;
   const name = endpointTitle(listing);
   const explorer = walletExplorer(listing.network, listing.payTo);
 
@@ -13,6 +15,7 @@ export function Endpoint({ listing, showMerchant = true }: { listing: Listing; s
       <summary className={showMerchant ? "catalog-grid endpoint-summary" : "catalog-grid endpoint-summary merchant-endpoint-grid"} aria-label={`Endpoint details for ${name}`}>
         <div className="endpoint-name">
           <span className="endpoint-title">{name}</span>
+          {local && <LocalStatus local={local} />}
           <span className="endpoint-description">{listing.description}</span>
           <span className="mobile-route"><span className="method-tag">{listing.method}</span><code>{endpointPath(listing)}</code></span>
         </div>
@@ -43,7 +46,10 @@ export function Endpoint({ listing, showMerchant = true }: { listing: Listing; s
               <span>{networkLabel(listing.network)}</span>
               {listing.bazaar && <a href={bazaarUrl}>Facilitator Bazaar</a>}
             </div>
-            <p className="bazaar-status">{listing.serviceId.startsWith("bazaar:") ? "Listed on Bazaar. Available for discovery." : "Available through the h402 MCP."}</p>
+            {local && <p className="bazaar-status">Runs on the seller’s device.
+              {local.status !== "online" && local.lastOnline && <> Last online <time dateTime={local.lastOnline}>{new Date(local.lastOnline).toUTCString()}</time>.</>}
+            </p>}
+            <p className="bazaar-status">{local && local.status !== "online" ? "Purchases paused." : listing.serviceId.startsWith("bazaar:") ? "Listed on Bazaar. Available for discovery." : "Available through the h402 MCP."}</p>
           </div>
           {listing.bazaar && <div className="detail-item">
             <h3>Bazaar payment options</h3>

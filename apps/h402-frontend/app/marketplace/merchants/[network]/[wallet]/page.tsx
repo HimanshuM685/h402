@@ -1,3 +1,4 @@
+import { MerchantStatus, RefreshAvailability } from "../../../../../components/local-status";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -42,6 +43,7 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
   return (
     <div className="directory">
       <Header page="marketplace" />
+      {endpoints.some(l => l.local) && <RefreshAvailability />}
       <main className="directory-main merchant-profile" id="main">
         <nav className="docs-breadcrumb merchant-breadcrumb" aria-label="Breadcrumb">
           <Link href="/marketplace">Marketplace</Link><span aria-hidden="true">/</span>
@@ -59,6 +61,7 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
               <div>
                 <p className="network-label"><span />{networkLabel(networkId)}</p>
                 <h1 id="merchant-title">{name}</h1>
+                <MerchantStatus states={endpoints.flatMap(l => l.local ? [l.local.status] : [])} total={endpoints.length} />
                 {bazaar?.description && <p className="directory-description">{bazaar.description}</p>}
                 <div className="merchant-wallet">
                   <span>Payout wallet</span><code>{wallet}</code><CopyButton value={wallet} label="Copy payout wallet" />

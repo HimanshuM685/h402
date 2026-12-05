@@ -4,6 +4,7 @@ import type express from "express";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { changeShare, localInput, prepareShare, publishShare, shares } from "./local-shares.ts";
 import { searchListings } from "./catalog.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { PUBLIC_URL } from "../../../packages/shared/src/pins.ts";
@@ -36,6 +37,7 @@ export function buildServer(profile?: Profile) {
       + "or facilitator guide. "
       + (profile ? "Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
       + "spending controls. For a deposit, use request_wallet_funding and show the approval URL to the owner. "
+      + "For laptop sharing, read the merchant guide: the local API must already be an x402 v2 Hedera testnet endpoint using the h402 facilitator. Then use prepare_local_share. Skip local services unless online. "
       : `This is the public read-only server. To pay for calls, connect ${PUBLIC_URL}/mcp with OAuth or a bearer token. `)
       + "Never ask for a private key or seed phrase.",
   });
@@ -81,6 +83,26 @@ export function buildServer(profile?: Profile) {
 }
 
 function registerWalletTools(s: McpServer, profile: Profile) {
+  s.registerTool("prepare_local_share", {
+    description: "Draft a permanent public URL for one local x402 POST API. The API must already charge through the facilitator (exact, hedera:testnet, USDC 0.0.429274, Bazaar metadata); its 402 quote sets price and payee. Read the merchant guide first. No exposure yet. With permission start the first-party connector on the seller's laptop, then ask the owner to pair its fingerprint in agent settings. Never read the device key.",
+    inputSchema: localInput,
+  }, safe(async args => prepareShare(profile, args)));
+
+  s.registerTool("local_shares", {
+    description: "List this profile's shares, status, connector commands, and owner links to pair, revoke or resume for 24 hours.",
+    inputSchema: {}, annotations: { readOnlyHint: true },
+  }, safe(async () => shares(profile)));
+
+  s.registerTool("publish_local_share", {
+    description: "Check an owner-approved online share's live x402 quote (terms, Bazaar metadata, facilitator fee payer), buy its Bazaar example as a test purchase, and list it once settled. Active listings reconnect without another test.",
+    inputSchema: { id: z.uuid() },
+  }, safe(async ({ id }) => publishShare(profile, id)));
+
+  s.registerTool("pause_local_share", {
+    description: "Block new sales of this local share until the wallet owner resumes it in settings.",
+    inputSchema: { id: z.uuid() },
+  }, safe(async ({ id }) => changeShare(profile, id, { action: "pause" })));
+
   s.registerTool("call_service", {
     description: "Call a paid service and pay from your wallet. Policy checks run before signing; budget is reserved atomically. " +
       "Retrying with the same idempotency_key never pays twice. Returns the service result plus a receipt with HashScan link.",

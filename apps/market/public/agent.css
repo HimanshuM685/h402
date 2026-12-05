@@ -134,3 +134,10 @@ meter::-moz-meter-bar { background: var(--accent); }
   .records li { align-items: start; flex-direction: column; }
   .funding-panel form { align-items: stretch; flex-direction: column; }
 }
+.share-records li { padding: 18px 0; align-items: start; }
+.share-records li:target { border-left: 2px solid var(--accent); padding-left: 14px; }
+.share-records .record-actions { width: min(100%, 280px); flex-shrink: 0; }
+.share-records input { width: 100%; }
+.share-records .share-state { font-size: .875rem; margin: 10px 0 5px; color: var(--caution); }
+.share-state:first-letter { text-transform: uppercase; }
+.share-records [data-state="online"] { color: var(--good); }

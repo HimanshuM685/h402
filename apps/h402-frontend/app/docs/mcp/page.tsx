@@ -15,11 +15,16 @@ const toc = [
   ["connect", "Connect your client"],
   ["wallet", "Set up your spending wallet"],
   ["first-call", "Make your first paid call"],
+  ["local", "Sell a local API"],
   ["tools", "Tools and resources"],
   ["troubleshoot", "Troubleshooting"],
 ];
 
 const tools = [
+  ["prepare_local_share", "Draft a public URL for a local x402 API and get the connector command."],
+  ["local_shares", "Check your listings and find the owner controls and reconnect commands."],
+  ["publish_local_share", "Check the API’s live x402 quote and facilitator, make a test purchase and list it."],
+  ["pause_local_share", "Stop new purchases. Only the owner can resume sharing."],
   ["search_services", "Find verified marketplace endpoints and inspect their price, payee, and input schema."],
   ["discover_facilitator_services", "Browse the facilitator’s live Bazaar for Hedera testnet USDC endpoints. Use marketplace search to find a payable listing."],
   ["wallet_status", "Get your agent ID, spending account, balance, funding instructions, and budget."],
@@ -143,6 +148,28 @@ export default function McpDocs() {
               <CodeExample name="Example prompt" code="Find a knowledge-search API under 0.02 USDC. Show me the service ID, price, and payee so I can approve it in Agent settings. Wait for me before making the paid call." wrap />
             </section>
 
+            <section id="local" aria-labelledby="local-heading">
+              <h2 id="local-heading">Sell a local API</h2>
+              <p>Your laptop runs an x402 API that charges buyers itself. h402 gives it a public URL, relays requests and payment headers to it, and lists it once a test purchase settles. Keep the laptop awake and online, with Node.js 22 or later installed.</p>
+              <h3>Endpoint requirements</h3>
+              <ul>
+                <li><strong>x402 v2 paywall.</strong> One <code>POST</code> route returns 402 with <code>PAYMENT-REQUIRED</code> when unpaid, and JSON with <code>PAYMENT-RESPONSE</code> when paid. Use <code>marketRoutes()</code> from <code>@market/merchant</code>, or <code>@x402/express</code> with <code>@x402/hedera</code>.</li>
+                <li><strong>Hedera testnet terms.</strong> Scheme <code>exact</code>, network <code>hedera:testnet</code>, USDC <code>0.0.429274</code>. The default price limit is 0.01 USDC.</li>
+                <li><strong>The h402 facilitator.</strong> Install <code>@x402/core</code>, <code>@x402/express</code>, <code>@x402/hedera</code> and <code>@x402/extensions</code>, and set <code>FACILITATOR_URL=https://hedera.007575.xyz</code>. Quotes must carry that facilitator’s fee payer.</li>
+                <li><strong>Payout account.</strong> <code>payTo</code> is your agent or owner account, associated with testnet USDC. Buyers pay it directly.</li>
+                <li><strong>Bazaar metadata.</strong> A name, description, safe example input, input schema and example output. The market buys the example input as its test purchase.</li>
+                <li><strong>Health and limits.</strong> A free <code>GET /health</code> on the same port. Listen on <code>127.0.0.1</code>, return JSON and no redirects. Requests up to 16 KiB, responses up to 64 KiB, 15 seconds per call.</li>
+              </ul>
+              <ol>
+                <li>Start the x402 API on loopback. Use an isolated service that can safely accept public input.</li>
+                <li>Ask your agent to share the route. Give it a merchant name, the port, the paid path and the health path.</li>
+                <li>Review the first-party connector and start it with the returned command on that laptop. A terminal-capable client can do this with your permission.</li>
+                <li>Open <a href={settings}>Agent settings</a>. Check the route and health path. Paste the fingerprint from your own terminal and approve 24 hours of sharing.</li>
+                <li>Ask your agent to publish once online. The market checks the live quote and facilitator, then pays for one test execution. Your API settles it, and the listing goes live.</li>
+              </ol>
+              <CodeExample name="Example prompt" code="My x402 API is running on port 8080. Share POST /export with GET /health as Laptop Tools, then publish it once I approve the device." wrap />
+              <p>After sleep, the connector reconnects automatically. After a reboot, rerun the same command. The URL stays the same. Pause, resume or revoke the device in settings. Approval expires after 24 hours.</p>
+            </section>
             <section id="tools" aria-labelledby="tools-heading">
               <h2 id="tools-heading">Tools and resources</h2>
               <dl className="mcp-tools">

@@ -26,8 +26,9 @@ it("loads all Bazaar pages, uses its merchant identity, and merges existing h402
   expect(bazaar).toMatchObject({ available: true, incomplete: false });
   expect(bazaar.listings.map(listingPrice)).toEqual(["$0.01 USDC", "1.25 HBAR"]);
   expect(bazaar.listings[0]).toMatchObject({ method: "POST", outputExample: { ok: true } });
-  const local = { ...bazaar.listings[0], serviceId: "42", merchant: "Local Seller", name: "Local Search" };
+  const local = { ...bazaar.listings[0], local: { status: "offline" as const, lastOnline: null }, serviceId: "42", merchant: "Local Seller", name: "Local Search" };
   const merged = mergeCatalog(bazaar.listings, [local]);
+  expect(merged[0].local?.status).toBe("offline");
   expect(merged.map(listing => listing.name)).toEqual(["Search", "Report"]);
   expect(merged[0]).toMatchObject({ serviceId: "42", merchant: "Bazaar Seller", merchantAlias: "Local Seller" });
   expect(groupMerchants(merged)).toMatchObject([{

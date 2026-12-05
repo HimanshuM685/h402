@@ -93,6 +93,11 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
         await sql`DELETE FROM purchases WHERE profile_id = ${profile.profile_id}`;
         await sql`DELETE FROM budgets WHERE profile_id = ${profile.profile_id}`;
         await sql`DELETE FROM wallet_keys WHERE profile_id = ${profile.profile_id}`;
+        const shares = await sql`DELETE FROM local_shares WHERE profile_id = ${profile.profile_id} RETURNING listing_id`;
+        for (const share of shares) {
+          const [listing] = await sql`DELETE FROM listings WHERE id = ${share.listing_id} RETURNING merchant_id`;
+          await sql`DELETE FROM merchants WHERE id = ${listing.merchant_id}`;
+        }
         await sql`DELETE FROM profiles WHERE id = ${profile.profile_id}`;
       }
       await sql`DELETE FROM listings WHERE url = ${"https://merchant.test/" + account}`;
@@ -204,6 +209,13 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     expect(await toolJson(secondClient, "discover_facilitator_services", { query: "hello" })).toMatchObject({
       candidates: [{ url: "https://example.com/hello", priceUsd: 0.01, merchantAccount: "0.0.9001" }],
     });
+    const draftShare = await toolJson(firstClient, "prepare_local_share", {
+      name: "Exporter", port: 8080, path: "/export",
+    });
+    expect(draftShare).toMatchObject({ publication: "pending", paired: false, terms: null,
+      config: { name: "Exporter", port: 8080, path: "/export", health_path: "/health" } });
+    expect(await toolJson(secondClient, "local_shares")).toEqual([draftShare]);
+    expect((await secondClient.callTool({ name: "publish_local_share", arguments: { id: draftShare.id } })).isError).toBe(true);
     const resources = await secondClient.listResources();
     expect(resources.resources.map(r => r.uri)).toContain("h402://docs/v1/facilitator");
     const guide = await secondClient.readResource({ uri: "h402://docs/v1/facilitator" });

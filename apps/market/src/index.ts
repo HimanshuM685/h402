@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { mountLocalRelay } from "./local-relay.ts";
 import express from "express";
 import { applySchema, sql } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
@@ -86,6 +87,7 @@ app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(re
 app.get(["/agent", "/authorize"], perIp(60, 600_000));
 app.post("/agent/wallet", perIp(5, 3_600_000, "Too many wallet requests from this address. Try again in an hour."));
 mountAgentPages(app);
+mountLocalRelay(app);
 mountOAuth(app);
 mountMcp(app);
 

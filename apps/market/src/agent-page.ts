@@ -127,6 +127,11 @@ export function renderDashboard(projectId: string) {
     <ul class="records" id="services" aria-label="Marketplace search results"></ul>
   </div>
 </section>
+<section class="dashboard-section" aria-labelledby="shares-title">
+  <div class="section-heading"><h2 id="shares-title">Local endpoints</h2><button type="button" id="shares-refresh">Refresh</button></div>
+  <p>Pair only a device you own. Approval opens one route for 24 hours and allows a paid verification call using the public example below. Buyers control the input. Only share APIs that are safe to run with untrusted data.</p>
+  <ul class="records share-records" id="local-shares"></ul>
+</section>
 <div class="activity-grid">
   <section class="dashboard-section" aria-labelledby="activity-title"><h2 id="activity-title">Recent receipts</h2><ul class="records" id="receipts"></ul></section>
   <section class="dashboard-section" aria-labelledby="client-title"><h2 id="client-title">Connected clients</h2><ul class="records" id="clients"></ul></section>
