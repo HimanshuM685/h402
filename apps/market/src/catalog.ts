@@ -8,7 +8,6 @@ import { NETWORK, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/s
 import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { checkSigned } from "./policy.ts";
-import { refreshBazaar } from "./discovery.ts";
 
 // Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
 // by our test buyer, keep TEST_PURCHASE_MAX_USD.
@@ -20,6 +19,14 @@ const TEST_PURCHASE_MAX = (url: string) => {
 };
 const MAX_LISTINGS = () => Number(process.env.MAX_LISTINGS_PER_MERCHANT ?? 10);
 const fail = (m: string, status = 400) => Object.assign(new Error(m), { status });
+export const LISTING_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+/** Hash of a listing's public terms; shared by verified activation and Bazaar import so equal terms hash equally. */
+export function listingMetadataHash(metadata: { method: string; url: string; description: string; amount: string; asset: string;
+  network: string; payTo: string; inputSchema: unknown; outputExample: unknown }, name: string | null) {
+  const m = { ...metadata, outputExample: metadata.outputExample ?? null };
+  return sha256(canonical(name ? { ...m, name } : m));
+}
 
 let testBuyer: ReturnType<typeof httpClientFor> | undefined;
 const buyer = () => (testBuyer ??= httpClientFor(process.env.TESTBUYER_ID!, PrivateKey.fromStringECDSA(process.env.TESTBUYER_KEY!)));
@@ -47,18 +54,21 @@ export async function addListing(merchant: any, method: string, path: string) {
   const url = new URL(path, merchant.base_url).toString();
   if (new URL(url).origin !== merchant.base_url) throw fail("route must be on the merchant's own origin");
   method = method.toUpperCase();
-  if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(method)) throw fail("unsupported method");
+  if (!LISTING_METHODS.includes(method)) throw fail("unsupported method");
   return sql.begin(async tx => {
     const [{ n }] = await tx`SELECT count(*)::int AS n FROM listings WHERE merchant_id = ${merchant.id}`;
     const [l] = await tx`INSERT INTO listings (merchant_id, method, url)
       SELECT ${merchant.id}, ${method}, ${url}
       WHERE ${n} < ${MAX_LISTINGS()} OR EXISTS (SELECT 1 FROM listings WHERE url = ${url} AND merchant_id = ${merchant.id})
       ON CONFLICT (url) DO UPDATE SET method = EXCLUDED.method, merchant_id = EXCLUDED.merchant_id, status = 'pending', source = 'h402', updated_at = now()
-      WHERE listings.status <> 'verifying' AND (listings.merchant_id = ${merchant.id} OR listings.source = 'bazaar'
+      WHERE listings.status <> 'verifying' AND (listings.merchant_id = ${merchant.id}
+        OR (listings.source = 'bazaar' AND ${!!merchant.verified_at})
         OR (listings.status = 'pending' AND (SELECT verified_at FROM merchants WHERE id = listings.merchant_id) IS NULL))
       RETURNING id, status`;
     if (l) return { listingId: Number(l.id), status: l.status };
     if (n >= MAX_LISTINGS()) throw fail(`listing limit ${MAX_LISTINGS()} reached`);
+    const [held] = await tx`SELECT source FROM listings WHERE url = ${url}`;
+    if (held?.source === "bazaar") throw fail("route is imported from the Bazaar; run POST /merchant/verify first (proves you control the origin), then add it again", 409);
     throw fail("route is listed by another verified merchant, or is being verified", 409);
   });
 }
@@ -109,7 +119,7 @@ async function activate(l: any) {
   };
   const serviceName = quote.resource?.serviceName;
   const name = typeof serviceName === "string" ? serviceName.trim().slice(0, 120) || null : null;
-  const metadataHash = sha256(canonical(name ? { ...metadata, name } : metadata));
+  const metadataHash = listingMetadataHash(metadata, name);
   return sql.begin(async tx => {
     const [u] = await tx`UPDATE listings SET status = 'active', price_atomic = ${accept.amount}, pay_to = ${accept.payTo},
       display_name = ${name}, description = ${metadata.description}, input_schema = ${tx.json(b.inputSchema)}, output_example = ${tx.json(metadata.outputExample)},
@@ -145,9 +155,8 @@ export const listingView = (l: any) => ({
 export async function searchListings(
   q?: string,
   maxPriceUsd?: number,
-  { after, method, limit = 50 }: { after?: string; method?: string; limit?: number } = {},
+  { after, method, limit = 50, verifiedOnly = false }: { after?: string; method?: string; limit?: number; verifiedOnly?: boolean } = {},
 ) {
-  await refreshBazaar();
   const rows = await sql`SELECT l.*, m.name AS merchant_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
     WHERE l.status = 'active'
     ${q ? sql`AND (l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
@@ -155,6 +164,7 @@ export async function searchListings(
       OR strpos(lower(m.name), lower(${q})) > 0 OR strpos(l.pay_to, ${q}) > 0)` : sql``}
     ${after ? sql`AND l.id > ${after}` : sql``}
     ${method ? sql`AND l.method = ${method}` : sql``}
+    ${verifiedOnly ? sql`AND l.source = 'h402'` : sql``}
     ${maxPriceUsd !== undefined ? sql`AND l.price_atomic <= ${toAtomic(maxPriceUsd).toString()}` : sql``}
     ORDER BY l.id LIMIT ${limit}`;
   return rows.map(listingView);

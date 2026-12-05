@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { sql } from "../../../packages/shared/src/db.ts";
-import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
 import { enqueue, listingEvent } from "../../../packages/shared/src/events.ts";
 import { FACILITATOR_URL, NETWORK, SCHEME, USDC } from "../../../packages/shared/src/pins.ts";
-import { toUsd } from "./catalog.ts";
+import { Ajv } from "ajv";
+import { bazaarOf } from "../../../packages/shared/src/x402buy.ts";
+import { LISTING_METHODS, listingMetadataHash, toUsd } from "./catalog.ts";
 import { PolicyError } from "./policy.ts";
 import { accountPattern } from "./wallet-proof.ts";
 
@@ -52,41 +53,65 @@ export async function discoverFacilitatorServices(query: string, limit: number) 
   }).slice(0, limit);
   return {
     network: NETWORK, candidates, partialResults: data.partialResults ?? false,
-    payment: "These facilitator listings are discovery candidates. Use search_services for verified h4o2 listings with a payable service ID.",
+    payment: "These facilitator listings are discovery candidates. Use search_services for payable h4o2 listings (verified=true were test-bought by h4o2; Bazaar imports show verified=false).",
   };
 }
 
 // Bazaar import: every Hedera testnet USDC endpoint in the facilitator's Bazaar becomes an active, payable listing
-// (source 'bazaar'). Purchases still pass checkQuote (live payTo/price must match), owner approval and budget.
-// Refreshed lazily from catalog reads (refreshBazaar), so there is no cron.
-const page = z.object({ items: z.array(z.unknown()), pagination: z.object({ total: z.number().int().nonnegative() }) });
-const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+// (source 'bazaar', verified=false: no h402 test purchase). Purchases still pass checkQuote (live payTo/price must
+// match the listing) and the budget; wallet-owner agents also need an approval for the exact listing version.
+// Refreshed by traffic (refreshBazaar, never blocks a request), so there is no cron.
+const page = z.object({
+  items: z.array(z.unknown()),
+  pagination: z.object({ total: z.number().int().nonnegative() }),
+  partialResults: z.boolean().optional(),
+});
 const MAX_ITEMS = 500;
-const MAX_SCHEMA_BYTES = 16_384;
+const MAX_JSON_BYTES = 16_384;
+const MAX_ATOMIC = 2n ** 63n - 1n;                      // listings.price_atomic is bigint
+const RETIRE_AFTER_MS = 10 * 60_000;                    // a listing must be missing this long before it is disabled
+const schemaCheck = new Ajv({ strict: false });
 
 type Imported = { url: string; origin: string; method: string; name: string | null; description: string;
-  amount: string; payTo: string; inputSchema: unknown; outputExample: unknown };
+  amount: string; payTo: string; inputSchema: Record<string, unknown>; outputExample: unknown };
 
-function parseItem(entry: any): Imported | undefined {
-  const item = resource.safeParse(entry);
-  if (!item.success) return;
-  const bazaar = entry?.extensions?.bazaar;
-  const method = String(item.data.method ?? bazaar?.info?.input?.method ?? "").toUpperCase();
-  if (!methods.includes(method)) return;
-  const terms = item.data.accepts.map(a => offer.safeParse(a)).find(t => t.success)?.data;
-  if (!terms) return;
-  const props = bazaar?.schema?.properties?.input?.properties ?? {};
-  const inputSchema = props.body ?? props.queryParams ?? {};
-  if (typeof inputSchema !== "object" || JSON.stringify(inputSchema).length > MAX_SCHEMA_BYTES) return;
-  const name = typeof entry.serviceName === "string" ? entry.serviceName.trim().slice(0, 120) || null : null;
-  return { url: item.data.resource, origin: new URL(item.data.resource).origin, method, name,
-    description: typeof entry.description === "string" ? entry.description.slice(0, 2000) : "",
-    amount: terms.amount, payTo: terms.payTo, inputSchema, outputExample: bazaar?.info?.output?.example ?? null };
+// Public hosts only: the market server itself sends the request (quote fetch) for every purchase.
+// ponytail: hostname check only; a public name that resolves to a private IP still passes. Add a resolve-and-check if that matters.
+function publicHttpsUrl(raw: string) {
+  const u = URL.parse(raw);
+  if (!u || u.protocol !== "https:" || u.username || u.password) return;
+  const host = u.hostname.toLowerCase();
+  if (!host.includes(".") || host.startsWith("[") || /^\d+(\.\d+){3}$/.test(host)) return; // single-label, IPv6, IPv4 literals
+  if (/(^|\.)(localhost|local|internal|lan|home|arpa)$/.test(host)) return;
+  return u.href;
 }
 
+const plainText = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\u0000/g, "").trim().slice(0, max) : "";
+const jsonFits = (v: unknown) => { const t = JSON.stringify(v ?? null); return t.length <= MAX_JSON_BYTES && !t.includes("\\u0000"); };
+
+export function parseBazaarItem(entry: any): Imported | undefined {
+  const item = resource.safeParse(entry);
+  if (!item.success) return;
+  const url = publicHttpsUrl(item.data.resource);
+  if (!url) return;
+  const b = bazaarOf(entry);
+  const method = String(item.data.method ?? b?.method ?? "").toUpperCase();
+  if (!LISTING_METHODS.includes(method)) return;
+  const terms = item.data.accepts.map(a => offer.safeParse(a)).find(t => t.success && BigInt(t.data.amount) <= MAX_ATOMIC)?.data;
+  if (!terms) return;
+  const inputSchema = b?.inputSchema ?? {};
+  if (!inputSchema || typeof inputSchema !== "object" || Array.isArray(inputSchema) || !jsonFits(inputSchema)) return;
+  try { const { $id: _i, $schema: _s, ...rest } = inputSchema; schemaCheck.compile(rest); } catch { return; } // signer must be able to validate input
+  return { url, origin: new URL(url).origin, method, name: plainText(entry.serviceName, 120) || null,
+    description: plainText(entry.description, 2000), amount: terms.amount, payTo: terms.payTo, inputSchema,
+    outputExample: jsonFits(b?.outputExample) ? b?.outputExample ?? null : null };
+}
+
+/** All pages. `complete` is true only when every advertised item was read; only then may anything be retired. */
 async function fetchBazaar() {
-  const items: Imported[] = [];
-  for (let offset = 0; offset < MAX_ITEMS;) {
+  const byUrl = new Map<string, Imported>();
+  let offset = 0, total = 0, partial = false;
+  do {
     const url = new URL(FACILITATOR_URL.replace(/\/+$/, "") + "/discovery/resources");
     url.searchParams.set("network", NETWORK);
     url.searchParams.set("limit", "100");
@@ -94,53 +119,71 @@ async function fetchBazaar() {
     const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error(`Bazaar HTTP ${response.status}`);
     const data = page.parse(await response.json());
-    items.push(...data.items.flatMap(e => parseItem(e) ?? []));
+    total = data.pagination.total;
+    partial ||= !!data.partialResults;
+    for (const e of data.items) {
+      const i = parseBazaarItem(e);
+      if (i && !byUrl.has(i.url)) byUrl.set(i.url, i); // listings.url is unique: first entry per URL wins
+    }
+    if (!data.items.length) break;
     offset += data.items.length;
-    if (offset >= data.pagination.total || !data.items.length) break;
-  }
-  return items;
+  } while (offset < total && offset < MAX_ITEMS);
+  return { items: [...byUrl.values()], complete: !partial && offset >= total && total > 0 };
 }
 
-export async function syncBazaar() {
-  const items = await fetchBazaar();
+export async function syncBazaar({ retireAfterMs = RETIRE_AFTER_MS } = {}) {
+  const { items, complete } = await fetchBazaar();
+  const urls = items.map(i => i.url);
+  const existing = new Map((await sql`SELECT url, source, status, metadata_hash FROM listings WHERE url = ANY(${urls})`)
+    .map(r => [r.url, r]));
+  let changed = 0, failed = 0;
   for (const i of items) {
-    const metadata = { method: i.method, url: i.url, description: i.description, amount: i.amount, asset: USDC,
-      network: NETWORK, payTo: i.payTo, inputSchema: i.inputSchema, outputExample: i.outputExample };
-    const metadataHash = sha256(canonical(i.name ? { ...metadata, name: i.name } : metadata));
-    await sql.begin(async tx => {
-      const [m] = await tx`INSERT INTO merchants (name, base_url, owner_label, challenge, token_hash)
-        VALUES (${i.name ?? new URL(i.origin).hostname}, ${i.origin}, 'outside', ${randomBytes(16).toString("hex")}, ${"bazaar:" + i.origin})
-        ON CONFLICT (token_hash) DO UPDATE SET base_url = EXCLUDED.base_url RETURNING id`; // 'bazaar:…' never equals a sha256, so no one can log in as it
-      const [l] = await tx`INSERT INTO listings (merchant_id, method, url, description, price_atomic, pay_to, display_name,
-          input_schema, output_example, metadata_hash, version, status, source)
-        VALUES (${m.id}, ${i.method}, ${i.url}, ${i.description}, ${i.amount}, ${i.payTo}, ${i.name},
-          ${tx.json(i.inputSchema as any)}, ${tx.json(i.outputExample as any)}, ${metadataHash}, 1, 'active', 'bazaar')
-        ON CONFLICT (url) DO UPDATE SET merchant_id = EXCLUDED.merchant_id, method = EXCLUDED.method, description = EXCLUDED.description,
-          price_atomic = EXCLUDED.price_atomic, pay_to = EXCLUDED.pay_to, display_name = EXCLUDED.display_name,
-          input_schema = EXCLUDED.input_schema, output_example = EXCLUDED.output_example, metadata_hash = EXCLUDED.metadata_hash,
-          status = 'active', version = listings.version + 1, updated_at = now()
-        WHERE listings.source = 'bazaar' AND (listings.metadata_hash IS DISTINCT FROM EXCLUDED.metadata_hash OR listings.status <> 'active')
-        RETURNING id, merchant_id, version`;
-      if (l) await enqueue(tx as any, listingEvent(l.version === 1 ? "listing.published" : "listing.updated",
-        { id: l.id, merchantId: l.merchant_id, metadataHash, version: l.version }));
-    });
+    const metadataHash = listingMetadataHash({ method: i.method, url: i.url, description: i.description, amount: i.amount,
+      asset: USDC, network: NETWORK, payTo: i.payTo, inputSchema: i.inputSchema, outputExample: i.outputExample }, i.name);
+    const row = existing.get(i.url);
+    if (row && (row.source !== "bazaar" || (row.status === "active" && row.metadata_hash === metadataHash))) continue; // h402 rows win; unchanged
+    try {
+      await sql.begin(async tx => {
+        await tx`INSERT INTO merchants (name, base_url, owner_label, challenge, token_hash)
+          VALUES (${new URL(i.origin).hostname}, ${i.origin}, 'outside', ${randomBytes(16).toString("hex")}, ${"bazaar:" + i.origin})
+          ON CONFLICT (token_hash) DO NOTHING`; // 'bazaar:…' never equals a sha256, so no one can log in as it
+        const [m] = await tx`SELECT id FROM merchants WHERE token_hash = ${"bazaar:" + i.origin}`;
+        const [l] = await tx`INSERT INTO listings (merchant_id, method, url, description, price_atomic, pay_to, display_name,
+            input_schema, output_example, metadata_hash, version, status, source, seen_at)
+          VALUES (${m.id}, ${i.method}, ${i.url}, ${i.description}, ${i.amount}, ${i.payTo}, ${i.name},
+            ${tx.json(i.inputSchema as any)}, ${tx.json(i.outputExample as any)}, ${metadataHash}, 1, 'active', 'bazaar', now())
+          ON CONFLICT (url) DO UPDATE SET merchant_id = EXCLUDED.merchant_id, method = EXCLUDED.method, description = EXCLUDED.description,
+            price_atomic = EXCLUDED.price_atomic, pay_to = EXCLUDED.pay_to, display_name = EXCLUDED.display_name,
+            input_schema = EXCLUDED.input_schema, output_example = EXCLUDED.output_example, metadata_hash = EXCLUDED.metadata_hash,
+            status = 'active', version = listings.version + 1, seen_at = now(), updated_at = now()
+          WHERE listings.source = 'bazaar' AND (listings.metadata_hash IS DISTINCT FROM EXCLUDED.metadata_hash OR listings.status <> 'active')
+          RETURNING id, merchant_id, version`;
+        if (l) await enqueue(tx as any, listingEvent(l.version === 1 ? "listing.published" : "listing.updated",
+          { id: l.id, merchantId: l.merchant_id, metadataHash, version: l.version, source: "bazaar" }));
+      });
+      changed++;
+    } catch (e) { failed++; console.warn(`bazaar sync: skipped ${i.url}: ${(e as Error).message}`); } // one bad entry never blocks the rest
   }
-  // Complete fetch: retire imported listings that left the Bazaar.
-  const gone = await sql`UPDATE listings SET status = 'disabled', version = version + 1, updated_at = now()
-    WHERE source = 'bazaar' AND status = 'active' AND NOT (url = ANY(${items.map(i => i.url)})) RETURNING id, merchant_id, version`;
-  for (const l of gone) await sql.begin(tx => enqueue(tx as any, listingEvent("listing.disabled", { id: l.id, merchantId: l.merchant_id, version: l.version })));
-  return { imported: items.length, disabled: gone.length };
+  await sql`UPDATE listings SET seen_at = now() WHERE source = 'bazaar' AND url = ANY(${urls})`;
+  // Retire only after a complete read, and only listings missing for a while (a facilitator restart or blip retires nothing).
+  const disabled = !complete ? 0 : await sql.begin(async tx => {
+    const gone = await tx`UPDATE listings SET status = 'disabled', version = version + 1, updated_at = now()
+      WHERE source = 'bazaar' AND status = 'active' AND NOT (url = ANY(${urls}))
+        AND seen_at < now() - make_interval(secs => ${retireAfterMs / 1000})
+      RETURNING id, merchant_id, version`;
+    for (const l of gone) await enqueue(tx as any, listingEvent("listing.disabled", { id: l.id, merchantId: l.merchant_id, version: l.version, source: "bazaar" }));
+    return gone.length;
+  });
+  return { seen: items.length, changed, failed, disabled, complete };
 }
 
-const TTL = () => Number(process.env.BAZAAR_SYNC_SECONDS ?? 60) * 1000;
-let lastAttempt = 0, synced = false;
-let running: Promise<void> | undefined;
+const TTL = () => { const s = Number(process.env.BAZAAR_SYNC_SECONDS); return (s > 0 ? s : 60) * 1000; };
+let lastAttempt = 0;
+let running: Promise<unknown> | undefined;
 
-/** Call on catalog reads. Refreshes at most once per TTL; only the very first read waits for it. */
-export function refreshBazaar(): Promise<void> | undefined {
-  if (Date.now() - lastAttempt < TTL()) return;
+/** Call on any request (and once at boot). Starts a background sync at most once per TTL; never blocks the caller. */
+export function refreshBazaar() {
+  if (running || Date.now() - lastAttempt < TTL()) return;
   lastAttempt = Date.now();
-  running ??= syncBazaar().then(() => { synced = true; }, e => { console.warn("bazaar sync:", (e as Error).message); })
-    .finally(() => { running = undefined; });
-  return synced ? undefined : running;
+  running = syncBazaar().catch(e => console.warn("bazaar sync:", (e as Error).message)).finally(() => { running = undefined; });
 }

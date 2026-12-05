@@ -31,7 +31,7 @@ const safe = <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) => async (
 
 function buildServer(profile: Profile) {
   const s = new McpServer({ name: "h402", version: "0.2.0" }, {
-    instructions: "h4o2 finds and buys verified x402 APIs on Hedera testnet. Ask get_h402_docs for the buyer, merchant, "
+    instructions: "h4o2 finds and buys x402 APIs on Hedera testnet (verified=true listings were test-bought by h4o2; verified=false come from the facilitator Bazaar). Ask get_h402_docs for the buyer, merchant, "
       + "or facilitator guide. Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
       + "spending controls. For a deposit, use request_wallet_funding and show the approval URL to the owner. "
       + "Never ask for a private key or seed phrase.",

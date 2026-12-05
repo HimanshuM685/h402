@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS listings (
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS display_name text;
 -- 'bazaar' = imported from the facilitator Bazaar (payable, but no h402 test purchase); see apps/market/src/discovery.ts
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'h402' CHECK (source IN ('h402','bazaar'));
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS seen_at timestamptz; -- last sync that saw a 'bazaar' listing
 CREATE INDEX IF NOT EXISTS listings_search ON listings USING gin(search);
 
 -- Wallet login credentials point to a durable h402 profile. One default agent is

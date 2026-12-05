@@ -131,7 +131,7 @@ async function login() {
   }, confirm);
 }
 
-type Listing = { serviceId: string; name: string | null; merchant: string; url: string; method: string; priceUsd: number; payTo: string; version: number };
+type Listing = { serviceId: string; name: string | null; merchant: string; url: string; method: string; priceUsd: number; payTo: string; version: number; verified?: boolean };
 type Settings = {
   wallet: { agentId: string; accountId: string | null; balanceUsd: number | null; hashscan: string | null;
     budget: { limitUsd: number; remainingUsd: number; spentUsd: number; reservedUsd: number } };
@@ -190,7 +190,7 @@ function renderServices() {
     const title = listing.name ?? `Endpoint ${listing.serviceId}`;
     const approval = settings.approved.find(entry => entry.id === listing.serviceId);
     const { item, actions } = record(title,
-      `${listing.merchant} · ${money(listing.priceUsd)} per call · Pays ${listing.payTo}`,
+      `${listing.merchant} · ${money(listing.priceUsd)} per call · Pays ${listing.payTo}${listing.verified === false ? " · Unverified: from the facilitator Bazaar, not test-bought by h4o2" : ""}`,
       `${listing.method} ${listing.url}`);
     if (approval?.current && approval.version === listing.version) {
       actions.append(markApproval(true));

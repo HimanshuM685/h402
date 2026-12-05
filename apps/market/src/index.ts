@@ -3,6 +3,7 @@ import { applySchema } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
 import { addListing, createMerchant, disableListing, merchantByToken, searchListings, verifyMerchant } from "./catalog.ts";
 import { startHcsWorker } from "./hcs.ts";
+import { refreshBazaar } from "./discovery.ts";
 import { bearer, mountMcp } from "./mcp.ts";
 import { mountOAuth } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
@@ -11,6 +12,7 @@ import { callService, profileByToken, startReconciler, walletStatus } from "./si
 const app = express();
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "100kb" }));
+app.use((_req, _res, next) => { refreshBazaar(); next(); }); // traffic-driven Bazaar import: at most once per TTL, in the background
 
 type Handler = (req: express.Request, res: express.Response) => Promise<unknown>;
 const wrap = (fn: Handler) => (req: express.Request, res: express.Response) =>
@@ -47,7 +49,7 @@ mountMcp(app);
 
 // Public catalog
 app.get("/listings", wrap(async req => {
-  const { q, max_price: maxPrice, after, method, limit } = req.query;
+  const { q, max_price: maxPrice, after, method, limit, verified } = req.query;
   const cursor = typeof after === "string" && /^[1-9]\d{0,18}$/.test(after) && BigInt(after) <= 9223372036854775807n
     ? after : undefined;
   const pageSize = typeof limit === "string" ? Number(limit) : NaN;
@@ -55,19 +57,20 @@ app.get("/listings", wrap(async req => {
     after: cursor,
     method: typeof method === "string" ? method : undefined,
     limit: Number.isInteger(pageSize) ? Math.min(50, Math.max(1, pageSize)) : 50,
+    verifiedOnly: verified === "1" || verified === "true",
   });
 }));
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 app.get("/", wrap(async (_req, res) => {
   const rows = await searchListings();
-  const trs = rows.map(r => `<tr><td>${esc(r.serviceId)}</td><td><code>${esc(r.method)} ${esc(r.url)}</code></td><td>$${esc(r.priceUsd)}</td>
+  const trs = rows.map(r => `<tr><td>${esc(r.serviceId)}</td><td><code>${esc(r.method)} ${esc(r.url)}</code></td><td>$${esc(r.priceUsd)}${r.verified ? "" : " <small>(Bazaar, unverified)</small>"}</td>
 <td><a href="https://hashscan.io/testnet/account/${esc(r.payTo)}">${esc(r.payTo)}</a></td><td>${esc(r.description)}</td></tr>`).join("");
   res.type("html").send(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>h402 catalog</title>
 <style>body{font:15px system-ui;margin:2rem auto;max-width:960px;padding:0 16px}td,th{padding:6px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}code{font-size:13px}</style>
 <h1>h402: paid routes on Hedera x402</h1>
-<p>Active listings only (activated after a settled test payment). JSON: <a href="/listings">/listings</a></p>
+<p>Active listings. Verified ones were activated after a settled h4o2 test payment; Bazaar imports were not. JSON: <a href="/listings">/listings</a></p>
 <table><tr><th>ID</th><th>Route</th><th>Price</th><th>Pay to</th><th>Description</th></tr>${trs}</table>`);
 }));
 
@@ -90,4 +93,5 @@ app.use((error: unknown, _req: express.Request, res: express.Response, next: exp
 await applySchema();
 app.listen(port, () => console.log(`market on :${port}`));
 startHcsWorker();
+refreshBazaar(); // first Bazaar import at boot; afterwards traffic triggers it (see the middleware above)
 startReconciler();

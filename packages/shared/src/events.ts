@@ -4,10 +4,10 @@ import type { Sql } from "postgres";
 
 export type HcsEvent = Record<string, unknown> & { v: 1; type: string; eventId: string; ts: string };
 
-export const listingEvent = (type: "listing.published" | "listing.updated" | "listing.disabled", l: { id: number | string; merchantId: number | string; metadataHash?: string; version: number }): HcsEvent => ({
+export const listingEvent = (type: "listing.published" | "listing.updated" | "listing.disabled", l: { id: number | string; merchantId: number | string; metadataHash?: string; version: number; source?: "bazaar" }): HcsEvent => ({
   v: 1, type, eventId: sha256(`${type}|${l.id}|${l.version}`), listingId: String(l.id),
   ...(type === "listing.disabled" ? {} : { merchantId: String(l.merchantId), metadataHash: l.metadataHash }),
-  version: l.version, ts: new Date().toISOString(),
+  version: l.version, ...(l.source ? { source: l.source } : {}), ts: new Date().toISOString(),
 });
 
 export const paymentEvent = (p: { listingId: number | string; txId: string; asset: string; amount: string }): HcsEvent => ({
