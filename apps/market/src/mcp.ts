@@ -1,5 +1,6 @@
 // Remote MCP is stateless. Each request resolves its bearer to a durable profile.
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import type express from "express";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -8,7 +9,9 @@ import { changeShare, localInput, prepareShare, publishShare, shares } from "./l
 import { searchListings } from "./catalog.ts";
 import { resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
-import { PUBLIC_URL } from "../../../packages/shared/src/pins.ts";
+import { publicCors } from "../../../packages/shared/src/headers.ts";
+import { PUBLIC_URL, SITE_URL } from "../../../packages/shared/src/pins.ts";
+import { logoPath } from "./brand.ts";
 import { discoverFacilitatorServices } from "./discovery.ts";
 import { fundingInput, fundingStatus, requestFunding } from "./funding.ts";
 import { agentUrl, oauthProfile, resourceMetadataUrl, walletProjectId } from "./oauth.ts";
@@ -33,7 +36,12 @@ const safe = <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) => async (
 
 // Without a profile the server is the public read-only one: search, Bazaar discovery and docs, no wallet or payment tools.
 export function buildServer(profile?: Profile) {
-  const s = new McpServer({ name: "h402", version: "0.2.0" }, {
+  const s = new McpServer({
+    name: "h402",
+    version: "0.2.0",
+    websiteUrl: SITE_URL,
+    icons: [{ src: new URL(logoPath, PUBLIC_URL).href, mimeType: "image/png", sizes: ["128x128"] }],
+  }, {
     instructions: "h402 finds and buys x402 APIs on Hedera testnet (verified=true listings were test-bought by h402; verified=false come from the facilitator Bazaar). Ask get_h402_docs for the buyer, merchant, "
       + "or facilitator guide. Agents can also be found by ENS name: resolve_agent checks the name on chain and returns its serviceIds. "
       + (profile ? "Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
@@ -185,6 +193,8 @@ async function serve(req: express.Request, res: express.Response, profile?: Prof
 }
 
 export function mountMcp(app: express.Express) {
+  const icon = fileURLToPath(new URL("../public/h402-logo.png", import.meta.url));
+  app.get(logoPath, publicCors, (_req, res) => res.sendFile(icon, { maxAge: "1d" }));
   const sameOrigin: express.RequestHandler = (req, res, next) => {
     const origin = req.get("origin");
     if (origin && origin !== new URL(PUBLIC_URL).origin) { res.status(403).json({ error: "Invalid origin." }); return; }

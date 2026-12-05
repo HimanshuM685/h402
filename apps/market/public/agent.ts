@@ -1,5 +1,6 @@
 import { SignClient } from "@walletconnect/sign-client";
 import QRCode from "qrcode";
+import { logoPath } from "../src/brand.ts";
 import type { agentEarnings } from "../src/earnings.ts";
 import type { identityStatus } from "../src/identity.ts";
 
@@ -14,7 +15,8 @@ let walletClient: ReturnType<typeof SignClient.init> | undefined;
 function connectWalletClient() {
   return walletClient ??= withTimeout(SignClient.init({
     projectId: document.body.dataset.project!,
-    metadata: { name: "h402", description: "Connect your Hedera testnet account to h402.", url: location.origin, icons: [] },
+    metadata: { name: "h402", description: "Connect your Hedera testnet account to h402.", url: location.origin,
+      icons: [new URL(logoPath, location.origin).href] },
   }), 15_000, `Couldn't reach WalletConnect. Check WALLETCONNECT_PROJECT_ID and that ${location.host} is in the Reown project's allowed domains.`)
     .catch(error => { walletClient = undefined; throw error; });
 }

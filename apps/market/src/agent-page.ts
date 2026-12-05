@@ -1,4 +1,5 @@
 import { SITE_URL, USDC } from "../../../packages/shared/src/pins.ts";
+import { logoPath } from "./brand.ts";
 import { merchantText } from "./net.ts";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
@@ -10,11 +11,12 @@ function page(title: string, body: string, content: string) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#000000"><title>${title} | h402</title>
+<link rel="icon" type="image/png" href="${logoPath}">
 <link rel="stylesheet" href="/agent/assets/agent.css"><script src="/agent/assets/agent.js" type="module"></script></head>
 <body ${body}>
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header"><div class="site-nav">
-  <a class="brand" href="${escape(site.href)}" aria-label="h402 home"><span class="brand-mark" aria-hidden="true"></span><span>h402</span></a>
+  <a class="brand" href="${escape(site.href)}" aria-label="h402 home"><img src="${logoPath}" width="24" height="24" alt=""><span>h402</span></a>
   <nav aria-label="Site"><a href="${marketplace}">Marketplace</a><a href="${docs}">MCP guide</a></nav>
 </div><span class="network">Hedera testnet</span></header>
 <main id="main">${content}</main>
@@ -38,7 +40,7 @@ export function renderWalletLogin(projectId: string, id: string, callback?: stri
     </ol>
   </div>
   <section class="panel connection" aria-label="Wallet connection">
-    <div class="wallet-symbol" aria-hidden="true"></div>
+    <img class="connect-logo" src="${logoPath}" width="48" height="48" alt="">
     <div id="connect-start">
       <h2>Sign in with your wallet</h2>
       <p>Pair HashPack or another WalletConnect wallet to prove you control the account.</p>

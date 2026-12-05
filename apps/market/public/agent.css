@@ -39,7 +39,7 @@ strong { color: var(--ink); }
 .site-header a:hover { color: var(--ink); text-decoration: underline; }
 .site-nav nav a { color: var(--muted); font-size: .875rem; }
 .brand { color: var(--ink); gap: 10px; font: 600 1.125rem/1 var(--sans); letter-spacing: -.035em; }
-.brand-mark { width: 13px; height: 13px; background: var(--ink); clip-path: polygon(50% 0, 100% 92%, 0 92%); }
+.brand img { flex: none; }
 .network { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .8125rem; }
 .network::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
 .lede { max-width: 47ch; font-size: 1.0625rem; }
@@ -73,7 +73,7 @@ label > input { display: block; margin-top: 5px; }
 .connect-steps li[aria-current] > span { color: #000; background: #fff; border-color: #fff; }
 .connect-steps p { margin: 2px 0 0; font-size: .875rem; }
 .connection p { max-width: 35ch; }
-.connection .wallet-symbol { margin-bottom: 14px; }
+.connect-logo { display: block; margin-bottom: 14px; }
 .wallet-symbol { display: inline-block; width: 36px; height: 36px; flex: none; border: 1px solid rgb(255 255 255 / 18%); border-radius: 9px; background: #111; position: relative; }
 .wallet-symbol::before { content: ""; position: absolute; inset: 11px 6px 10px; border: 1.5px solid var(--accent); border-radius: 3px; }
 .wallet-symbol::after { content: ""; position: absolute; width: 6px; height: 5px; top: 15px; right: 6px; border-radius: 2px 0 0 2px; background: var(--accent); }

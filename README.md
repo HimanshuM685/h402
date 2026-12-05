@@ -25,6 +25,8 @@ claude mcp add --transport http h402-public https://api.h402.007575.xyz/mcp/publ
 
 To make paid calls, add `https://api.h402.007575.xyz/mcp` in an OAuth-capable client and sign in with a Hedera testnet account in HashPack. Then run `wallet_status`, fund the printed account with testnet USDC from the [Circle faucet](https://faucet.circle.com/), and set a budget in [Agent settings](https://api.h402.007575.xyz/agent) (**Quick start** gives a $0.10 cap and approves h402's own endpoints). Details are in [docs/buying.md](docs/buying.md).
 
+Both MCP routes advertise the h402 icon during initialization. The wallet connection screen uses the same image, served from `/brand/h402.png` on the MCP server.
+
 `wallet_status` returns an [HCS-14](https://hol.org/docs/standards/hcs-14/) Universal Agent ID (UAID) derived from the agent's spending account. Reconnecting from any MCP client preserves it. The wallet owner can choose **Publish on Hedera** in Agent settings to put an h402 attestation on the public HCS topic. After consensus, the public record links the UAID, MCP URL, and the exact Hedera mirror message. This uses the deployment's existing `HCS_TOPIC_ID` and outbox, with no new database migration.
 
 **Agent earnings** in Agent settings shows seven days of settled x402 calls bought and sold, P&L, and HashScan receipts for the agent's spending account. x402 P&L is sales minus supplier payments. Funding and known test sales are shown separately, and recorded costs are reflected in a second margin figure. Use that same agent account as the payout address when publishing a seller endpoint. The [verification guide](docs/verification.md) covers the downloadable hackathon ledger.
