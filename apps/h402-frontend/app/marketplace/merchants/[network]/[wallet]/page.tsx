@@ -1,15 +1,17 @@
 import { MerchantStatus, RefreshAvailability } from "../../../../../components/local-status";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLink, SiteFooter } from "../../../../../components/ui";
 import { SparkIcon } from "../../../../../components/icons";
 import { CopyButton } from "../../../../../components/copy-button";
 import { Endpoint } from "../../../../../components/endpoint";
+import { EnsIdentity } from "../../../../../components/ens-identity";
 import { Header } from "../../../../../components/header";
 import { MerchantMark } from "../../../../../components/merchant-mark";
 import { bazaarUrl, getBazaarMerchant } from "../../../../../lib/bazaar";
 import { catalogHref, getCatalog, mergeCatalog, networkLabel, offerLabel, walletExplorer } from "../../../../../lib/catalog";
+import { agentHref, looksLikeEnsName, resolveEnsName, reverseEnsAccount } from "../../../../../lib/ens";
 
 export const metadata: Metadata = { title: "Merchant profile" };
 
@@ -21,15 +23,32 @@ function displayDate(value?: string | null) {
 }
 
 export default async function MerchantPage({ params }: { params: Promise<{ network: string; wallet: string }> }) {
-  const { network, wallet } = await params;
-  if ((network !== "testnet" && network !== "mainnet") || !/^0\.0\.\d{1,19}$/.test(wallet)) notFound();
+  const { network, wallet: raw } = await params;
+  if (network !== "testnet" && network !== "mainnet") notFound();
+  const decoded = decodeURIComponent(raw);
+
+  // Accept an ENS name in the wallet slot and send the judge to the Hedera account page.
+  if (looksLikeEnsName(decoded)) {
+    const resolved = await resolveEnsName(decoded);
+    if (resolved?.account) redirect(`/marketplace/merchants/${network}/${resolved.account}`);
+    redirect(agentHref(decoded.toLowerCase()));
+  }
+  if (!/^0\.0\.\d{1,19}$/.test(decoded)) notFound();
+  const wallet = decoded;
+
   const networkId = `hedera:${network}`;
-  const [bazaar, local] = await Promise.all([getBazaarMerchant(network, wallet), getCatalog(wallet)]);
+  const [bazaar, local, ensName] = await Promise.all([
+    getBazaarMerchant(network, wallet),
+    getCatalog(wallet),
+    reverseEnsAccount(wallet),
+  ]);
   const endpoints = mergeCatalog(bazaar?.listings ?? [], (local ?? []).filter(
     listing => listing.payTo === wallet && listing.network === networkId,
   ));
   if (!bazaar && endpoints.length === 0) notFound();
 
+  const ens = ensName ?? endpoints.find(l => l.ensName)?.ensName ?? null;
+  const lookup = ens ? await resolveEnsName(ens) : null;
   const name = bazaar?.name || endpoints[0]?.merchant || wallet;
   const website = bazaar?.website;
   const explorer = walletExplorer(networkId, wallet);
@@ -66,12 +85,21 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
                 <MerchantStatus states={endpoints.flatMap(l => l.local ? [l.local.status] : [])} total={endpoints.length} />
                 {bazaar?.description && <p className="directory-description">{bazaar.description}</p>}
                 <div className="merchant-wallet">
-                  <span>Payout wallet</span><code>{wallet}</code><CopyButton value={wallet} label="Copy payout wallet" />
+                  <span>Payout</span>
+                  <EnsIdentity
+                    name={lookup?.name ?? ens}
+                    account={wallet}
+                    alias={lookup?.alias}
+                    network={network}
+                    compact={false}
+                  />
+                  <CopyButton value={wallet} label="Copy payout wallet" />
                 </div>
               </div>
               <div className="merchant-profile-links">
                 {website && <ArrowLink href={website} external>Merchant website</ArrowLink>}
                 {explorer && <ArrowLink href={explorer} external>Wallet on HashScan</ArrowLink>}
+                {(lookup?.name ?? ens) && <ArrowLink href={agentHref(lookup?.name ?? ens!)}>ENS agent page</ArrowLink>}
               </div>
             </div>
             <dl className="merchant-profile-stats" aria-label="Merchant activity">
@@ -89,7 +117,14 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
           <h2 id="merchant-endpoints">Endpoints</h2>
           {endpoints.length ? <div className="catalog-list">
             <div className="catalog-grid catalog-head merchant-endpoint-grid"><span>Endpoint</span><span>Route</span><span>Price per call</span><span /></div>
-            {endpoints.map(listing => <Endpoint key={listing.serviceId} listing={listing} showMerchant={false} />)}
+            {endpoints.map(listing => (
+              <Endpoint
+                key={listing.serviceId}
+                listing={listing}
+                showMerchant={false}
+                ensAlias={lookup?.alias}
+              />
+            ))}
           </div> : <p className="empty-state">This merchant has no published endpoints available right now.</p>}
         </section>
 

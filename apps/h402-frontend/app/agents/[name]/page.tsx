@@ -5,6 +5,9 @@ import { Header } from "../../../components/header";
 import { SparkIcon } from "../../../components/icons";
 import { CopyButton } from "../../../components/copy-button";
 import { ArrowLink, SiteFooter } from "../../../components/ui";
+import {
+  aliasEtherscanUrl, ensAppUrl, ensEtherscanUrl, hashscanAccountUrl, shortId,
+} from "../../../lib/ens";
 
 export const dynamic = "force-dynamic"; // live chain data on every view (the market caches reads for a minute)
 
@@ -35,7 +38,6 @@ export async function generateMetadata({ params }: { params: Promise<{ name: str
 
 const date = (s?: number) => s ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(s * 1000)) : "";
 const chainName = (id: number) => id === 1 ? "Ethereum" : id === 11155111 ? "Sepolia" : id === 296 ? "Hedera testnet (eip155:296)" : `eip155:${id}`;
-const ensApp = (name: string, chainId: number) => `https://${chainId === 11155111 ? "sepolia." : ""}app.ens.domains/${name}`;
 const etherscan = (chainId: number) => chainId === 11155111 ? "https://sepolia.etherscan.io" : "https://etherscan.io";
 
 export default async function AgentPage({ params }: { params: Promise<{ name: string }> }) {
@@ -45,10 +47,11 @@ export default async function AgentPage({ params }: { params: Promise<{ name: st
 
   return (
     <div className="directory">
-      <Header page="marketplace" />
+      <Header page="agents" />
       <main className="directory-main merchant-profile" id="main">
         <nav className="docs-breadcrumb merchant-breadcrumb" aria-label="Breadcrumb">
-          <Link href="/marketplace">Marketplace</Link><span aria-hidden="true">/</span><span>Agents</span><span aria-hidden="true">/</span>
+          <Link href="/marketplace">Marketplace</Link><span aria-hidden="true">/</span>
+          <Link href="/agents">Agents</Link><span aria-hidden="true">/</span>
           <span aria-current="page">{name}</span>
         </nav>
         {agent === "error" ? <p className="empty-state">Could not read {name} right now. Try again in a minute.</p> : <AgentBody agent={agent} />}
@@ -58,11 +61,56 @@ export default async function AgentPage({ params }: { params: Promise<{ name: st
   );
 }
 
+function ResolutionChain({ agent: a }: { agent: AgentView }) {
+  return (
+    <ol className="resolution-chain" aria-label="Resolution chain">
+      <li>
+        <span className="resolution-step">1</span>
+        <div>
+          <strong>ENS name</strong>
+          <p>
+            <a href={ensAppUrl(a.name, a.chainId)} target="_blank" rel="noreferrer">{a.name}</a>
+            {" · "}
+            <a href={ensEtherscanUrl(a.name, a.chainId)} target="_blank" rel="noreferrer">history on Etherscan</a>
+          </p>
+          <small>Records live on {chainName(a.chainId)}</small>
+        </div>
+      </li>
+      <li>
+        <span className="resolution-step">2</span>
+        <div>
+          <strong>EVM alias (0x)</strong>
+          {a.alias ? (
+            <p>
+              <a href={aliasEtherscanUrl(a.alias, a.chainId)} target="_blank" rel="noreferrer"><code>{a.alias}</code></a>
+              <CopyButton value={a.alias} label="Copy alias" />
+            </p>
+          ) : <p className="muted">No address record</p>}
+          <small>Same address on Sepolia and Hedera eip155:296</small>
+        </div>
+      </li>
+      <li>
+        <span className="resolution-step">3</span>
+        <div>
+          <strong>Hedera account</strong>
+          {a.accountId ? (
+            <p>
+              <a href={hashscanAccountUrl(a.accountId)} target="_blank" rel="noreferrer"><code>{a.accountId}</code></a>
+              <CopyButton value={a.accountId} label="Copy account" />
+            </p>
+          ) : <p className="muted">No mirror-node alias match</p>}
+          <small>Where USDC payouts settle on Hedera testnet</small>
+        </div>
+      </li>
+    </ol>
+  );
+}
+
 function AgentBody({ agent: a }: { agent: AgentView }) {
   const proof = a.accounts.find(x => x.address === a.alias);
   const pref = a.paymentPreference.entries?.map(e => `${e.address ? (e.address === "0x0000000000000000000000000000000000068cda" ? "USDC 0.0.429274" : e.address) : "native"} on ${chainName(e.chainId)}`);
   const checks: [boolean, string, string][] = [
-    [a.checks.forward, `Name resolves on ${chainName(a.chainId)}`, a.alias ? `to ${a.alias}` : "no address record"],
+    [a.checks.forward, `Name resolves on ${chainName(a.chainId)}`, a.alias ? `to ${shortId(a.alias)}` : "no address record"],
     [a.checks.mirror, "Hedera mirror node maps the address to an account", a.accountId ?? "no account carries this EVM alias"],
     [a.checks.consent, "The account signed consent to be listed (ENSIP-28)", proof ? `${proof.consent}${proof.expiresAt ? `, until ${date(proof.expiresAt)}` : ""}` : "missing"],
     [a.checks.registry, "Linked to an onchain agent registry (ENSIP-25, ERC-8004)", a.registry ? `agent #${a.registry.agentId}${a.registry.textRecord ? "" : ", no agent-registration record"}${a.registry.uriNamesThisName ? "" : ", registration file does not name this ENS name"}` : "not registered"],
@@ -77,16 +125,21 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
             <p className="page-label"><SparkIcon width="12" height="12" />ENS agent</p>
             <h1 id="agent-title">{a.name}</h1>
             <p className={`agent-badge ${a.verified ? "ok" : "bad"}`}>{a.verified ? "Verified: name, Hedera account and signed consent agree" : "Not verified"}</p>
-            {a.accountId && <div className="merchant-wallet"><span>Paid at</span><code>{a.accountId}</code><CopyButton value={a.accountId} label="Copy account" /></div>}
           </div>
           <div className="merchant-profile-links">
-            <ArrowLink href={ensApp(a.name, a.chainId)} external>Records in the ENS app</ArrowLink>
-            {a.accountId && <ArrowLink href={`https://hashscan.io/testnet/account/${a.accountId}`} external>Account on HashScan</ArrowLink>}
+            <ArrowLink href={ensAppUrl(a.name, a.chainId)} external>Records in the ENS app</ArrowLink>
+            {a.accountId && <ArrowLink href={hashscanAccountUrl(a.accountId)} external>Account on HashScan</ArrowLink>}
             {a.registry && <ArrowLink href={`${etherscan(a.chainId)}/nft/${a.registry.registry.split(":")[2]}/${a.registry.agentId}`} external>ERC-8004 agent #{a.registry.agentId}</ArrowLink>}
             {a.accountId && <ArrowLink href={`/marketplace/merchants/testnet/${a.accountId}`}>Endpoints in the marketplace</ArrowLink>}
           </div>
         </div>
       </div>
+    </section>
+
+    <section className="merchant-profile-section" aria-labelledby="agent-chain">
+      <h2 id="agent-chain">Resolution chain</h2>
+      <p className="agent-note">ENS on Sepolia names the agent; the address record is the Hedera EVM alias; the mirror node maps that alias to the payout account.</p>
+      <ResolutionChain agent={a} />
     </section>
 
     <section className="merchant-profile-section" aria-labelledby="agent-checks">

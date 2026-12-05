@@ -2,13 +2,18 @@ import { LocalStatus } from "./local-status";
 import Link from "next/link";
 import { bazaarUrl } from "../lib/bazaar";
 import { displayPath, endpointTitle, listingPrice, merchantProfileHref, networkLabel, offerLabel, walletExplorer, type Listing } from "../lib/catalog";
+import { agentHref } from "../lib/ens";
 import { CopyButton } from "./copy-button";
+import { EnsIdentity } from "./ens-identity";
 import { ChevronIcon } from "./icons";
 
-export function Endpoint({ listing, showMerchant = true }: { listing: Listing; showMerchant?: boolean }) {
+export function Endpoint({
+  listing, showMerchant = true, ensAlias,
+}: { listing: Listing; showMerchant?: boolean; ensAlias?: string | null }) {
   const local = listing.local;
   const name = endpointTitle(listing);
   const explorer = walletExplorer(listing.network, listing.payTo);
+  const network = listing.network === "hedera:mainnet" ? "mainnet" : "testnet";
 
   return (
     <details className="endpoint">
@@ -20,7 +25,12 @@ export function Endpoint({ listing, showMerchant = true }: { listing: Listing; s
           <span className="mobile-route"><span className="method-tag">{listing.method}</span><code title={listing.url}>{displayPath(listing)}</code></span>
         </div>
         <div className="endpoint-route"><span className="method-tag">{listing.method}</span><code title={listing.url}>{displayPath(listing)}</code></div>
-        {showMerchant && <div className="endpoint-merchant"><span>{listing.merchant}</span><code>{listing.payTo}</code></div>}
+        {showMerchant && (
+          <div className="endpoint-merchant">
+            <span>{listing.merchant}</span>
+            <EnsIdentity name={listing.ensName} account={listing.payTo} alias={ensAlias} network={network} />
+          </div>
+        )}
         <div className="endpoint-price">{listingPrice(listing)}</div>
         <ChevronIcon className="row-chevron" width="17" height="17" />
       </summary>
@@ -32,11 +42,14 @@ export function Endpoint({ listing, showMerchant = true }: { listing: Listing; s
           </div>
           <div className="detail-item">
             <h3>Payout wallet</h3>
-            <div className="detail-value"><code>{listing.payTo}</code><CopyButton value={listing.payTo} label={`Copy payout wallet for ${name}`} /></div>
+            <div className="detail-value">
+              <EnsIdentity name={listing.ensName} account={listing.payTo} alias={ensAlias} network={network} compact={false} />
+              <CopyButton value={listing.payTo} label={`Copy payout wallet for ${name}`} />
+            </div>
             <div className="detail-links">
               {showMerchant && <Link href={merchantProfileHref(listing.network, listing.payTo)}>View merchant profile</Link>}
               {explorer && <a href={explorer} target="_blank" rel="noreferrer">View on HashScan</a>}
-              {listing.ensName && <Link href={`/agents/${listing.ensName}`}>ENS agent {listing.ensName}</Link>}
+              {listing.ensName && <Link href={agentHref(listing.ensName)}>ENS agent page</Link>}
             </div>
           </div>
           {listing.inputSchema != null && <div className="detail-item"><h3>Request schema</h3><pre>{JSON.stringify(listing.inputSchema, null, 2)}</pre></div>}
