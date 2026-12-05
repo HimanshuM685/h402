@@ -101,7 +101,7 @@ describe.skipIf(!hasDb)("signer + catalog (db)", () => {
     expect(await budget(t.profile.id)).toEqual([0, 0]);
   });
 
-  it("pays from a wallet-linked profile only for an approved endpoint version", async () => {
+  it("pays from a wallet-linked profile by default and refuses an owner-blocked endpoint", async () => {
     const t = await setup(0.01);
     const profile = { ...t.profile, issuer: S.walletIssuer };
     const mirror = await import("../packages/shared/src/mirror.ts");
@@ -109,16 +109,14 @@ describe.skipIf(!hasDb)("signer + catalog (db)", () => {
     const call = (q: string) => S.callService(profile, t.ok, { q }, 0.01, q);
     try {
       const settled = calls.settle;
-      await expect(call("first")).rejects.toMatchObject({ code: "approval_required" });
-      await sql`INSERT INTO approved_listings (profile_id, listing_id, version) VALUES (${profile.id}, ${t.ok}, 0)`;
       await expect(call("first")).rejects.toMatchObject({ code: "insufficient_funds" });
       expect(calls.settle).toBe(settled);
       balance.mockResolvedValue(10000n);
       const paid = await call("first");
       expect(paid).toMatchObject({ receipt: { amountUsd: 0.002 }, result: { echo: "first" } });
       expect(await budget(profile.id)).toEqual([2000, 0]);
-      await sql`UPDATE listings SET version = 1 WHERE id = ${t.ok}`;
-      await expect(call("second")).rejects.toMatchObject({ code: "approval_required" });
+      await sql`INSERT INTO blocked_listings (profile_id, listing_id) VALUES (${profile.id}, ${t.ok})`;
+      await expect(call("second")).rejects.toMatchObject({ code: "endpoint_blocked" });
       expect(await call("first")).toMatchObject({ replayed: true });
       expect(calls.settle).toBe(settled + 1);
     } finally {

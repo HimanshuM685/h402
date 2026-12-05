@@ -246,17 +246,17 @@ export function kickReconciler(delayMs = RECONCILE_EVERY_MS) {
 
 const done = (row: any, note: string) => ({ receipt: row.receipt, result: row.result, replayed: true, note });
 
-function requireApproved(approved: unknown) {
-  if (!approved) throw new PolicyError("approval_required", `Ask the wallet owner to approve the current endpoint in ${new URL("/agent", PUBLIC_URL)}.`);
+function requireNotBlocked(blocked: unknown) {
+  if (blocked) throw new PolicyError("endpoint_blocked", `The wallet owner blocked this endpoint in ${new URL("/agent", PUBLIC_URL)}.`);
 }
 
 async function lockApproval(tx: TransactionSql, profile: Profile, listing: { id: string; version: number }) {
   if (profile.issuer !== walletIssuer) return;
   await tx`SELECT 1 FROM budgets WHERE profile_id = ${profile.id} FOR UPDATE`;
-  const [approved] = await tx`SELECT 1 FROM approved_listings a JOIN listings l ON l.id = a.listing_id
-    WHERE a.profile_id = ${profile.id} AND l.id = ${listing.id} AND l.status = 'active'
-      AND a.version = ${listing.version} AND l.version = a.version FOR SHARE OF l`;
-  requireApproved(approved);
+  const [l] = await tx`SELECT EXISTS (SELECT 1 FROM blocked_listings WHERE profile_id = ${profile.id} AND listing_id = l.id) AS blocked
+    FROM listings l WHERE l.id = ${listing.id} AND l.status = 'active' AND l.version = ${listing.version} FOR SHARE OF l`;
+  if (!l) throw new PolicyError("not_found", "This listing changed or was removed. Search for it again.");
+  requireNotBlocked(l.blocked);
 }
 
 export async function callService(p: Profile, serviceId: string, input: unknown, maxPriceUsd: number, idempotencyKey?: string) {
@@ -283,9 +283,8 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
 
   if (l.share_id && availability(l as any) !== "online") throw new PolicyError("unavailable", "This local endpoint is offline or paused.");
   if (p.issuer === walletIssuer) {
-    const [approval] = await sql`SELECT 1 FROM approved_listings
-      WHERE profile_id = ${p.id} AND listing_id = ${l.id} AND version = ${l.version}`;
-    requireApproved(approval);
+    const [blocked] = await sql`SELECT 1 FROM blocked_listings WHERE profile_id = ${p.id} AND listing_id = ${l.id}`;
+    requireNotBlocked(blocked);
     const [budget] = await sql`SELECT limit_atomic - spent - reserved AS remaining FROM budgets WHERE profile_id = ${p.id}`;
     if (BigInt(budget.remaining) <= 0n) throw new PolicyError("over_budget", "The agent has no remaining budget.");
   }

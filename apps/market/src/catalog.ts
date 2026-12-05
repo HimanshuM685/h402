@@ -231,17 +231,3 @@ export async function getActiveListing(id: string | number) {
   return l;
 }
 
-/** Starter setup for a judge or first-time owner: approve the current versions of h402's own active listings. */
-export async function approveBuiltIns(profileId: string | number) {
-  const origins = builtInOrigins();
-  if (!origins.length) return [];
-  return sql.begin(async tx => {
-    await tx`SELECT 1 FROM budgets WHERE profile_id = ${profileId} FOR UPDATE`; // same lock as /agent/approval and the signer
-    const rows = await tx`INSERT INTO approved_listings (profile_id, listing_id, version)
-      SELECT ${profileId}, id, version FROM listings
-      WHERE status = 'active' AND (url LIKE ${origins[0] + "/%"} OR url LIKE ${origins[1] + "/%"})
-      ON CONFLICT (profile_id, listing_id) DO UPDATE SET version = excluded.version
-      RETURNING listing_id::text AS id`;
-    return rows.map(r => r.id as string);
-  });
-}

@@ -1,6 +1,6 @@
 # Buying calls with an agent
 
-An agent connects to the h402 MCP, finds a listing and calls it. h402 signs the USDC payment from the agent's spending wallet, inside a budget and approval list that only the owner can change. The hosted deployment is at `https://api.h402.007575.xyz`. On your own deployment, replace it with `https://api.<DOMAIN>`.
+An agent connects to the h402 MCP, finds a listing and calls it. h402 signs the USDC payment from the agent's spending wallet, inside a budget and endpoint blocklist that only the owner can change. The hosted deployment is at `https://api.h402.007575.xyz`. On your own deployment, replace it with `https://api.<DOMAIN>`.
 
 ## Try it without signing in
 
@@ -14,10 +14,10 @@ claude mcp add --transport http h402-public https://api.h402.007575.xyz/mcp/publ
 
 1. Add `https://api.h402.007575.xyz/mcp` in an MCP client that supports OAuth (Claude Code, Cursor and others).
 2. The client opens a browser. Connect a **Hedera testnet** account in HashPack through WalletConnect and sign the one-time h402 message. h402 checks on the testnet mirror node that the key you signed with controls that account. No email or Google sign-in is involved.
-3. h402 creates or reopens the default agent for that account. Each client gets its own access credential, but they all act as the same agent. Reconnecting with the same account from another client or chat gives you the same spending wallet, budget, approvals and receipts.
+3. h402 creates or reopens the default agent for that account. Each client gets its own access credential, but they all act as the same agent. Reconnecting with the same account from another client or chat gives you the same spending wallet, budget, blocked endpoints and receipts.
 4. Ask the agent to run `wallet_status`. The first call creates the spending wallet: a new Hedera account with its own encrypted ECDSA key, already associated with USDC. Your HashPack key stays in HashPack.
 5. Fund that account with testnet USDC (`0.0.429274`), from HashPack or the [Circle faucet](https://faucet.circle.com/) (pick Hedera Testnet).
-6. Open **Agent settings** at `https://api.h402.007575.xyz/agent`. Set a total spending cap and approve the listings the agent may pay. A new wallet-linked agent starts with a $0 cap and no approvals. **Quick start** on that page raises the cap to at least $0.10 and approves h402's own endpoints. The same page revokes approvals and client connections.
+6. Open **Agent settings** at `https://api.h402.007575.xyz/agent`. Set a total spending cap. Every active listing is allowed by default; block any the agent must not pay. A new wallet-linked agent starts with a $0 cap. **Quick start** on that page raises the cap to at least $0.10. The same page unblocks endpoints and revokes client connections.
 7. Ask the agent to find an endpoint and call it.
 
 There is one default agent per verified account in this release. More agents per account and wallet recovery are not built yet.
@@ -38,7 +38,7 @@ You can deposit testnet HBAR or other fungible testnet tokens. A token the spend
 
 ## Connect with an operator token
 
-For demos and clients that cannot do OAuth, the operator can issue a bearer token. These profiles have no owner page. Their budget comes from `DEFAULT_BUDGET_USD` (default $1) and they do not need endpoint approvals.
+For demos and clients that cannot do OAuth, the operator can issue a bearer token. These profiles have no owner page. Their budget comes from `DEFAULT_BUDGET_USD` (default $1) and endpoint blocks do not apply to them.
 
 ```bash
 pnpm token my-agent           # prints {"token":"h402_..."}
@@ -67,7 +67,7 @@ Results you may see instead:
 
 | Result | Meaning |
 |---|---|
-| `approval_required` | The owner has not approved this listing, or approved an older version. Ask them to approve it in Agent settings. |
+| `endpoint_blocked` | The owner blocked this listing. Ask them to unblock it in Agent settings. |
 | `over_budget` | The price would take the agent past its cap. |
 | `insufficient_funds` | The spending wallet has less USDC than the price. |
 | `in_progress` | An earlier attempt with the same key may still settle. Wait up to 3 minutes and retry with the same key. It will not pay twice. |
@@ -86,7 +86,7 @@ Listings marked `verified: false` come from the facilitator's Bazaar. They can b
 | `search_services` | Search listings by keyword, endpoint, merchant name or payout account. Returns price, payee and input schema. |
 | `discover_facilitator_services` | Search the facilitator's live Bazaar for Hedera testnet USDC endpoints. Discovery only. |
 | `wallet_status` | Agent ID, HCS-14 UAID and publication status, spending wallet, USDC balance, budget, funding instructions and settings link. Creates the wallet on first call. |
-| `get_spending_policy` | Approved listing versions and the owner settings link. |
+| `get_spending_policy` | Listings the owner blocked and the owner settings link. |
 | `request_wallet_funding`, `wallet_funding_status` | Ask the owner for a deposit and check whether it confirmed. |
 | `call_service` | Pay for and call a listing. |
 | `recent_receipts` | Settled purchases with HashScan links. |

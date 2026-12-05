@@ -11,7 +11,7 @@ Agents call the endpoints. People connect the MCP, fund the agent's wallet, and 
 
 ## How a paid call works
 
-The agent asks the MCP for a service and calls `call_service`. h402 fetches the route's 402 quote, checks it against the listing and the owner's budget and approvals, and signs a USDC transfer from the agent's spending wallet. The route verifies the payment with the facilitator, runs, and then settles. The facilitator pays the Hedera fee and the USDC goes straight to the merchant. The agent gets the result and a receipt with a HashScan link.
+The agent asks the MCP for a service and calls `call_service`. h402 fetches the route's 402 quote, checks it against the listing and the owner's budget and blocked endpoints, and signs a USDC transfer from the agent's spending wallet. The route verifies the payment with the facilitator, runs, and then settles. The facilitator pays the Hedera fee and the USDC goes straight to the merchant. The agent gets the result and a receipt with a HashScan link.
 
 A route only becomes a verified listing after h402's own test buyer has paid for it and the payment settled.
 
@@ -53,7 +53,7 @@ Payments by name carry the Hedera memo `x402v2|h402|<path>|ens=<name>`; every h4
 | Doc | For |
 |---|---|
 | [docs/overview.md](docs/overview.md) | Terms, architecture, repository layout, pinned protocol values |
-| [docs/buying.md](docs/buying.md) | Connecting an agent, funding, budgets and approvals, `call_service`, MCP tool reference |
+| [docs/buying.md](docs/buying.md) | Connecting an agent, funding, budgets and blocked endpoints, `call_service`, MCP tool reference |
 | [docs/selling.md](docs/selling.md) | Listing your own route with `@market/merchant` and getting it verified |
 | [docs/laptop-sharing.md](docs/laptop-sharing.md) | Selling an x402 API from your laptop through the h402 relay |
 | [docs/payments.md](docs/payments.md) | What the signer checks, idempotency, reconciliation, the hosted facilitator |

@@ -31,7 +31,7 @@ export function renderWalletLogin(projectId: string, id: string, callback?: stri
 <div class="connect-layout">
   <div class="connect-intro">
     <h1>${host ? "Connect your agent" : "Open agent settings"}</h1>
-    <p class="lede">${host ? "Link a testnet wallet to use your h402 agent from this MCP client." : "Use the same testnet wallet you connected to h402 to manage its budget and approved endpoints."}</p>
+    <p class="lede">${host ? "Link a testnet wallet to use your h402 agent from this MCP client." : "Use the same testnet wallet you connected to h402 to manage its budget and blocked endpoints."}</p>
     ${host ? "" : `<p>This page is for owners of an h402 agent: the wallet your AI client pays from, its budget and the endpoints it may pay. Just looking? <a href="${marketplace}">Browse the marketplace</a> or read the <a href="${docs}">MCP guide</a>; no sign-in needed.</p>`}
     ${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client}</strong> (self-reported name), which returns to` : "to"}</span><strong>${host}</strong></p>` : ""}
     <ol class="connect-steps" aria-label="Sign-in steps">
@@ -103,7 +103,7 @@ export function renderDashboard(projectId: string) {
     <form id="budget" class="controls">
       <label>Total cap in testnet USDC<input name="limit" type="number" min="0" max="1000" step="0.000001" inputmode="decimal" required disabled></label>
       <button class="primary" type="submit" disabled>Save budget</button>
-      <button id="quickstart" type="button" disabled>Quick start: $0.10 cap and h402 endpoints approved</button>
+      <button id="quickstart" type="button" disabled>Quick start: $0.10 cap</button>
     </form>
   </section>
 </div>
@@ -151,9 +151,9 @@ export function renderDashboard(projectId: string) {
   </div>
 </section>
 <section class="dashboard-section" id="endpoints" aria-labelledby="endpoints-title">
-  <div class="section-heading"><h2 id="endpoints-title">Endpoint allowlist</h2><span id="approval-count" class="muted"></span></div>
-  <p>Approve individual API routes. If a listing changes, review its new terms before approving it again.</p>
-  <ul class="records" id="approved" aria-label="Approved endpoints"></ul>
+  <div class="section-heading"><h2 id="endpoints-title">Blocked endpoints</h2><span id="blocked-count" class="muted"></span></div>
+  <p>Every marketplace endpoint is allowed by default. Block any you don’t want your agent to pay.</p>
+  <ul class="records" id="blocked" aria-label="Blocked endpoints"></ul>
   <div class="endpoint-search">
     <h3>Find an endpoint</h3>
     <form id="service-search" class="controls"><label class="search-label"><span class="sr-only">Search marketplace endpoints</span>
