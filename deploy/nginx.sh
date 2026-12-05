@@ -36,7 +36,7 @@ sed -e "s/__DOMAIN__/$DOMAIN/g" -e "s/__WEB_PORT__/$WEB_PORT/" -e "s/__MARKET_PO
 ln -sf "$SITE" /etc/nginx/sites-enabled/h402
 nginx -t || restore "nginx config invalid"
 systemctl reload nginx
-certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" \
+certbot --nginx --non-interactive --agree-tos --redirect --expand -m "$EMAIL" \
   -d "$DOMAIN" -d "api.$DOMAIN" -d "supplier.$DOMAIN" -d "report.$DOMAIN" -d "quote.$DOMAIN" || restore "certbot failed"
 rm -f "$BACKUP"
 echo "done: https://$DOMAIN  https://api.$DOMAIN/mcp  https://supplier.$DOMAIN  https://report.$DOMAIN  https://quote.$DOMAIN"
