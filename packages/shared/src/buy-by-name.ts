@@ -23,12 +23,19 @@ export function pickRoute(agent: AgentView, path?: string) {
   return hit;
 }
 
+/** Why a name may not be paid yet, or null. Shared by the CLI and the MCP so both refuse with the same words. */
+export function nameRefusal(agent: AgentView): { code: "ens_unverified" | "ens_inactive"; message: string } | null {
+  if (!agent.checks.forward) return { code: "ens_unverified", message: `${agent.name} does not resolve to an address` };
+  if (!agent.checks.mirror) return { code: "ens_unverified", message: `no Hedera account carries ${agent.name}'s address ${agent.alias}` };
+  if (!agent.checks.consent) return { code: "ens_unverified", message: `${agent.accountId} has no valid ENSIP-28 consent on ${agent.name}` };
+  if (agent.records.status !== "active") return { code: "ens_inactive", message: `${agent.name} is ${agent.records.status ?? "not marked active"}` };
+  return null;
+}
+
 /** Everything that must hold before signing. Throws Refused with the reason. Returns the price cap in atomic USDC. */
 export function checkBuyable(agent: AgentView, accept?: Accept, maxUsd?: number): bigint {
-  if (!agent.checks.forward) throw new Refused(`${agent.name} does not resolve to an address`);
-  if (!agent.checks.mirror) throw new Refused(`no Hedera account carries ${agent.name}'s address ${agent.alias}`);
-  if (!agent.checks.consent) throw new Refused(`${agent.accountId} has no valid ENSIP-28 consent on ${agent.name}`);
-  if (agent.records.status !== "active") throw new Refused(`${agent.name} is ${agent.records.status ?? "not marked active"}`);
+  const refusal = nameRefusal(agent);
+  if (refusal) throw new Refused(refusal.message);
   const advertised = agent.records.priceUsd != null && /^\d+(\.\d{1,6})?$/.test(agent.records.priceUsd) ? Number(agent.records.priceUsd) : undefined;
   // The buyer's own --max-usd always wins: an owner-written price can only lower the cap, never raise it.
   if (advertised !== undefined && maxUsd !== undefined && advertised > maxUsd) {

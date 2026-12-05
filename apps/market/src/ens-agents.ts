@@ -1,7 +1,9 @@
 // ENS agent names: what h402 publishes for a Hedera account (records, ERC-8004 registration file) and the ens_names cache.
 import { sql } from "../../../packages/shared/src/db.ts";
 import { NETWORK, PUBLIC_URL, SITE_URL, USDC } from "../../../packages/shared/src/pins.ts";
-import { HEDERA_COIN_TYPE, PRICE_KEY, STATUS_KEY, ensChain, erc8004Registry } from "../../../packages/shared/src/ens.ts";
+import { HEDERA_COIN_TYPE, PRICE_KEY, STATUS_KEY, type AgentView, ensChain, erc8004Registry, looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
+import { nameRefusal } from "../../../packages/shared/src/buy-by-name.ts";
+import { PolicyError } from "./policy.ts";
 import { encodeEntry, hederaLongZero } from "../../../packages/shared/src/erc7930.ts";
 import { mirror } from "../../../packages/shared/src/mirror.ts";
 
@@ -93,4 +95,36 @@ export async function registrationFile(label: string) {
     registrations: row.agent_id ? [{ agentId: Number(row.agent_id), agentRegistry: `eip155:${ensChain().id}:${erc8004Registry()}` }] : [],
     supportedTrust: [],
   };
+}
+
+type Route = { id: string; method: string; url: string };
+export type ServiceDeps = {
+  resolve(name: string, agentId: string | null): Promise<AgentView>;
+  routes(accountId: string): Promise<Route[]>;
+  agentId(name: string): Promise<string | null>;
+};
+const liveDeps: ServiceDeps = {
+  resolve: (name, agentId) => resolveAgentCached(name, { agentId, fresh: true }),
+  routes: accountId => sql`SELECT id::text AS id, method, url FROM listings
+    WHERE pay_to = ${accountId} AND status = 'active' AND source = 'h402' ORDER BY id` as unknown as Promise<Route[]>,
+  agentId: async name => (await sql`SELECT agent_id FROM ens_names WHERE name = ${name}`)[0]?.agent_id ?? null,
+};
+
+/**
+ * A serviceId passes through. An ENS name is read live on chain and must be verified (name, Hedera account and the
+ * account's ENSIP-28 consent agree) and active; then the route at `path` paid to that account is the service.
+ */
+export async function resolveService(service: string, path?: string, deps: ServiceDeps = liveDeps): Promise<{ serviceId: string; ensName?: string }> {
+  const s = service.trim();
+  if (!looksLikeEnsName(s)) return { serviceId: s };
+  const name = s.toLowerCase();
+  const agent = await deps.resolve(name, await deps.agentId(name));
+  const refusal = nameRefusal(agent);
+  if (refusal) throw new PolicyError(refusal.code, refusal.message);
+  const routes = await deps.routes(agent.accountId!);
+  const paths = routes.map(r => new URL(r.url).pathname);
+  const hit = path ? routes.find(r => new URL(r.url).pathname === path) : routes.length === 1 ? routes[0] : undefined;
+  if (!hit) throw new PolicyError("not_found", !routes.length ? `${agent.name} has no active h402 listing`
+    : path ? `${agent.name} does not sell ${path}; it sells ${paths.join(", ")}` : `${agent.name} sells ${paths.join(", ")}; pass path`);
+  return { serviceId: hit.id, ensName: agent.name };
 }
