@@ -4,6 +4,7 @@ import { SUPPLIER_PRICE_USD } from "../../../packages/shared/src/pins.ts";
 import { readFileSync } from "node:fs";
 import { marketRoutes } from "../../../packages/merchant/src/index.ts";
 import { chat } from "../../../packages/shared/src/llm.ts";
+import { apiHeaders } from "../../../packages/shared/src/headers.ts";
 
 type Chunk = { id: number; source: string; heading: string; text: string };
 const corpus: Chunk[] = JSON.parse(readFileSync(new URL("../corpus.json", import.meta.url), "utf8"));
@@ -64,6 +65,8 @@ async function loadDocument(ref: string) {
 }
 
 const app = express();
+app.disable("x-powered-by");
+app.use(apiHeaders);
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "50kb" }));
 app.use(marketRoutes({

@@ -21,14 +21,15 @@ function page(title: string, body: string, content: string) {
 </body></html>`;
 }
 
-export function renderWalletLogin(projectId: string, id: string, callback?: string) {
+export function renderWalletLogin(projectId: string, id: string, callback?: string, clientName?: string) {
   const host = callback ? escape(new URL(callback).host) : null;
+  const client = clientName ? escape(clientName.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80)) : null;
   return page("Connect wallet", `data-login="${escape(id)}" data-project="${escape(projectId)}"`, `
 <div class="connect-layout">
   <div class="connect-intro">
     <h1>${host ? "Connect your agent" : "Open agent settings"}</h1>
     <p class="lede">${host ? "Link a testnet wallet to use your h4o2 agent from this MCP client." : "Use the same testnet wallet you connected to h4o2 to manage its budget and approved endpoints."}</p>
-    ${host ? `<p class="client-return"><span>Connecting to</span><strong>${host}</strong></p>` : ""}
+    ${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client}</strong> (self-reported name), which returns to` : "to"}</span><strong>${host}</strong></p>` : ""}
     <ol class="connect-steps" aria-label="Sign-in steps">
       <li id="step-pair" aria-current="step"><span>1</span><div><strong>Pair your wallet</strong><p>Open HashPack and connect over WalletConnect.</p></div></li>
       <li id="step-sign"><span>2</span><div><strong>Sign a message</strong><p>Select your Hedera testnet account and confirm the sign-in.</p></div></li>

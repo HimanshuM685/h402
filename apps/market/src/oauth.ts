@@ -44,7 +44,7 @@ export async function startWalletLogin(res: express.Response, client?: OAuthClie
     VALUES (${id}, ${sha256(nonce)}, now() + interval '5 minutes', ${client?.client_id ?? null},
       ${params?.redirectUri ?? null}, ${params?.codeChallenge ?? null}, ${params?.state ?? null})`;
   res.cookie(loginCookie(id), nonce, { ...cookieOptions, maxAge: 300_000 })
-    .type("html").send(renderWalletLogin(walletProjectId!, id, params?.redirectUri));
+    .type("html").send(renderWalletLogin(walletProjectId!, id, params?.redirectUri, client?.client_name));
 }
 
 async function getLogin(req: express.Request, id: string) {
