@@ -1,4 +1,4 @@
-// Standalone h4o2 connector. Node 22+, standard library only.
+// Standalone h402 connector. Node 22+, standard library only.
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,17 +24,17 @@ export function settings(args) {
 }
 
 function deviceKey(config) {
-  const dir = join(homedir(), ".h4o2");
+  const dir = join(homedir(), ".h402");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const privateFile = stat => process.platform === "win32" || (stat.uid === process.getuid() && !(stat.mode & 0o077));
-  if (!lstatSync(dir).isDirectory() || !privateFile(lstatSync(dir))) throw new Error("Use a private ~/.h4o2 directory.");
+  if (!lstatSync(dir).isDirectory() || !privateFile(lstatSync(dir))) throw new Error("Use a private ~/.h402 directory.");
   const file = join(dir, digest(JSON.stringify(config)) + ".key");
   try { writeFileSync(file, randomBytes(32).toString("hex"), { flag: "wx", mode: 0o600 }); }
   catch (error) { if (error.code !== "EEXIST") throw error; }
   if (!lstatSync(file).isFile() || !privateFile(lstatSync(file))) throw new Error("Unsafe device key permissions.");
   const key = readFileSync(file, "utf8");
   if (!/^[a-f0-9]{64}$/.test(key)) throw new Error("Invalid device key.");
-  console.log("Device key file (keep private): ~/.h4o2/" + digest(JSON.stringify(config)) + ".key");
+  console.log("Device key file (keep private): ~/.h402/" + digest(JSON.stringify(config)) + ".key");
   return key;
 }
 

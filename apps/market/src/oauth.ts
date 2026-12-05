@@ -44,7 +44,7 @@ export async function startWalletLogin(res: express.Response, client?: OAuthClie
     VALUES (${id}, ${sha256(nonce)}, now() + interval '5 minutes', ${client?.client_id ?? null},
       ${params?.redirectUri ?? null}, ${params?.codeChallenge ?? null}, ${params?.state ?? null})`;
   res.cookie(loginCookie(id), nonce, { ...cookieOptions, maxAge: 300_000 })
-    .type("html").send(renderWalletLogin(walletProjectId!, id, params?.redirectUri));
+    .type("html").send(renderWalletLogin(walletProjectId!, id, params?.redirectUri, client?.client_name));
 }
 
 async function getLogin(req: express.Request, id: string) {
@@ -73,7 +73,7 @@ export function browserHeaders(_req: express.Request, res: express.Response, nex
 
 export function sameOrigin(req: express.Request, res: express.Response, next: express.NextFunction) {
   if (req.get("origin") !== issuer.origin || !req.is("application/json")) {
-    res.status(403).json({ error: "Open the h4o2 page to authorize this action." });
+    res.status(403).json({ error: "Open the h402 page to authorize this action." });
     return;
   }
   next();
@@ -200,8 +200,8 @@ const provider: OAuthServerProvider = {
     },
   },
   async authorize(client, params, res) {
-    if (!allowedScopes(params.scopes)) throw new InvalidScopeError("Unknown h4o2 scope.");
-    if (!resourceMatches(params.resource)) throw new InvalidRequestError("This server authorizes the h4o2 MCP resource.");
+    if (!allowedScopes(params.scopes)) throw new InvalidScopeError("Unknown h402 scope.");
+    if (!resourceMatches(params.resource)) throw new InvalidRequestError("This server authorizes the h402 MCP resource.");
     if (!/^[A-Za-z0-9_-]{43}$/.test(params.codeChallenge)) throw new InvalidRequestError("An S256 code challenge is required.");
     await startWalletLogin(res, client, params);
   },
@@ -212,7 +212,7 @@ const provider: OAuthServerProvider = {
     return row.pkce;
   },
   async exchangeAuthorizationCode(client, code, _verifier, redirectUri, resource) {
-    if (!resourceMatches(resource)) throw new InvalidRequestError("Invalid h4o2 resource.");
+    if (!resourceMatches(resource)) throw new InvalidRequestError("Invalid h402 resource.");
     const issued = tokens();
     await sql.begin(async tx => {
       const [row] = await tx`DELETE FROM mcp_oauth_codes WHERE code_hash = ${sha256(code)}
@@ -226,8 +226,8 @@ const provider: OAuthServerProvider = {
     return issued;
   },
   async exchangeRefreshToken(client, refresh, scopes, resource) {
-    if (!allowedScopes(scopes)) throw new InvalidScopeError("Unknown h4o2 scope.");
-    if (!resourceMatches(resource)) throw new InvalidRequestError("Invalid h4o2 resource.");
+    if (!allowedScopes(scopes)) throw new InvalidScopeError("Unknown h402 scope.");
+    if (!resourceMatches(resource)) throw new InvalidRequestError("Invalid h402 resource.");
     const issued = tokens();
     const [row] = await sql`UPDATE mcp_oauth_grants
       SET access_hash = ${sha256(issued.access_token)}, refresh_hash = ${sha256(issued.refresh_token!)},
@@ -256,11 +256,10 @@ export function mountOAuth(app: express.Express) {
   app.use("/authorize", browserHeaders);
   app.use(mcpAuthRouter({
     provider, issuerUrl: issuer, resourceServerUrl: resourceUrl,
-    scopesSupported: [scope], resourceName: "h4o2 testnet",
+    scopesSupported: [scope], resourceName: "h402 testnet",
     clientRegistrationOptions: { clientIdGeneration: false, clientSecretExpirySeconds: 0 },
   }));
   oauthLoginRoutes(app);
-  setInterval(() => void purgeExpired().catch(e => console.error("oauth purge:", e.message)), 600_000).unref();
 }
 
 /** Delete expired logins, codes, owner sessions and dead grants, so unauthenticated page loads cannot grow the DB. */

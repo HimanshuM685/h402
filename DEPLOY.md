@@ -22,6 +22,8 @@ cp .env.example .env    # fill the 5 values: DOMAIN, OPERATOR_ID, OPERATOR_KEY, 
 
 The bootstrap step writes everything else into `.env`. Back up `.env` afterwards: its `MASTER_KEY` decrypts the agents' wallet keys.
 
+Only `market` reads the whole `.env`. `supplier` and `report-agent` get an explicit `environment:` list in `docker-compose.yml`, so they never see `OPERATOR_KEY`, `MASTER_KEY` or the test buyer key. If you add a setting one of them reads, add it to that list too, then run `docker compose up -d`.
+
 ## 3. Run
 
 If `docker compose` says `unknown flag`, your Docker is older: use `docker-compose` wherever this guide says `docker compose`.
@@ -46,7 +48,7 @@ Set `WALLETCONNECT_PROJECT_ID` in the market’s `.env` to enable wallet sign-in
 
 Add `https://api.DOMAIN/mcp` as a remote HTTP MCP URL in your client. Open the browser authorization flow, pair a testnet HashPack account, and approve the sign-in message. Run `wallet_status` to get the spending wallet address and fund it with testnet USDC. Visit `https://api.DOMAIN/agent` to set a budget, approve an endpoint, and manage connections. Run `get_h402_docs` with topic `facilitator` to read the bundled Hedera x402 and HashScan guide.
 
-The [hosted setup guide](https://h402.007575.xyz/docs/mcp) uses [the public h4o2 MCP](https://api.h402.007575.xyz/mcp). Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API’s HTTPS origin or set `DOMAIN` to the site domain.
+The [hosted setup guide](https://h402.007575.xyz/docs/mcp) uses [the public h402 MCP](https://api.h402.007575.xyz/mcp). Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API’s HTTPS origin or set `DOMAIN` to the site domain.
 
 For controlled demos or clients using a preconfigured credential, the original operator-issued token is still available:
 
@@ -54,6 +56,14 @@ For controlled demos or clients using a preconfigured credential, the original o
 docker compose run --rm market npx tsx scripts/issue-token.ts my-agent    # -> {"token":"h402_..."}
 claude mcp add --transport http h402 https://api.DOMAIN/mcp --header "Authorization: Bearer h402_..."
 ```
+
+For a judge or reviewer, issue a 24-hour token with a $0.10 budget and the built-in endpoints pre-approved. It prints the `claude mcp add` command:
+
+```bash
+docker compose run --rm market npx tsx scripts/issue-judge-token.ts judge-1
+```
+
+The read-only MCP at `https://api.DOMAIN/mcp/public` needs no token.
 
 In the agent, run `wallet_status`. It shows the agent's own account; fund it from the faucet, then use `search_services` and `call_service`.
 
@@ -112,3 +122,4 @@ docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /o
 | `verify`: `invalid_exact_hedera_payload_preflight_failed` | TESTBUYER has 0 USDC. Fund it at the faucet. |
 | `bind: address already in use` | Another program uses that port. Set a free one in `.env` (e.g. `MARKET_PORT=4500`), then `sudo ./deploy/nginx.sh you@email.com` and `docker compose up -d`. |
 | A container restarts in a loop | Check `docker compose logs <service>`. The usual cause is an empty or wrong value in `.env`. |
+| Neon compute hours climb while nobody uses the site | Nothing in h402 polls the database while idle, so Neon suspends it 5 minutes after the last request. Something outside is sending requests: check for uptime monitors or bots hitting `api.DOMAIN`. Also set the compute's max size to 0.25 CU in the Neon console. |

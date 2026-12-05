@@ -49,16 +49,17 @@ export async function getOrCreateProfile(issuer: string, subject: string): Promi
 }
 
 /** Bearer tokens (v1 auth). Token is shown once; only its hash is stored. */
-export async function issueToken(subject: string) {
+export async function issueToken(subject: string, expiresAt?: Date) {
   const p = await getOrCreateProfile("h402-bearer", subject);
   const token = `h402_${randomBytes(24).toString("hex")}`;
-  await sql`UPDATE profiles SET api_token_hash = ${sha256(token)} WHERE id = ${p.id}`;
+  await sql`UPDATE profiles SET api_token_hash = ${sha256(token)}, api_token_expires_at = ${expiresAt ?? null} WHERE id = ${p.id}`;
   return { profileId: p.id, token };
 }
 
 export async function profileByToken(token: string | undefined): Promise<Profile | undefined> {
   if (!token) return undefined;
-  const [p] = await sql`SELECT * FROM profiles WHERE api_token_hash = ${sha256(token)}`;
+  const [p] = await sql`SELECT * FROM profiles WHERE api_token_hash = ${sha256(token)}
+    AND (api_token_expires_at IS NULL OR api_token_expires_at > now())`;
   return p as unknown as Profile | undefined;
 }
 
@@ -98,10 +99,14 @@ export async function ensureWallet(p: Profile): Promise<{ account: string; key: 
   if (p.issuer === walletIssuer) {
     // Anyone with a testnet wallet can sign in, and each new account costs the operator HBAR.
     // ponytail: one global hourly cap; per-IP or per-owner limits if sign-ups grow.
-    const [{ n }] = await sql`SELECT count(*)::int AS n FROM profiles
-      WHERE issuer = ${walletIssuer} AND creating_at > now() - interval '1 hour' AND id <> ${p.id}`;
-    if (n >= Number(process.env.MAX_NEW_WALLETS_PER_HOUR ?? 20)) {
+    const [{ hour, day }] = await sql`SELECT count(*) FILTER (WHERE creating_at > now() - interval '1 hour')::int AS hour,
+      count(*)::int AS day FROM profiles
+      WHERE issuer = ${walletIssuer} AND creating_at > now() - interval '1 day' AND id <> ${p.id}`;
+    if (hour >= Number(process.env.MAX_NEW_WALLETS_PER_HOUR ?? 20)) {
       throw new PolicyError("rate_limited", "Too many new spending wallets this hour. Try again later.");
+    }
+    if (day >= Number(process.env.MAX_NEW_WALLETS_PER_DAY ?? 100)) {
+      throw new PolicyError("rate_limited", "Too many new spending wallets today. Try again tomorrow.");
     }
   }
 
@@ -128,12 +133,12 @@ export async function ensureWallet(p: Profile): Promise<{ account: string; key: 
     if (cur.wallet_state === "ready") return { account: cur.hedera_account, key: (await loadKey(p.id))! };
     await sleep(1000);
   }
-  throw new Error("wallet creation still in progress; try again");
+  throw Object.assign(new Error("wallet creation still in progress; try again"), { status: 409 });
 }
 
 // The owner pays the fee and submits this in their wallet. This adds only a token association on the agent account.
 export async function signFundingAssociation(profile: Profile, ownerAccount: string, token: string) {
-  if (profile.issuer !== walletIssuer || !profile.hedera_account) throw new Error("A linked agent wallet is required.");
+  if (profile.issuer !== walletIssuer || !profile.hedera_account) throw Object.assign(new Error("A linked agent wallet is required."), { status: 409 });
   const key = await loadKey(profile.id);
   if (!key) throw new Error("This agent wallet’s signing key is unavailable.");
   const tx = new TokenAssociateTransaction().setAccountId(profile.hedera_account).setTokenIds([token])
@@ -206,18 +211,33 @@ async function reconcile(p: { id: string; tx_id: string | null }): Promise<"sett
   return "unknown";
 }
 
-/** Background: settle or release signed purchases; release reservations abandoned before signing. */
-export function startReconciler(intervalMs = 30_000) {
-  const tick = async () => {
-    for (const p of await sql`SELECT id, tx_id FROM purchases WHERE state = 'signed' AND updated_at < now() - interval '20 seconds' LIMIT 50`) {
-      await reconcile(p as any).catch(e => console.error("reconcile", p.id, e.message));
-    }
-    for (const p of await sql`SELECT id FROM purchases WHERE state = 'reserved' AND updated_at < now() - interval '5 minutes'`) {
-      await release(p.id, "released", ["reserved"]);
-    }
-  };
-  const loop = () => tick().catch(e => console.error("reconciler:", e.message)).finally(() => setTimeout(loop, intervalMs));
-  loop();
+const RECONCILE_EVERY_MS = 30_000;
+let reconcileTimer: ReturnType<typeof setTimeout> | undefined;
+let reconciling = false;
+
+/**
+ * Settle or release signed purchases; release reservations abandoned before signing. No polling (Neon bills compute
+ * while the database is awake): runs at boot, after a purchase starts, and on DB-backed requests (index.ts), and
+ * re-arms only while unfinished purchases exist.
+ */
+export function kickReconciler(delayMs = RECONCILE_EVERY_MS) {
+  if (reconcileTimer || reconciling) return;
+  reconcileTimer = setTimeout(async () => {
+    reconcileTimer = undefined;
+    reconciling = true;
+    let pending = false;
+    try {
+      for (const p of await sql`SELECT id, tx_id FROM purchases WHERE state = 'signed' AND updated_at < now() - interval '20 seconds' LIMIT 50`) {
+        await reconcile(p as any).catch(e => console.error("reconcile", p.id, e.message));
+      }
+      for (const p of await sql`SELECT id FROM purchases WHERE state = 'reserved' AND updated_at < now() - interval '5 minutes'`) {
+        await release(p.id, "released", ["reserved"]);
+      }
+      [{ pending }] = await sql`SELECT EXISTS (SELECT 1 FROM purchases WHERE state IN ('signed','reserved')) AS pending`;
+    } catch (e) { console.error("reconciler:", (e as Error).message); pending = true; }
+    finally { reconciling = false; }
+    if (pending) kickReconciler();
+  }, delayMs);
 }
 
 const done = (row: any, note: string) => ({ receipt: row.receipt, result: row.result, replayed: true, note });
@@ -287,6 +307,7 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
       WHERE purchases.state IN ('failed','released') RETURNING 1`;
     if (!claimed.length) throw new PolicyError("in_progress", "same purchase is already in progress");
   });
+  kickReconciler(); // this purchase may need settling or releasing if the call below is interrupted
 
   let signed;
   let txId: string;

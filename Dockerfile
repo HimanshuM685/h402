@@ -8,6 +8,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build:agent
 RUN pnpm --filter @h402/frontend build
-ENV NODE_ENV=production NPM_CONFIG_UPDATE_NOTIFIER=false
+ARG GIT_COMMIT=""
+ENV NODE_ENV=production NPM_CONFIG_UPDATE_NOTIFIER=false GIT_COMMIT=$GIT_COMMIT
 # one image, command set per service in docker-compose.yml
 CMD ["npx", "tsx", "apps/market/src/index.ts"]

@@ -49,7 +49,7 @@ export function Endpoint({ listing, showMerchant = true }: { listing: Listing; s
             {local && <p className="bazaar-status">Runs on the seller’s device.
               {local.status !== "online" && local.lastOnline && <> Last online <time dateTime={local.lastOnline}>{new Date(local.lastOnline).toUTCString()}</time>.</>}
             </p>}
-            <p className="bazaar-status">{local && local.status !== "online" ? "Purchases paused." : listing.serviceId.startsWith("bazaar:") ? "Listed on Bazaar. Available for discovery." : "Available through the h4o2 MCP."}</p>
+            <p className="bazaar-status">{local && local.status !== "online" ? "Purchases paused." : listing.serviceId.startsWith("bazaar:") ? "Listed on Bazaar. Available for discovery." : "Available through the h402 MCP."}</p>
           </div>
           {listing.bazaar && <div className="detail-item">
             <h3>Bazaar payment options</h3>

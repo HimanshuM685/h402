@@ -1,25 +1,54 @@
+import { readFileSync } from "node:fs";
 import { mountLocalRelay } from "./local-relay.ts";
 import express from "express";
-import { applySchema } from "../../../packages/shared/src/db.ts";
+import { applySchema, sql } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
 import { addListing, createMerchant, disableListing, merchantByToken, searchListings, verifyMerchant } from "./catalog.ts";
-import { startHcsWorker } from "./hcs.ts";
+import { kickHcs, startHcsWorker } from "./hcs.ts";
+import { purgeExpired } from "./oauth.ts";
 import { refreshBazaar } from "./discovery.ts";
 import { bearer, mountMcp } from "./mcp.ts";
 import { mountOAuth } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
-import { callService, profileByToken, startReconciler, walletStatus } from "./signer.ts";
+import { perIp } from "./limit.ts";
+import { assertPublicHttps, merchantText } from "./net.ts";
+import { callService, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
+import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 
 const app = express();
+app.disable("x-powered-by");
+app.use(apiHeaders);
+app.use(["/listings", "/audit", "/health"], publicCors);
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "100kb" }));
 app.use((_req, _res, next) => { refreshBazaar(); next(); }); // traffic-driven Bazaar import: at most once per TTL, in the background
 
+// Neon bills compute while the database is awake and suspends it after 5 idle minutes, so nothing here polls.
+// Housekeeping rides on requests that query the database anyway; bots on other paths never wake it.
+const lastRun = new Map<string, number>();
+const every = (name: string, ms: number, fn: () => unknown) => {
+  if (Date.now() - (lastRun.get(name) ?? 0) < ms) return;
+  lastRun.set(name, Date.now());
+  Promise.resolve().then(fn).catch(e => console.error(`${name}:`, (e as Error).message));
+};
+app.use(["/listings", "/mcp", "/api", "/agent", "/merchant", "/authorize", "/token", "/register"], (_req, _res, next) => {
+  every("hcs", 60_000, () => kickHcs());                // events enqueued by other processes (bootstrap verify, ledger --publish)
+  every("reconcile", 30_000, () => kickReconciler(0));
+  every("oauth purge", 3_600_000, purgeExpired);
+  next();
+});
+
 type Handler = (req: express.Request, res: express.Response) => Promise<unknown>;
+// Errors that carry a 4xx status are meant for the caller; anything else is logged and answered with a generic 500.
 const wrap = (fn: Handler) => (req: express.Request, res: express.Response) =>
   fn(req, res)
     .then(r => { if (!res.headersSent) res.json(r); })
-    .catch(e => res.status((e as any).status ?? 400).json({ error: (e as Error).message }));
+    .catch(e => {
+      const status = (e as { status?: unknown } | null)?.status;
+      if (typeof status === "number" && status >= 400 && status < 500) return void res.status(status).json({ error: (e as Error).message });
+      console.error(`${req.method} ${req.path} failed:`, e instanceof Error ? e.stack : e);
+      res.status(500).json({ error: "h402 could not complete the request. Try again." });
+    });
 
 const merchantAuth = async (req: express.Request) => {
   const m = await merchantByToken(req.get("authorization")?.replace(/^Bearer /, ""));
@@ -27,10 +56,20 @@ const merchantAuth = async (req: express.Request) => {
   return m;
 };
 
-// Merchant API
-app.post("/merchants", wrap(async req => createMerchant(String(req.body.name), String(req.body.baseUrl))));
+// Merchant API. Registration and verify make the market fetch a URL the caller chose: public https only, and rate-limited.
+const merchantLimit = perIp(5, 3_600_000, "Too many merchant registrations or verifications from this address. Try again in an hour.");
+app.post("/merchants", merchantLimit, wrap(async req => {
+  const url = await assertPublicHttps(String(req.body?.baseUrl ?? ""));
+  const name = merchantText(req.body?.name, 80);
+  if (!name) throw Object.assign(new Error("name required"), { status: 422 });
+  return createMerchant(name, url.origin);
+}));
 app.post("/merchant/listings", wrap(async req => addListing(await merchantAuth(req), String(req.body.method ?? "POST"), String(req.body.path))));
-app.post("/merchant/verify", wrap(async req => verifyMerchant(await merchantAuth(req))));
+app.post("/merchant/verify", merchantLimit, wrap(async req => {
+  const merchant = await merchantAuth(req);
+  await assertPublicHttps(merchant.base_url);
+  return verifyMerchant(merchant);
+}));
 app.post("/merchant/listings/:id/disable", wrap(async req => disableListing(await merchantAuth(req), Number(req.params.id))));
 
 // Agent API (same bearer as MCP; for agents that do not speak MCP, e.g. the report agent)
@@ -44,18 +83,52 @@ const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
 }));
 app.post("/api/call_service", agent(async req => callService(await agentAuth(req), String(req.body.service_id), req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key)));
 app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(req))));
+// Each sign-in page view stores a login row, and each new wallet costs the operator HBAR: limit both per IP.
+app.get(["/agent", "/authorize"], perIp(60, 600_000));
+app.post("/agent/wallet", perIp(5, 3_600_000, "Too many wallet requests from this address. Try again in an hour."));
 mountAgentPages(app);
 mountLocalRelay(app);
 mountOAuth(app);
 mountMcp(app);
 
+// Liveness for monitors: no database by default, so polling it does not keep Neon awake. ?db=1 also pings Postgres.
+const version = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")).version ?? null;
+app.get("/health", async (req, res) => {
+  const body = { ok: true, version, commit: process.env.GIT_COMMIT || null };
+  if (req.query.db !== "1") return void res.json(body);
+  try { await sql`SELECT 1`; res.json({ ...body, db: "ok" }); }
+  catch { res.status(503).json({ ...body, ok: false, db: "unreachable" }); }
+});
+
 // Public catalog
-app.get("/listings", wrap(async req => {
+// Public audit trail: the HCS topic every listing change and settlement is posted to.
+// Cached so judges and monitors polling it do not keep Neon awake.
+let audit: { at: number; value: unknown } | undefined;
+app.get("/audit", wrap(async () => {
+  if (audit && Date.now() - audit.at < 60_000) return audit.value;
+  const topicId = process.env.HCS_TOPIC_ID || null;
+  const [row] = await sql`SELECT max(seq) AS seq, max(published_at) AS at FROM outbox WHERE published_at IS NOT NULL`;
+  const value = {
+    topicId,
+    hashscanTopicUrl: topicId ? `https://hashscan.io/testnet/topic/${topicId}` : null,
+    lastSequence: row?.seq == null ? null : Number(row.seq),
+    lastVerifiedAt: row?.at ? new Date(row.at).toISOString() : null,
+  };
+  audit = { at: Date.now(), value };
+  return value;
+}));
+
+app.get("/listings", (_req, res, next) => {
+  if (process.env.HCS_TOPIC_ID) res.set("X-HCS-Topic", process.env.HCS_TOPIC_ID);
+  next();
+}, wrap(async req => {
   const { q, max_price: maxPrice, after, method, limit, verified } = req.query;
+  const price = maxPrice === undefined ? undefined : Number(maxPrice);
+  if (price !== undefined && !(Number.isFinite(price) && price > 0)) throw Object.assign(new Error("max_price must be a positive number of USD"), { status: 422 });
   const cursor = typeof after === "string" && /^[1-9]\d{0,18}$/.test(after) && BigInt(after) <= 9223372036854775807n
     ? after : undefined;
   const pageSize = typeof limit === "string" ? Number(limit) : NaN;
-  return searchListings(typeof q === "string" ? q.trim().slice(0, 200) : undefined, maxPrice ? Number(maxPrice) : undefined, {
+  return searchListings(typeof q === "string" ? q.trim().slice(0, 200) : undefined, price, {
     after: cursor,
     method: typeof method === "string" ? method : undefined,
     limit: Number.isInteger(pageSize) ? Math.min(50, Math.max(1, pageSize)) : 50,
@@ -72,7 +145,7 @@ app.get("/", wrap(async (_req, res) => {
 <title>h402 catalog</title>
 <style>body{font:15px system-ui;margin:2rem auto;max-width:960px;padding:0 16px}td,th{padding:6px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}code{font-size:13px}</style>
 <h1>h402: paid routes on Hedera x402</h1>
-<p>Active listings. Verified ones were activated after a settled h4o2 test payment; Bazaar imports were not. JSON: <a href="/listings">/listings</a></p>
+<p>Active listings. Verified ones were activated after a settled h402 test payment; Bazaar imports were not. JSON: <a href="/listings">/listings</a></p>
 <table><tr><th>ID</th><th>Route</th><th>Price</th><th>Pay to</th><th>Description</th></tr>${trs}</table>`);
 }));
 
@@ -89,11 +162,11 @@ app.use((error: unknown, _req: express.Request, res: express.Response, next: exp
     return;
   }
   console.error("Market request failed", error instanceof Error ? error.stack : error);
-  res.status(500).json({ error: "h4o2 could not complete the request. Try again." });
+  res.status(500).json({ error: "h402 could not complete the request. Try again." });
 });
 // Use the same database connection as the routes, and serve requests only after the schema is ready.
 await applySchema();
 app.listen(port, () => console.log(`market on :${port}`));
 startHcsWorker();
 refreshBazaar(); // first Bazaar import at boot; afterwards traffic triggers it (see the middleware above)
-startReconciler();
+kickReconciler(0); // finish purchases an earlier run left; re-arms only while some are unfinished

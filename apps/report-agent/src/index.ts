@@ -8,11 +8,12 @@ import { sql } from "../../../packages/shared/src/db.ts";
 import { SUPPLIER_PRICE_USD } from "../../../packages/shared/src/pins.ts";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/hedera";
+import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 
 const MARKET = process.env.MARKET_URL ?? "http://localhost:4000";
 const TOKEN = process.env.REPORT_AGENT_TOKEN!;
 const ACCOUNT = process.env.REPORT_ID!;
-const SUPPLY_BUDGET_USD = Number(process.env.REPORT_SUPPLY_MAX_USD ?? SUPPLIER_PRICE_USD);
+const SUPPLY_BUDGET_USD = Number(process.env.REPORT_SUPPLY_MAX_USD || SUPPLIER_PRICE_USD);
 
 async function market(path: string, body?: unknown) {
   const r = await fetch(`${MARKET}${path}`, {
@@ -63,6 +64,9 @@ export async function runJob(topic: string) {
 }
 
 const app = express();
+app.disable("x-powered-by");
+app.use(apiHeaders);
+app.use(publicCors); // before the x402 middleware so preflights never hit the paywall
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "10kb" }));
 app.use(marketRoutes({

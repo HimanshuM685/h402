@@ -4,6 +4,7 @@ import { SUPPLIER_PRICE_USD } from "../../../packages/shared/src/pins.ts";
 import { readFileSync } from "node:fs";
 import { marketRoutes } from "../../../packages/merchant/src/index.ts";
 import { chat } from "../../../packages/shared/src/llm.ts";
+import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 
 type Chunk = { id: number; source: string; heading: string; text: string };
 const corpus: Chunk[] = JSON.parse(readFileSync(new URL("../corpus.json", import.meta.url), "utf8"));
@@ -56,14 +57,17 @@ async function loadDocument(ref: string) {
     if (!c) throw Object.assign(new Error("unknown corpus id"), { status: 422 });
     return { text: c.text, source: c.source };
   }
-  const u = new URL(ref);
-  if (u.protocol !== "https:" || !ALLOWED_HOSTS.has(u.hostname)) throw Object.assign(new Error(`documentRef must be corpus:<id> or https on ${[...ALLOWED_HOSTS].join(", ")}`), { status: 422 });
+  const u = URL.parse(ref);
+  if (!u || u.protocol !== "https:" || !ALLOWED_HOSTS.has(u.hostname)) throw Object.assign(new Error(`documentRef must be corpus:<id> or https on ${[...ALLOWED_HOSTS].join(", ")}`), { status: 422 });
   const r = await fetch(u, { redirect: "error", signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw Object.assign(new Error(`fetch ${r.status}`), { status: 422 });
   return { text: (await r.text()).slice(0, 12_000), source: u.toString() };
 }
 
 const app = express();
+app.disable("x-powered-by");
+app.use(apiHeaders);
+app.use(publicCors); // before the x402 middleware so preflights never hit the paywall
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "50kb" }));
 app.use(marketRoutes({
@@ -88,7 +92,12 @@ app.use(marketRoutes({
   },
 }));
 
-const fail = (res: express.Response, e: unknown) => res.status((e as any).status ?? 500).json({ error: (e as Error).message });
+const fail = (res: express.Response, e: unknown) => {
+  const status = (e as { status?: number } | null)?.status;
+  if (status && status < 500) return void res.status(status).json({ error: (e as Error).message });
+  console.error("supplier request failed:", e instanceof Error ? e.stack : e);
+  res.status(502).json({ error: "The supplier could not complete the request. You were not charged." });
+};
 
 app.post("/search", (req, res) => {
   const { query, k } = req.body ?? {};

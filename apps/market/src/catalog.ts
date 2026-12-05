@@ -9,13 +9,14 @@ import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote }
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
 import { availability } from "./local-status.ts";
 import { checkSigned } from "./policy.ts";
+import { merchantText, readCapped } from "./net.ts";
 
 // Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
 // by our test buyer, keep TEST_PURCHASE_MAX_USD.
 const BUILT_IN_TEST_PURCHASE_MAX_USD = 0.10;
+const builtInOrigins = () => process.env.DOMAIN ? [`https://supplier.${process.env.DOMAIN}`, `https://report.${process.env.DOMAIN}`] : [];
 const TEST_PURCHASE_MAX = (url: string) => {
-  const domain = process.env.DOMAIN;
-  const builtIn = !!domain && [`https://supplier.${domain}`, `https://report.${domain}`].includes(new URL(url).origin);
+  const builtIn = builtInOrigins().includes(new URL(url).origin);
   return toAtomic(builtIn ? BUILT_IN_TEST_PURCHASE_MAX_USD : Number(process.env.TEST_PURCHASE_MAX_USD ?? 0.01));
 };
 const MAX_LISTINGS = () => Number(process.env.MAX_LISTINGS_PER_MERCHANT ?? 10);
@@ -76,9 +77,12 @@ export async function addListing(merchant: any, method: string, path: string) {
 
 /** Check the challenge, then test-buy each pending listing; activate those that settle. */
 export async function verifyMerchant(merchant: any) {
-  const res = await fetch(`${merchant.base_url}/.well-known/market-challenge`, { signal: AbortSignal.timeout(10_000) });
-  const served = (await res.text()).split(/\r?\n/).map(s => s.trim());
-  if (!served.includes(merchant.challenge)) throw new Error("challenge not found at /.well-known/market-challenge");
+  let served: string[] = [];
+  try {
+    const res = await fetch(`${merchant.base_url}/.well-known/market-challenge`, { redirect: "error", signal: AbortSignal.timeout(5_000) });
+    served = (await readCapped(res)).split(/\r?\n/).map(s => s.trim());
+  } catch { /* one generic error below: do not echo fetch details for arbitrary hosts */ }
+  if (!served.includes(merchant.challenge)) throw fail("challenge not found at /.well-known/market-challenge");
   await sql`UPDATE merchants SET verified_at = now() WHERE id = ${merchant.id}`;
   // Claim listings so concurrent verify calls never test-buy the same route twice.
   const pending = await sql`UPDATE listings SET status = 'verifying', updated_at = now() WHERE merchant_id = ${merchant.id}
@@ -94,6 +98,26 @@ export async function verifyMerchant(merchant: any) {
   return results;
 }
 
+/**
+ * "new": reserved a test purchase under the daily cap. "already": this listing was test-bought at the same price, so
+ * re-verify activates without paying again. Throws when the price changed or the daily cap is spent.
+ */
+async function reserveTestPurchase(listingId: string, amount: string): Promise<"new" | "already"> {
+  const dailyCap = toAtomic(Number(process.env.TEST_PURCHASE_DAILY_CAP_USD ?? 0.20)).toString();
+  return sql.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('h402:test-purchases', 0))`;
+    const [prior] = await tx`SELECT amount_atomic::text AS amount FROM test_purchases WHERE listing_id = ${listingId}`;
+    if (prior) {
+      if (prior.amount === amount) return "already" as const;
+      throw new Error("this listing was already test-bought at a different price; ask the operator to re-verify it");
+    }
+    const [{ spent }] = await tx`SELECT coalesce(sum(amount_atomic), 0)::text AS spent FROM test_purchases WHERE created_at > now() - interval '1 day'`;
+    if (BigInt(spent) + BigInt(amount) > BigInt(dailyCap)) throw new Error("the market's daily test-purchase budget is spent; try again tomorrow");
+    await tx`INSERT INTO test_purchases (listing_id, amount_atomic) VALUES (${listingId}, ${amount})`;
+    return "new" as const;
+  });
+}
+
 export async function activate(l: any) {
   const quote = await fetchQuote(buyer(), l.url, l.method, {});
   const accept = quote.accepts.find(a => a.scheme === SCHEME && a.network === NETWORK && a.asset === USDC);
@@ -106,20 +130,32 @@ export async function activate(l: any) {
   const cap = TEST_PURCHASE_MAX(l.url);
   if (BigInt(accept.amount) > cap) throw new Error(`price ${toUsd(accept.amount)} USD above test-purchase cap ${toUsd(cap)}`);
   if (!(await knownFeePayers()).has((accept.extra as any)?.feePayer)) throw new Error("quote fee payer is not a known facilitator");
-  const signed = await signQuote(buyer(), quote, accept);
-  const txId = checkSigned(signed, process.env.TESTBUYER_ID!, accept);
-  const r = await sendSigned(buyer(), l.url, l.method, b.exampleInput, signed);
-  if (!delivered(r.status) || !r.settle?.success) {
-    throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
+  // Outside merchants: optional allowlist, one test purchase per listing ever, and a daily total. Built-in routes are
+  // exempt so bootstrap can re-price them.
+  const outside = !builtInOrigins().includes(new URL(l.url).origin);
+  if (outside) {
+    const allow = process.env.MERCHANT_ALLOWLIST?.split(",").map(s => s.trim()).filter(Boolean);
+    if (allow?.length && !allow.includes(new URL(l.url).origin)) throw new Error("this merchant is not on the operator's allowlist");
+  }
+  const reserved = outside ? await reserveTestPurchase(l.id, accept.amount) : "none";
+  let txId: string | undefined;
+  if (reserved !== "already") {
+    const signed = await signQuote(buyer(), quote, accept);
+    txId = checkSigned(signed, process.env.TESTBUYER_ID!, accept);
+    const r = await sendSigned(buyer(), l.url, l.method, b.exampleInput, signed);
+    if (!delivered(r.status) || !r.settle?.success) {
+      if (reserved === "new") await sql`DELETE FROM test_purchases WHERE listing_id = ${l.id}`; // nothing settled: allow a retry
+      throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
+    }
   }
 
   const metadata = {
-    method: l.method, url: l.url, description: quote.resource?.description ?? "",
+    method: l.method, url: l.url, description: merchantText(quote.resource?.description, 500),
     amount: accept.amount, asset: accept.asset, network: accept.network, payTo: accept.payTo,
     inputSchema: b.inputSchema, outputExample: b.outputExample ?? null,
   };
   const serviceName = quote.resource?.serviceName;
-  const name = typeof serviceName === "string" ? serviceName.trim().slice(0, 120) || null : null;
+  const name = merchantText(serviceName, 80) || null;
   const metadataHash = listingMetadataHash(metadata, name);
   return sql.begin(async tx => {
     const [u] = await tx`UPDATE listings SET status = 'active', price_atomic = ${accept.amount}, pay_to = ${accept.payTo},
@@ -128,7 +164,7 @@ export async function activate(l: any) {
       WHERE id = ${l.id} AND status = 'verifying' RETURNING id, merchant_id, version`;
     if (!u) throw new Error("listing changed during verification");
     await enqueue(tx as any, listingEvent(l.metadata_hash ? "listing.updated" : "listing.published", { id: u.id, merchantId: u.merchant_id, metadataHash, version: u.version }));
-    await enqueue(tx as any, paymentEvent({ listingId: u.id, txId, asset: accept.asset, amount: accept.amount }));
+    if (txId) await enqueue(tx as any, paymentEvent({ listingId: u.id, txId, asset: accept.asset, amount: accept.amount }));
     return { listingId: Number(u.id), status: "active", version: u.version, metadataHash, testPurchaseTx: txId };
   });
 }
@@ -180,4 +216,19 @@ export async function getActiveListing(id: string | number) {
     LEFT JOIN local_shares s ON s.listing_id = l.id
     WHERE l.id = ${Number(id)} AND l.status = 'active'`;
   return l;
+}
+
+/** Starter setup for a judge or first-time owner: approve the current versions of h402's own active listings. */
+export async function approveBuiltIns(profileId: string | number) {
+  const origins = builtInOrigins();
+  if (!origins.length) return [];
+  return sql.begin(async tx => {
+    await tx`SELECT 1 FROM budgets WHERE profile_id = ${profileId} FOR UPDATE`; // same lock as /agent/approval and the signer
+    const rows = await tx`INSERT INTO approved_listings (profile_id, listing_id, version)
+      SELECT ${profileId}, id, version FROM listings
+      WHERE status = 'active' AND (url LIKE ${origins[0] + "/%"} OR url LIKE ${origins[1] + "/%"})
+      ON CONFLICT (profile_id, listing_id) DO UPDATE SET version = excluded.version
+      RETURNING listing_id::text AS id`;
+    return rows.map(r => r.id as string);
+  });
 }

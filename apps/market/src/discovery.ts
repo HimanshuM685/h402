@@ -2,10 +2,12 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { enqueue, listingEvent } from "../../../packages/shared/src/events.ts";
+import { canonical, sha256 } from "../../../packages/shared/src/canon.ts";
 import { FACILITATOR_URL, NETWORK, SCHEME, USDC } from "../../../packages/shared/src/pins.ts";
 import { Ajv } from "ajv";
 import { bazaarOf } from "../../../packages/shared/src/x402buy.ts";
 import { LISTING_METHODS, listingMetadataHash, toUsd } from "./catalog.ts";
+import { merchantText } from "./net.ts";
 import { PolicyError } from "./policy.ts";
 import { accountPattern } from "./wallet-proof.ts";
 
@@ -39,7 +41,7 @@ export async function discoverFacilitatorServices(query: string, limit: number) 
     if (!response.ok) throw new Error("Bazaar returned an error");
     data = responseSchema.parse(await response.json());
   } catch {
-    throw new PolicyError("facilitator_unavailable", "Could not load the facilitator’s Bazaar. Search the h4o2 catalog or retry later.");
+    throw new PolicyError("facilitator_unavailable", "Could not load the facilitator’s Bazaar. Search the h402 catalog or retry later.");
   }
   const candidates = (data.items ?? data.resources ?? []).flatMap(entry => {
     const item = resource.safeParse(entry);
@@ -53,7 +55,7 @@ export async function discoverFacilitatorServices(query: string, limit: number) 
   }).slice(0, limit);
   return {
     network: NETWORK, candidates, partialResults: data.partialResults ?? false,
-    payment: "These facilitator listings are discovery candidates. Use search_services for payable h4o2 listings (verified=true were test-bought by h4o2; Bazaar imports show verified=false).",
+    payment: "These facilitator listings are discovery candidates. Use search_services for payable h402 listings (verified=true were test-bought by h402; Bazaar imports show verified=false).",
   };
 }
 
@@ -86,7 +88,6 @@ function publicHttpsUrl(raw: string) {
   return u.href;
 }
 
-const plainText = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\u0000/g, "").trim().slice(0, max) : "";
 const jsonFits = (v: unknown) => { const t = JSON.stringify(v ?? null); return t.length <= MAX_JSON_BYTES && !t.includes("\\u0000"); };
 
 export function parseBazaarItem(entry: any): Imported | undefined {
@@ -102,8 +103,8 @@ export function parseBazaarItem(entry: any): Imported | undefined {
   const inputSchema = b?.inputSchema ?? {};
   if (!inputSchema || typeof inputSchema !== "object" || Array.isArray(inputSchema) || !jsonFits(inputSchema)) return;
   try { const { $id: _i, $schema: _s, ...rest } = inputSchema; schemaCheck.compile(rest); } catch { return; } // signer must be able to validate input
-  return { url, origin: new URL(url).origin, method, name: plainText(entry.serviceName, 120) || null,
-    description: plainText(entry.description, 2000), amount: terms.amount, payTo: terms.payTo, inputSchema,
+  return { url, origin: new URL(url).origin, method, name: merchantText(entry.serviceName, 80) || null,
+    description: merchantText(entry.description, 500), amount: terms.amount, payTo: terms.payTo, inputSchema,
     outputExample: jsonFits(b?.outputExample) ? b?.outputExample ?? null : null };
 }
 
@@ -131,8 +132,17 @@ async function fetchBazaar() {
   return { items: [...byUrl.values()], complete: !partial && offset >= total && total > 0 };
 }
 
+// Neon bills compute while the database is awake: an unchanged Bazaar costs only the HTTP fetch, no query.
+const FULL_SYNC_EVERY_MS = 6 * 3_600_000; // still re-check the DB now and then (retries entries a DB error skipped)
+let lastFingerprint = "", lastDbSync = 0, pendingRetire = false;
+const missingSince = new Map<string, number>(); // imported URL -> first complete read that lacked it
+
 export async function syncBazaar({ retireAfterMs = RETIRE_AFTER_MS } = {}) {
   const { items, complete } = await fetchBazaar();
+  const fingerprint = sha256(canonical({ items, complete } as any));
+  if (fingerprint === lastFingerprint && !pendingRetire && Date.now() - lastDbSync < FULL_SYNC_EVERY_MS) {
+    return { seen: items.length, changed: 0, failed: 0, disabled: 0, complete, skipped: true };
+  }
   const urls = items.map(i => i.url);
   const existing = new Map((await sql`SELECT url, source, status, metadata_hash FROM listings WHERE url = ANY(${urls})`)
     .map(r => [r.url, r]));
@@ -149,13 +159,13 @@ export async function syncBazaar({ retireAfterMs = RETIRE_AFTER_MS } = {}) {
           ON CONFLICT (token_hash) DO NOTHING`; // 'bazaar:…' never equals a sha256, so no one can log in as it
         const [m] = await tx`SELECT id FROM merchants WHERE token_hash = ${"bazaar:" + i.origin}`;
         const [l] = await tx`INSERT INTO listings (merchant_id, method, url, description, price_atomic, pay_to, display_name,
-            input_schema, output_example, metadata_hash, version, status, source, seen_at)
+            input_schema, output_example, metadata_hash, version, status, source)
           VALUES (${m.id}, ${i.method}, ${i.url}, ${i.description}, ${i.amount}, ${i.payTo}, ${i.name},
-            ${tx.json(i.inputSchema as any)}, ${tx.json(i.outputExample as any)}, ${metadataHash}, 1, 'active', 'bazaar', now())
+            ${tx.json(i.inputSchema as any)}, ${tx.json(i.outputExample as any)}, ${metadataHash}, 1, 'active', 'bazaar')
           ON CONFLICT (url) DO UPDATE SET merchant_id = EXCLUDED.merchant_id, method = EXCLUDED.method, description = EXCLUDED.description,
             price_atomic = EXCLUDED.price_atomic, pay_to = EXCLUDED.pay_to, display_name = EXCLUDED.display_name,
             input_schema = EXCLUDED.input_schema, output_example = EXCLUDED.output_example, metadata_hash = EXCLUDED.metadata_hash,
-            status = 'active', version = listings.version + 1, seen_at = now(), updated_at = now()
+            status = 'active', version = listings.version + 1, updated_at = now()
           WHERE listings.source = 'bazaar' AND (listings.metadata_hash IS DISTINCT FROM EXCLUDED.metadata_hash OR listings.status <> 'active')
           RETURNING id, merchant_id, version`;
         if (l) await enqueue(tx as any, listingEvent(l.version === 1 ? "listing.published" : "listing.updated",
@@ -164,17 +174,25 @@ export async function syncBazaar({ retireAfterMs = RETIRE_AFTER_MS } = {}) {
       changed++;
     } catch (e) { failed++; console.warn(`bazaar sync: skipped ${i.url}: ${(e as Error).message}`); } // one bad entry never blocks the rest
   }
-  await sql`UPDATE listings SET seen_at = now() WHERE source = 'bazaar' AND url = ANY(${urls})`;
   // Retire only after a complete read, and only listings missing for a while (a facilitator restart or blip retires nothing).
-  const disabled = !complete ? 0 : await sql.begin(async tx => {
-    const gone = await tx`UPDATE listings SET status = 'disabled', version = version + 1, updated_at = now()
-      WHERE source = 'bazaar' AND status = 'active' AND NOT (url = ANY(${urls}))
-        AND seen_at < now() - make_interval(secs => ${retireAfterMs / 1000})
-      RETURNING id, merchant_id, version`;
-    for (const l of gone) await enqueue(tx as any, listingEvent("listing.disabled", { id: l.id, merchantId: l.merchant_id, version: l.version, source: "bazaar" }));
-    return gone.length;
-  });
-  return { seen: items.length, changed, failed, disabled, complete };
+  let disabled = 0;
+  if (complete) {
+    const missing = (await sql`SELECT url FROM listings WHERE source = 'bazaar' AND status = 'active' AND NOT (url = ANY(${urls}))`).map(r => r.url as string);
+    for (const url of missingSince.keys()) if (!missing.includes(url)) missingSince.delete(url);
+    for (const url of missing) if (!missingSince.has(url)) missingSince.set(url, Date.now());
+    const due = missing.filter(url => Date.now() - missingSince.get(url)! >= retireAfterMs);
+    if (due.length) disabled = await sql.begin(async tx => {
+      const gone = await tx`UPDATE listings SET status = 'disabled', version = version + 1, updated_at = now()
+        WHERE source = 'bazaar' AND status = 'active' AND url = ANY(${due}) RETURNING id, merchant_id, version`;
+      for (const l of gone) await enqueue(tx as any, listingEvent("listing.disabled", { id: l.id, merchantId: l.merchant_id, version: l.version, source: "bazaar" }));
+      return gone.length;
+    });
+    for (const url of due) missingSince.delete(url);
+    pendingRetire = missingSince.size > 0; // keep checking the DB until those are retired or come back
+  }
+  lastFingerprint = fingerprint;
+  lastDbSync = Date.now();
+  return { seen: items.length, changed, failed, disabled, complete, skipped: false };
 }
 
 const TTL = () => { const s = Number(process.env.BAZAAR_SYNC_SECONDS); return (s > 0 ? s : 60) * 1000; };

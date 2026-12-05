@@ -12,7 +12,7 @@ let walletClient: ReturnType<typeof SignClient.init> | undefined;
 function connectWalletClient() {
   return walletClient ??= withTimeout(SignClient.init({
     projectId: document.body.dataset.project!,
-    metadata: { name: "h4o2", description: "Connect your Hedera testnet account to h4o2.", url: location.origin, icons: [] },
+    metadata: { name: "h402", description: "Connect your Hedera testnet account to h402.", url: location.origin, icons: [] },
   }), 15_000, `Couldn't reach WalletConnect. Check WALLETCONNECT_PROJECT_ID and that ${location.host} is in the Reown project's allowed domains.`)
     .catch(error => { walletClient = undefined; throw error; });
 }
@@ -192,7 +192,7 @@ function renderServices() {
     const title = listing.name ?? `Endpoint ${listing.serviceId}`;
     const approval = settings.approved.find(entry => entry.id === listing.serviceId);
     const { item, actions } = record(title,
-      `${listing.merchant} · ${money(listing.priceUsd)} per call · Pays ${listing.payTo}${listing.verified === false ? " · Unverified: from the facilitator Bazaar, not test-bought by h4o2" : ""}`,
+      `${listing.merchant} · ${money(listing.priceUsd)} per call · Pays ${listing.payTo}${listing.verified === false ? " · Unverified: from the facilitator Bazaar, not test-bought by h402" : ""}`,
       `${listing.method} ${listing.url}`);
     if (approval?.current && approval.version === listing.version) {
       actions.append(markApproval(true));
@@ -491,6 +491,13 @@ if ("dashboard" in document.body.dataset) {
       feedback("Budget saved.", "success");
     }, form.querySelector("button")!);
   };
+  const quickstart = select<HTMLButtonElement>("quickstart");
+  quickstart.onclick = () => void run(async () => {
+    const { approved } = await request<{ approved: string[] }>("/agent/quickstart", {});
+    await showSettings(true);
+    await showServices("");
+    feedback(`Budget is at least $0.10 and ${approved.length} h402 endpoints are approved.`, "success");
+  }, quickstart);
   select<HTMLFormElement>("service-search").onsubmit = event => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;

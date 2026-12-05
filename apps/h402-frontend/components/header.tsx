@@ -6,10 +6,10 @@ export function Header({ page }: { page: "home" | "marketplace" | "docs" }) {
   return (
     <header className="site-header">
       <div className="header-left">
-        <Link className="brand" href="/" aria-label="h4o2 home">
+        <Link className="brand" href="/" aria-label="h402 home">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3 22 20H2z" /></svg>
           <span className="brand-divider" aria-hidden="true">/</span>
-          <span className="brand-name">h4o2</span>
+          <span className="brand-name">h402</span>
         </Link>
         <nav aria-label="Main navigation">
           <Link href="/marketplace" aria-current={page === "marketplace" ? "page" : undefined}>Marketplace</Link>
@@ -18,7 +18,7 @@ export function Header({ page }: { page: "home" | "marketplace" | "docs" }) {
       </div>
       <div className="header-right">
         <SearchShortcut />
-        <a className="icon-button" href="https://github.com/notlevi911/h402" aria-label="h4o2 on GitHub">
+        <a className="icon-button" href="https://github.com/HimanshuM685/h402" aria-label="h402 on GitHub">
           <GitHubIcon width="18" height="18" />
         </a>
       </div>

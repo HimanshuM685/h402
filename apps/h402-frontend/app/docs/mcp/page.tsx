@@ -7,10 +7,11 @@ import { Header } from "../../../components/header";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "MCP setup",
-  description: "Connect h4o2 to Cursor, Claude Code, or Codex. Set up a testnet wallet and let your agent find and pay for approved APIs on Hedera.",
+  description: "Connect h402 to Cursor, Claude Code, or Codex. Set up a testnet wallet and let your agent find and pay for approved APIs on Hedera.",
 };
 
 const toc = [
+  ["try", "Try without signing in"],
   ["connect", "Connect your client"],
   ["wallet", "Set up your spending wallet"],
   ["first-call", "Make your first paid call"],
@@ -49,6 +50,7 @@ export default function McpDocs() {
   const origin = marketOrigin();
   const endpoint = new URL("/mcp", origin).href;
   const settings = new URL("/agent", origin).href;
+  const publicEndpoint = new URL("/mcp/public", origin).href;
   const cliEndpoint = "'" + endpoint.replaceAll("'", "'\\''") + "'";
   const cursorConfig = JSON.stringify({ mcpServers: { h402: { url: endpoint } } }, null, 2);
 
@@ -63,7 +65,7 @@ export default function McpDocs() {
           <div>
             <p className="network-label"><span />Hedera testnet</p>
             <h1>Connect your agent</h1>
-            <p className="directory-description">Use h4o2 from your AI client to find APIs, read the Hedera x402 docs, and pay for calls you’ve approved.</p>
+            <p className="directory-description">Use h402 from your AI client to find APIs, read the Hedera x402 docs, and pay for calls you’ve approved.</p>
           </div>
           <a className="button button-secondary" href={settings}>Open agent settings</a>
         </div>
@@ -74,6 +76,12 @@ export default function McpDocs() {
             {toc.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
           </nav>
           <article className="docs-content mcp-guide">
+            <section id="try" aria-labelledby="try-heading">
+              <h2 id="try-heading">Try without signing in</h2>
+              <p>The public server needs no account or wallet. It has the read-only tools: <code>search_services</code>, <code>discover_facilitator_services</code> and <code>get_h402_docs</code>. Connect the full server below to pay for calls.</p>
+              <CodeExample name="Claude Code public server" code={`claude mcp add --transport http h402-public '${publicEndpoint}'`} />
+            </section>
+
             <section id="connect" aria-labelledby="connect-heading">
               <h2 id="connect-heading">Connect your client</h2>
               <p>You’ll need a client that supports remote HTTP MCP with OAuth and a Hedera testnet account in HashPack.</p>
@@ -98,11 +106,13 @@ export default function McpDocs() {
                     <li>Open Claude Code and run <code>/mcp</code>. Select <strong>h402</strong> and authenticate in the browser.</li>
                   </ol>
                   <CodeExample name="Claude Code command" code={`claude mcp add --transport http --scope user h402 ${cliEndpoint}`} />
+                  <p>Were you given a bearer token instead, for example as a judge? It skips the browser sign-in and expires after 24 hours.</p>
+                  <CodeExample name="Claude Code with a bearer token" code={`claude mcp add --transport http h402 ${cliEndpoint} --header "Authorization: Bearer h402_..."`} />
                 </details>
                 <details name="mcp-client">
                   <summary>Codex</summary>
                   <ol>
-                    <li>Run the add command. If a browser opens, continue there. If Codex asks you to authenticate later, run the sign-in command.</li>
+                    <li>Run the add command. Remote MCP with OAuth may need Codex’s experimental remote MCP client enabled. If a browser opens, continue there. If Codex asks you to authenticate later, run the sign-in command.</li>
                     <li>Use <code>/mcp</code> in Codex to confirm h402 is connected.</li>
                   </ol>
                   <CodeExample name="Codex add command" code={`codex mcp add h402 --url ${cliEndpoint}`} />
@@ -118,8 +128,8 @@ export default function McpDocs() {
             <section id="wallet" aria-labelledby="wallet-heading">
               <h2 id="wallet-heading">Set up your spending wallet</h2>
               <ol>
-                <li>In the browser, connect HashPack. Scan the WalletConnect QR code in HashPack mobile or copy the pairing link into your wallet. Select your Hedera testnet account and sign the h4o2 sign-in message, then return to your client.</li>
-                <li>Ask your agent to run <code>wallet_status</code>. On first use, h4o2 creates a separate spending account and shows its address and stable h4o2 agent ID. Your HashPack account is the key to signing in. Its private key stays in HashPack.</li>
+                <li>In the browser, connect HashPack. Scan the WalletConnect QR code in HashPack mobile or copy the pairing link into your wallet. Select your Hedera testnet account and sign the h402 sign-in message, then return to your client.</li>
+                <li>Ask your agent to run <code>wallet_status</code>. On first use, h402 creates a separate spending account and shows its address and stable h402 agent ID. Your HashPack account is the key to signing in. Its private key stays in HashPack.</li>
                 <li>Send testnet USDC (token <code>0.0.429274</code>) directly to the spending account, use the <a href="https://faucet.circle.com/">Circle testnet faucet</a>, or select <strong>Fund from HashPack</strong> in <a href={settings}>Agent settings</a>.</li>
                 <li>Open <a href={settings}>Agent settings</a> and save a total spending cap. Your wallet starts with a cap of zero. You can also manage approved endpoints and revoke individual client connections here.</li>
               </ol>
@@ -140,12 +150,12 @@ export default function McpDocs() {
 
             <section id="local" aria-labelledby="local-heading">
               <h2 id="local-heading">Sell a local API</h2>
-              <p>Your laptop runs an x402 API that charges buyers itself. h4o2 gives it a public URL, relays requests and payment headers to it, and lists it once a test purchase settles. Keep the laptop awake and online, with Node.js 22 or later installed.</p>
+              <p>Your laptop runs an x402 API that charges buyers itself. h402 gives it a public URL, relays requests and payment headers to it, and lists it once a test purchase settles. Keep the laptop awake and online, with Node.js 22 or later installed.</p>
               <h3>Endpoint requirements</h3>
               <ul>
                 <li><strong>x402 v2 paywall.</strong> One <code>POST</code> route returns 402 with <code>PAYMENT-REQUIRED</code> when unpaid, and JSON with <code>PAYMENT-RESPONSE</code> when paid. Use <code>marketRoutes()</code> from <code>@market/merchant</code>, or <code>@x402/express</code> with <code>@x402/hedera</code>.</li>
                 <li><strong>Hedera testnet terms.</strong> Scheme <code>exact</code>, network <code>hedera:testnet</code>, USDC <code>0.0.429274</code>. The default price limit is 0.01 USDC.</li>
-                <li><strong>The h4o2 facilitator.</strong> Install <code>@x402/core</code>, <code>@x402/express</code>, <code>@x402/hedera</code> and <code>@x402/extensions</code>, and set <code>FACILITATOR_URL=https://hedera.007575.xyz</code>. Quotes must carry that facilitator’s fee payer.</li>
+                <li><strong>The h402 facilitator.</strong> Install <code>@x402/core</code>, <code>@x402/express</code>, <code>@x402/hedera</code> and <code>@x402/extensions</code>, and set <code>FACILITATOR_URL=https://hedera.007575.xyz</code>. Quotes must carry that facilitator’s fee payer.</li>
                 <li><strong>Payout account.</strong> <code>payTo</code> is your agent or owner account, associated with testnet USDC. Buyers pay it directly.</li>
                 <li><strong>Bazaar metadata.</strong> A name, description, safe example input, input schema and example output. The market buys the example input as its test purchase.</li>
                 <li><strong>Health and limits.</strong> A free <code>GET /health</code> on the same port. Listen on <code>127.0.0.1</code>, return JSON and no redirects. Requests up to 16 KiB, responses up to 64 KiB, 15 seconds per call.</li>
@@ -181,7 +191,7 @@ export default function McpDocs() {
           </article>
         </div>
       </main>
-      <footer className="directory-footer"><Link href="/">h4o2</Link><span>Hedera for You 2</span></footer>
+      <footer className="directory-footer"><Link href="/">h402</Link><span>x402 payments on Hedera</span></footer>
     </div>
   );
 }

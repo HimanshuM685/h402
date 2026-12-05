@@ -4,7 +4,7 @@ export type LlmResult = { text: string; model: string; promptTokens: number; com
 export async function chat(opts: {
   system: string; user: string; model?: string; jsonSchema?: { name: string; schema: Record<string, unknown> }; maxTokens?: number;
 }): Promise<LlmResult> {
-  const model = opts.model ?? process.env.LLM_MODEL ?? "~google/gemini-flash-latest"; // alias tracks the current Flash; pinned ids get retired
+  const model = opts.model ?? (process.env.LLM_MODEL || "~google/gemini-flash-latest"); // alias tracks the current Flash; pinned ids get retired
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },

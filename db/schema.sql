@@ -54,10 +54,10 @@ CREATE TABLE IF NOT EXISTS listings (
   updated_at     timestamptz NOT NULL DEFAULT now(),
   search         tsvector GENERATED ALWAYS AS (to_tsvector('english', url || ' ' || description)) STORED
 );
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS api_token_expires_at timestamptz; -- judge tokens expire; NULL never does
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS display_name text;
 -- 'bazaar' = imported from the facilitator Bazaar (payable, but no h402 test purchase); see apps/market/src/discovery.ts
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'h402' CHECK (source IN ('h402','bazaar'));
-ALTER TABLE listings ADD COLUMN IF NOT EXISTS seen_at timestamptz; -- last sync that saw a 'bazaar' listing
 CREATE INDEX IF NOT EXISTS listings_search ON listings USING gin(search);
 
 -- Wallet login credentials point to a durable h402 profile. One default agent is
@@ -189,6 +189,13 @@ CREATE TABLE IF NOT EXISTS agent_costs (
 CREATE TABLE IF NOT EXISTS report_jobs (
   payment_key text PRIMARY KEY,
   created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Test purchases our TESTBUYER made for outside merchants: one per listing, summed for the daily cap.
+CREATE TABLE IF NOT EXISTS test_purchases (
+  listing_id    bigint PRIMARY KEY REFERENCES listings(id) ON DELETE CASCADE,
+  amount_atomic numeric NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now()
 );
 
 -- The public URL survives device revocation, disconnects, and wallet login sessions.

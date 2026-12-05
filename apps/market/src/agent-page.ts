@@ -8,27 +8,29 @@ const marketplace = escape(new URL("/marketplace", site).href);
 function page(title: string, body: string, content: string) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#151517"><title>${title} | h4o2</title>
+<meta name="theme-color" content="#151517"><title>${title} | h402</title>
 <link rel="stylesheet" href="/agent/assets/agent.css"><script src="/agent/assets/agent.js" type="module"></script></head>
 <body ${body}>
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header"><div class="site-nav">
-  <a class="brand" href="${escape(site.href)}" aria-label="h4o2 home"><span class="brand-mark" aria-hidden="true"></span><span>h4o2</span></a>
+  <a class="brand" href="${escape(site.href)}" aria-label="h402 home"><span class="brand-mark" aria-hidden="true"></span><span>h402</span></a>
   <nav aria-label="Site"><a href="${marketplace}">Marketplace</a><a href="${docs}">MCP guide</a></nav>
 </div><span class="network">Hedera testnet</span></header>
 <main id="main">${content}</main>
-<footer class="site-footer"><span>h4o2</span><span>Hedera for You 2</span></footer>
+<footer class="site-footer"><span>h402</span><span>x402 payments on Hedera</span></footer>
 </body></html>`;
 }
 
-export function renderWalletLogin(projectId: string, id: string, callback?: string) {
+export function renderWalletLogin(projectId: string, id: string, callback?: string, clientName?: string) {
   const host = callback ? escape(new URL(callback).host) : null;
+  const client = clientName ? escape(clientName.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80)) : null;
   return page("Connect wallet", `data-login="${escape(id)}" data-project="${escape(projectId)}"`, `
 <div class="connect-layout">
   <div class="connect-intro">
     <h1>${host ? "Connect your agent" : "Open agent settings"}</h1>
-    <p class="lede">${host ? "Link a testnet wallet to use your h4o2 agent from this MCP client." : "Use the same testnet wallet you connected to h4o2 to manage its budget and approved endpoints."}</p>
-    ${host ? `<p class="client-return"><span>Connecting to</span><strong>${host}</strong></p>` : ""}
+    <p class="lede">${host ? "Link a testnet wallet to use your h402 agent from this MCP client." : "Use the same testnet wallet you connected to h402 to manage its budget and approved endpoints."}</p>
+    ${host ? "" : `<p>This page is for owners of an h402 agent: the wallet your AI client pays from, its budget and the endpoints it may pay. Just looking? <a href="${marketplace}">Browse the marketplace</a> or read the <a href="${docs}">MCP guide</a>; no sign-in needed.</p>`}
+    ${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client}</strong> (self-reported name), which returns to` : "to"}</span><strong>${host}</strong></p>` : ""}
     <ol class="connect-steps" aria-label="Sign-in steps">
       <li id="step-pair" aria-current="step"><span>1</span><div><strong>Pair your wallet</strong><p>Open HashPack and connect over WalletConnect.</p></div></li>
       <li id="step-sign"><span>2</span><div><strong>Sign a message</strong><p>Select your Hedera testnet account and confirm the sign-in.</p></div></li>
@@ -87,6 +89,7 @@ export function renderDashboard(projectId: string) {
     <form id="budget" class="controls">
       <label>Total cap in testnet USDC<input name="limit" type="number" min="0" max="1000" step="0.000001" inputmode="decimal" required disabled></label>
       <button class="primary" type="submit" disabled>Save budget</button>
+      <button id="quickstart" type="button" disabled>Quick start: $0.10 cap and h402 endpoints approved</button>
     </form>
   </section>
 </div>

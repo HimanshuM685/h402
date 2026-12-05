@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { renderDashboard } from "./agent-page.ts";
-import { toAtomic, toUsd } from "./catalog.ts";
+import { approveBuiltIns, toAtomic, toUsd } from "./catalog.ts";
 import { fundingSchema, fundingStatus, prepareFunding, requestFunding } from "./funding.ts";
 import { browserHeaders, endOwnerSession, ownerProfile, sameOrigin, startWalletLogin, walletProjectId } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
@@ -93,6 +93,13 @@ export function mountAgentPages(app: express.Express) {
       RETURNING limit_atomic`;
     if (!row) { res.status(409).json({ error: "The cap cannot be below the amount already spent or reserved." }); return; }
     res.json({ limitUsd: toUsd(row.limit_atomic) });
+  });
+  // One click for a first try: raise the cap to $0.10 if it is lower and approve h402's own endpoints.
+  app.post("/agent/quickstart", sameOrigin, async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in again to use quick start." }); return; }
+    await sql`UPDATE budgets SET limit_atomic = GREATEST(limit_atomic, ${toAtomic(0.10).toString()}) WHERE profile_id = ${profile.id}`;
+    res.json({ approved: await approveBuiltIns(profile.id) });
   });
   app.post("/agent/approval", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);

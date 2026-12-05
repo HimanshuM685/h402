@@ -2,7 +2,7 @@
 # Ports bind to localhost only; host Nginx (deploy/nginx.sh) serves them on DOMAIN subdomains.
 x-app: &app
   image: h402
-  build: .
+  build: { context: ., args: { GIT_COMMIT: "${GIT_COMMIT:-}" } }   # GIT_COMMIT=$(git rev-parse --short HEAD) docker compose build
   restart: unless-stopped
 
 services:
@@ -13,18 +13,38 @@ services:
     ports: ["127.0.0.1:${MARKET_PORT:-4400}:4000"]
     environment: { MARKET_PORT: "4000" }   # *_PORT in .env are host ports; containers listen on fixed ones
     volumes: ["./.env:/app/.env"]   # bootstrap writes generated values here
+  # The supplier and report agent face the internet with LLM-backed routes: they get only the values they use,
+  # never the operator key, MASTER_KEY or the test buyer key. Compose fills ${...} from .env in this folder.
   supplier: # supplier.DOMAIN: paid /search, /extract
     <<: *app
     command: npx tsx apps/supplier/src/index.ts
-    env_file: .env
     ports: ["127.0.0.1:${SUPPLIER_PORT:-4421}:4021"]
-    environment: { SUPPLIER_PORT: "4021", MARKET_CHALLENGE: "${SUPPLIER_CHALLENGE:-}" }
+    environment:
+      SUPPLIER_PORT: "4021"
+      MARKET_CHALLENGE: "${SUPPLIER_CHALLENGE:-}"
+      SUPPLIER_ID: "${SUPPLIER_ID:-}"
+      DOMAIN: "${DOMAIN:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      FACILITATOR_URL: "${FACILITATOR_URL:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
   report-agent: # report.DOMAIN: paid /report
     <<: *app
     command: npx tsx apps/report-agent/src/index.ts
-    env_file: .env
     ports: ["127.0.0.1:${REPORT_PORT:-4422}:4022"]
-    environment: { REPORT_PORT: "4022", MARKET_URL: "http://market:4000", MARKET_CHALLENGE: "${REPORT_CHALLENGE:-}" }
+    environment:
+      REPORT_PORT: "4022"
+      MARKET_URL: "http://market:4000"
+      MARKET_CHALLENGE: "${REPORT_CHALLENGE:-}"
+      REPORT_ID: "${REPORT_ID:-}"
+      REPORT_AGENT_TOKEN: "${REPORT_AGENT_TOKEN:-}"
+      REPORT_SUPPLY_MAX_USD: "${REPORT_SUPPLY_MAX_USD:-}"
+      DATABASE_URL: "${DATABASE_URL:-}"
+      DOMAIN: "${DOMAIN:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      FACILITATOR_URL: "${FACILITATOR_URL:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
   web:      # DOMAIN: frontend (public; gets no secrets)
     <<: *app
     command: pnpm --filter @h402/frontend start -p 3000

@@ -21,6 +21,7 @@ proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection $h402_connection_upgrade;
 proxy_read_timeout 180s;
 client_max_body_size 1m;
+add_header Strict-Transport-Security "max-age=31536000" always;
 CONF
 SITE=/etc/nginx/sites-available/h402
 BACKUP=/etc/nginx/h402-site.bak   # on a re-run, the certbot-edited site (with TLS) to restore if anything fails

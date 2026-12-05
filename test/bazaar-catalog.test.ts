@@ -4,7 +4,7 @@ import { groupMerchants, listingPrice, mergeCatalog, merchantProfileHref, offerL
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("loads all Bazaar pages, uses its merchant identity, and merges existing h4o2 routes", async () => {
+it("loads all Bazaar pages, uses its merchant identity, and merges existing h402 routes", async () => {
   const discovery = (route: string, asset: string, amount: string) => ({
     resource: `https://seller.example/${route}`,
     serviceName: route,
