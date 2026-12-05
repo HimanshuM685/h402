@@ -1,20 +1,37 @@
-# Selling a route
+# Sell a route on h402
 
-A merchant is any HTTPS service that answers an unpaid request with an x402 402 quote and settles through the facilitator. To appear as a verified listing in h402, the merchant proves it controls its origin and lets h402's test buyer make one real purchase. To sell from a laptop instead of a public server, see [laptop-sharing.md](laptop-sharing.md).
+**What this is:** how to list your own paid HTTPS route and get it verified.
+**Who it is for:** developers with a public server. No server? See [laptop-sharing.md](laptop-sharing.md).
 
-## 1. Put a price on an Express route
+A merchant is any HTTPS service that answers an unpaid request with an x402 402 quote and settles through the facilitator. To become a verified listing, you prove you control your origin, and h402's test buyer makes one real purchase.
 
-In this repository, use `marketRoutes()` from `@market/merchant`. It adds the x402 middleware, the Bazaar discovery metadata and the `/.well-known/market-challenge` route.
+## The short version
+
+1. Add `marketRoutes()` to your Express app, with your payout account and a price.
+2. Register your origin and route. Save the merchant token.
+3. Serve the challenge, then verify. h402 test-buys your route.
+4. Optional: get an ENS name. See [ens-names.md](ens-names.md).
+
+## Before you start
+
+- A public HTTPS origin, such as `https://shop.example.com`.
+- A Hedera testnet payout account associated with testnet USDC (`0.0.429274`). Use an ECDSA account if you want an ENS name later.
+- `FACILITATOR_URL=https://hedera.007575.xyz` on your server (the default).
+- This repository cloned, with `pnpm install` run, for the `pnpm merchant` commands.
+
+## Step 1: Put a price on your route
+
+Use `marketRoutes()` from `@market/merchant`. It adds the x402 paywall, the Bazaar metadata and the challenge route.
 
 ```ts
 marketRoutes({
-  payTo: "0.0.1234",          // your Hedera account; it must be associated with testnet USDC
+  payTo: "0.0.1234",          // your payout account
   routes: {
     "POST /search": {
-      name: "Knowledge Search", // shown as the endpoint title in the marketplace
+      name: "Knowledge Search", // title in the marketplace
       price: "$0.01",
       description: "Search Hedera documentation",
-      input: { query: "Hedera consensus" },  // example input; h402's test purchase sends exactly this
+      input: { query: "Hedera consensus" },  // h402's test purchase sends exactly this
       inputSchema: {
         type: "object",
         properties: { query: { type: "string" } },
@@ -26,33 +43,71 @@ marketRoutes({
 })
 ```
 
-`payTo` receives every payment and groups your listings into one merchant profile. Listings without a `name` show a title derived from the route. Outside this repository you can do the same with `@x402/express`, `ExactHederaScheme` from `@x402/hedera` and the Bazaar extension from `@x402/extensions`.
+- `payTo` gets every payment. It also groups your listings into one merchant profile.
+- `input` must be safe to run: h402 pays for it once.
+- Outside this repository, do the same with `@x402/express`, `ExactHederaScheme` from `@x402/hedera` and the Bazaar extension from `@x402/extensions`.
 
-**Retries are not charged twice.** When a buyer sends an `Idempotency-Key` (16 to 200 visible ASCII characters) with a paid call, `marketRoutes()` keeps the settled response. A retry with the same key and body gets that response and its `PAYMENT-RESPONSE` receipt back, marked `Idempotent-Replayed: true`, without a new 402 or a second settlement. Reusing a key with a different body returns `422`, and a retry while the first call is still running returns `409`. Responses are kept in memory for 24 hours (up to 1,000 by default, configurable with `idempotency: { ttlMs, maxEntries }`), so a restart forgets them. Anyone holding the key and body can read the stored response, so use random keys.
+Your quote must be `exact` on `hedera:testnet` in USDC `0.0.429274`, and its fee payer must be one a trusted facilitator lists at `/supported`.
 
-The route must quote `exact` on `hedera:testnet` in USDC `0.0.429274`, and its fee payer must be one that a trusted facilitator advertises at `/supported`. Set `FACILITATOR_URL=https://hedera.007575.xyz` (the default). The example input must be safe to run, because h402 pays for it.
+### Pick a price h402 can test-buy
 
-## 2. Pick a price that h402 can test-buy
+| Limit | Value |
+|---|---|
+| Lowest price | $0.01 (the facilitator minimum) |
+| Highest price | `TEST_PURCHASE_MAX_USD`, default $1 |
 
-Two limits apply to a route from an outside merchant:
+Built-in h402 routes always allow at least $0.10. Operators can also restrict test purchases to listed origins (`MERCHANT_ALLOWLIST`) and cap the daily total (`TEST_PURCHASE_DAILY_CAP_USD`, default $2).
 
-- The facilitator will not settle less than 0.01 USDC.
-- h402's test buyer will not pay more than `TEST_PURCHASE_MAX_USD` (default $1) for one test purchase.
+### Retries are not charged twice
 
-With default settings an outside route can cost from $0.01 to $1. The built-in supplier and report routes always allow at least $0.10. Operators can change the cap, limit test purchases to listed origins with `MERCHANT_ALLOWLIST` (laptop shares are exempt; owner pairing gates those), and set a daily total with `TEST_PURCHASE_DAILY_CAP_USD` (default $2). See `.env.example`.
+When a buyer sends an `Idempotency-Key` (16 to 200 visible ASCII characters), `marketRoutes()` keeps the settled response. A retry with the same key and body gets the same response and receipt (`Idempotent-Replayed: true`), with no new charge. The same key with another body gets `422`. A retry while the first call still runs gets `409`. Responses are kept in memory for 24 hours (up to 1,000; change with `idempotency: { ttlMs, maxEntries }`), so a restart forgets them. Anyone with the key and body can read the stored response, so use random keys.
 
-## 3. Register and verify
+## Step 2: Register
 
-With the CLI against a running market (`MARKET_URL`, default `http://localhost:4000`):
+Run on your machine, pointed at the market:
+
+```bash
+export MARKET_URL=https://api.h402.007575.xyz
+```
 
 ```bash
 pnpm merchant register "My Shop" https://shop.example.com 'POST /search'
-# prints a merchant token (keep it secret) and a challenge
-# serve the challenge: set MARKET_CHALLENGE=<challenge> on the merchant and restart it
-pnpm merchant verify <merchant token>
 ```
 
-The same steps over HTTP:
+It prints:
+
+- a **merchant token** (`mt_…`): keep it secret, you need it for every later step;
+- a **challenge**: the string you serve next.
+
+## Step 3: Serve the challenge and verify
+
+1. Set `MARKET_CHALLENGE=<challenge>` on your server and restart it. `marketRoutes()` serves it at `/.well-known/market-challenge`.
+2. Verify:
+   ```bash
+   pnpm merchant verify <merchant token>
+   ```
+3. Each route should come back `active`. If not, read the error, fix it, run verify again.
+
+What verify does:
+
+1. Fetches `/.well-known/market-challenge` from your origin (no redirects) and looks for the challenge.
+2. Claims each pending listing, so two verifies at once never buy the same route twice.
+3. Fetches your live 402 quote. It needs an `exact` / `hedera:testnet` / USDC option, Bazaar metadata, the right method, a price under the cap and a known fee payer.
+4. The test buyer signs the payment. h402 checks the signed bytes move exactly the quoted amount to your `payTo`, then sends your example input with it.
+5. If your route answered 2xx and the payment settled, the listing goes `active`. The listing and payment events go to the HCS audit trail.
+
+A failed listing goes back to `pending` with the error.
+
+## Step 4: Check it worked
+
+- Your route shows in `GET https://api.h402.007575.xyz/listings` and in the MCP's `search_services`.
+- Your payout account shows the test payment on HashScan.
+
+## Step 5 (optional): Get an ENS name
+
+Every verified always-on merchant can get a name like `jokes.h402agents.eth`, so agents can pay it by name. Claim a label and sign consent, by hand or with an AI agent: [ens-names.md](ens-names.md).
+
+## Same steps over HTTP
 
 | Request | Body | Auth |
 |---|---|---|
@@ -60,59 +115,22 @@ The same steps over HTTP:
 | `POST /merchant/listings` | `{ "method", "path" }` | `Bearer <merchant token>` |
 | `POST /merchant/verify` | `{}` | `Bearer <merchant token>` |
 | `POST /merchant/listings/:id/disable` | none | `Bearer <merchant token>` |
+| `GET` / `POST /merchant/ens`, `POST /merchant/ens/consent` | see [ens-names.md](ens-names.md#reference) | `Bearer <merchant token>` |
 
-`baseUrl` must be a public HTTPS origin, and every listed route must be on that origin. Methods can be GET, POST, PUT, PATCH or DELETE. Each merchant can have up to `MAX_LISTINGS_PER_MERCHANT` listings (default 10). Registration and verification are limited to 5 calls per hour per IP address.
-
-## What verification does
-
-`apps/market/src/catalog.ts`:
-
-1. Fetch `/.well-known/market-challenge` from your origin and look for the challenge. No redirects are followed.
-2. Claim each pending listing, so two verify calls at once never buy the same route twice.
-3. Fetch the live 402 quote. It must have an `exact` / `hedera:testnet` / USDC option, Bazaar metadata, a method that matches the listing, a price under the test-purchase cap and a known facilitator fee payer.
-4. The test buyer signs the payment. h402 decodes the signed bytes and checks they move exactly the quoted amount from the test buyer to your `payTo`, the same check it runs on agent purchases. Then it sends the example input with the payment.
-5. If your route answered 2xx and the payment settled, the listing becomes `active`. The `listing.published` (or `listing.updated`) event and the `payment.settled` event go into the HCS outbox in the same database transaction.
-
-A failed listing goes back to `pending` with the error, and you can verify again.
+Rules: `baseUrl` must be a public HTTPS origin and every route must be on it. Methods: GET, POST, PUT, PATCH, DELETE. Up to `MAX_LISTINGS_PER_MERCHANT` listings (default 10). Registration and verification: 5 calls per hour per IP.
 
 ## Changing a listing
 
-Re-submitting a route with `POST /merchant/listings` (new method, price change, re-enabling after disable) sends it back to `pending`, and it needs another verify. Every verify makes a new test purchase, because the route, payee or handler may have changed since the last one. For outside merchants these all count against the operator's daily test-purchase cap.
+Re-submitting a route with `POST /merchant/listings` (new method, new price, re-enabling) sends it back to `pending`. Verify again. Every verify makes a new test purchase, because the route, payee or handler may have changed. For outside merchants each one counts against the operator's daily cap.
 
-Agents approve a specific listing version. When a listing changes, its version goes up and owners must approve it again.
-
-If your route was already imported from the facilitator's Bazaar, run `POST /merchant/verify` once to prove you control the origin, then add the route again to take it over.
+Already imported from the facilitator's Bazaar? Run `POST /merchant/verify` once to prove you own the origin, then add the route again to take it over.
 
 ## Bazaar and facilitator metadata
 
-The facilitator keeps its own directory, the Bazaar. It finds your endpoint after its first settled payment, or you can register it up front with `POST /discovery/register` (`payTo`, optional `network: "testnet"`, up to 25 public HTTPS endpoint URLs or `{ url, method }` entries). The facilitator fetches a live 402 to check the payee and network. Route metadata gives it `serviceName`, `iconUrl`, `description`, `tags` and the MIME type. `@market/merchant` maps your route `name` to `serviceName`. The Bazaar groups merchants by payout account. See the [Bazaar guide](https://hedera.007575.xyz/docs/bazaar).
+The facilitator keeps its own directory, the Bazaar. It finds your endpoint after its first settled payment, or you can register up front with `POST /discovery/register` (`payTo`, optional `network: "testnet"`, up to 25 public HTTPS URLs or `{ url, method }` entries). Your route metadata gives it `serviceName` (from your route `name`), `iconUrl`, `description`, `tags` and the MIME type. See the [Bazaar guide](https://hedera.007575.xyz/docs/bazaar).
 
-h402 imports every Hedera testnet USDC endpoint in the Bazaar as an unverified listing, at most once a minute (`BAZAAR_SYNC_SECONDS`). A listing that drops out of the Bazaar is disabled after it has been missing for 10 minutes. Your own verified listing always wins over an import of the same URL.
+h402 imports every Hedera testnet USDC endpoint in the Bazaar as an unverified listing, at most once a minute (`BAZAAR_SYNC_SECONDS`). A listing missing from the Bazaar for 10 minutes is disabled. Your verified listing always wins over an import of the same URL.
 
-## An ENS name for your listing
+## Keep it safe
 
-Every verified merchant gets a name under h402's parent on Sepolia that points to its payout account, so buyers can check where USDC goes and agents can pay it by name. Names are for always-on merchant endpoints only: a local endpoint shared from a laptop (see the MCP guide) is temporary, is not a merchant, and never gets a name or appears under one. Three steps, all with your merchant token (set `MARKET_URL` to the market, e.g. `https://api.h402.007575.xyz`):
-
-```bash
-pnpm merchant ens claim <merchant token> jokes        # optional: choose jokes.<parent>.eth
-HEDERA_KEY=<payout account ECDSA key> pnpm merchant ens consent <merchant token>   # make it Verified
-pnpm merchant ens <merchant token>                    # name, verified, next step
-```
-
-**Choosing the label (optional).** `POST /merchant/ens { "label": "jokes" }` reserves `jokes.<parent>.eth`, before or after verification, as long as your name does not exist yet. Labels are 3–32 lowercase letters, digits or hyphens, starting and ending with a letter or digit. A few are reserved (`report`, `supplier`, `h402`, `www`, `api`, … plus the operator's `ENS_RESERVED_LABELS`). A label already used in h402 or registered on chain is refused. Once the name is created it is fixed. Without a claim, the name is made from your service name.
-
-**Creation.** Once your listing passes verification, h402 gives your payout account the name, such as `jokes.<parent>.eth` (up to `ENS_SPAWN_DAILY_CAP`, default 5 new names a day). If the limit was reached, checking `GET /merchant/ens` retries and says why; the operator can also run `pnpm ens:spawn <listingId>`. The name shows next to your listing at once, marked **Unverified**. It lists only your own verified routes. When you verify another route, the name's records are refreshed to include it. Another merchant whose quote names the same payout account cannot add routes to your name.
-
-**Verification.** To make it **Verified**, your payout account signs ENSIP-28 consent that the name may list it. Run `pnpm merchant ens consent <token>` from your own machine. `MERCHANT_TOKEN=… HEDERA_KEY=… pnpm ens:consent` does the same against the hosted market. The key never leaves your machine, and h402 checks the signature before publishing it.
-
-| Request | Body | Auth |
-|---|---|---|
-| `GET /merchant/ens` | none | `Bearer <merchant token>`. Name, `verified`, `claimedLabel`, `nextStep`, `consentExpiresAt`, and the EIP-712 `typedData` to sign. |
-| `POST /merchant/ens` | `{ "label" }` | `Bearer <merchant token>`. Reserve a label before the name exists. |
-| `POST /merchant/ens/consent` | `{ "signature", "expiresAt" }` | `Bearer <merchant token>`. The signed `typedData`. |
-
-After that, agents can pay you by name (`call_service` with `service: "jokes.<parent>.eth"`), and your `/agents/<name>` page shows buyers how. `GET /merchant/ens` shows your name, whether it is verified, and the exact EIP-712 payload, if you prefer to sign with another wallet and `POST /merchant/ens/consent { signature, expiresAt }` yourself. Consent lasts 90 days. Run `pnpm ens:consent` again in the last 30 days to renew it, or at any time with `--renew`; `GET /merchant/ens` returns the current expiry as `consentExpiresAt`. A proof that would expire sooner than the published one is refused. The payout account needs an ECDSA key with an EVM alias. An ED25519 payout account gets no name, because it could never be verified.
-
-## Checking it worked
-
-Your route should appear in `GET /listings` and in `search_services`. Use your payout account to find payments on HashScan or on the facilitator's Bazaar pages. Never put merchant tokens or other credentials in listing text, prompts or metadata. Treat the payout account as public.
+Never put merchant tokens or other credentials in listing text, prompts or metadata. Treat your payout account as public.

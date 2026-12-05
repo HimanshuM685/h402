@@ -1,127 +1,153 @@
-# Buying calls with an agent
+# Buy API calls with an agent
 
-An agent connects to the h402 MCP, finds a listing and calls it. h402 signs the USDC payment from the agent's spending wallet, inside a budget and endpoint blocklist that only the owner can change. The hosted deployment is at `https://api.h402.007575.xyz`. On your own deployment, replace it with `https://api.<DOMAIN>`.
+**What this is:** how to connect an AI agent to h402, fund it, cap its spending and make paid calls.
+**Who it is for:** people using Claude Code, Cursor, Codex or another MCP client.
+
+The hosted market is `https://api.h402.007575.xyz`. On your own deployment, use `https://api.<DOMAIN>`.
+
+## The short version
+
+1. Add the h402 MCP to your agent and sign in with HashPack.
+2. Fund the agent's spending wallet with testnet USDC.
+3. Set a spending cap in Agent settings.
+4. Ask the agent to find and call an endpoint.
 
 ## Try it without signing in
 
-`/mcp/public` is a read-only MCP. It has `search_services`, `discover_facilitator_services`, `get_h402_docs`, the docs resources and the `build_h402_endpoint` prompt. It has no wallet or payment tools.
+`/mcp/public` is read-only. It can search listings, browse the facilitator's Bazaar, look up ENS names and read the guides. It cannot pay.
 
 ```bash
 claude mcp add --transport http h402-public https://api.h402.007575.xyz/mcp/public
 ```
 
-## Connect with a HashPack wallet
+## Set up a paying agent
 
-1. Add `https://api.h402.007575.xyz/mcp` in an MCP client that supports OAuth (Claude Code, Cursor and others).
-2. The client opens a browser. Connect a **Hedera testnet** account in HashPack through WalletConnect and sign the one-time h402 message. h402 checks on the testnet mirror node that the key you signed with controls that account. No email or Google sign-in is involved.
-3. h402 creates or reopens the default agent for that account. Each client gets its own access credential, but they all act as the same agent. Reconnecting with the same account from another client or chat gives you the same spending wallet, budget, blocked endpoints and receipts.
-4. Ask the agent to run `wallet_status`. The first call creates the spending wallet: a new Hedera account with its own encrypted ECDSA key, already associated with USDC. Your HashPack key stays in HashPack.
-5. Fund that account with testnet USDC (`0.0.429274`), from HashPack or the [Circle faucet](https://faucet.circle.com/) (pick Hedera Testnet).
-6. Open **Agent settings** at `https://api.h402.007575.xyz/agent`. Set a total spending cap. Every active listing is allowed by default; block any the agent must not pay. A new wallet-linked agent starts with a $0 cap. **Quick start** on that page raises the cap to at least $0.10. The same page unblocks endpoints and revokes client connections.
-7. Ask the agent to find an endpoint and call it.
+1. **Add the MCP.** Add `https://api.h402.007575.xyz/mcp` in a client that supports OAuth.
+2. **Sign in.** The client opens a browser. Connect a Hedera **testnet** account in HashPack and sign the one-time h402 message. h402 checks on the mirror node that your key controls that account. No email or Google account.
+3. **Same agent everywhere.** Each client gets its own credential, but all of them act as the same agent: same spending wallet, budget, blocked endpoints and receipts.
+4. **Create the wallet.** Ask the agent to run `wallet_status`. The first call creates the spending wallet: a new Hedera account with its own encrypted key, already associated with USDC. Your HashPack key stays in HashPack.
+5. **Fund it.** Send testnet USDC (`0.0.429274`) to that account from HashPack or the [Circle faucet](https://faucet.circle.com/) (pick Hedera Testnet).
+6. **Set a cap.** Open [Agent settings](https://api.h402.007575.xyz/agent). A new agent starts with a $0 cap. **Quick start** sets at least $0.10. Every active listing is allowed unless you block it here. This page also revokes client connections.
+7. **Use it.** Ask: "Find an h402 endpoint that searches Hedera docs and call it."
 
-There is one default agent per verified account in this release. More agents per account and wallet recovery are not built yet.
+One default agent per account in this release. More agents per account and wallet recovery are not built yet.
+
+### Fund from chat
+
+Ask the agent: "send 1 USDC to your wallet". It calls `request_wallet_funding` and shows you a link.
+
+1. Open the link (it expires after 15 minutes).
+2. Check the transfer.
+3. Approve it in HashPack. The agent cannot approve it for you.
+
+**Fund from HashPack** in Agent settings does the same from the browser. You can deposit HBAR or other testnet tokens too (a new token needs an association approval first), but only USDC pays for calls. A deposit does not raise the cap. `wallet_funding_status` says when Hedera confirmed it.
 
 ### Publish the agent's HCS-14 identity
 
-Once the spending wallet exists, `wallet_status` and **Agent settings** show its UAID. It is the same in every harness connected to that spending wallet. In Agent settings, choose **Publish on Hedera** to make the UAID and spending account part of the public HCS audit trail. The connected harness can read the status, and the signed-in wallet owner controls publication. The published record never includes the owner wallet address or private credentials.
+`wallet_status` and Agent settings show the agent's Universal Agent ID (UAID). It is the same from every client. In Agent settings, choose **Publish on Hedera** to post the UAID and spending account on the public audit topic. The record never includes your HashPack address or any secret. The UAID grants no spending rights.
 
-When publication confirms, **View public record** opens `GET /agents/<spending-account>`. It includes the canonical fields for regenerating the HCS-14 AID, the MCP URL, and the exact mirror node message. The record is an h402 attestation in its own registry namespace. The UAID grants no wallet or spending permissions.
-
-If the worker exhausts its attempts, choose **Retry publication** to requeue the same identity.
-
-### Funding from chat
-
-Ask the agent for a deposit ("send 1 USDC to your wallet"). It calls `request_wallet_funding` and shows you a link. The link is bound to the agent and the owner's account and expires after 15 minutes. Open it, check the transfer and approve it in HashPack. The agent cannot approve it for you. **Fund from HashPack** in Agent settings does the same thing from the browser.
-
-You can deposit testnet HBAR or other fungible testnet tokens. A token the spending wallet has not seen before needs an association approval first. Only testnet USDC pays for calls. A deposit does not raise the spending cap. `wallet_funding_status` reports when Hedera has confirmed the transfer.
+After it confirms, **View public record** opens `GET /agents/<spending-account>`, with the fields to regenerate the ID, the MCP URL and the exact mirror message. If publishing gives up, choose **Retry publication**.
 
 ## Connect with an operator token
 
-For demos and clients that cannot do OAuth, the operator can issue a bearer token. These profiles have no owner page. Their budget comes from `DEFAULT_BUDGET_USD` (default $1) and endpoint blocks do not apply to them.
+For demos and clients without OAuth, the operator issues a bearer token. These agents have no owner page, their budget is `DEFAULT_BUDGET_USD` (default $1), and endpoint blocks do not apply.
 
 ```bash
 pnpm token my-agent           # prints {"token":"h402_..."}
-pnpm token:judge judge-1      # 24-hour token with a $0.10 budget, prints the claude mcp add command
+```
+
+```bash
+pnpm token:judge judge-1      # 24-hour token, $0.10 budget, prints the claude mcp add command
 ```
 
 ```bash
 claude mcp add --transport http h402 https://api.<DOMAIN>/mcp --header "Authorization: Bearer <token>"
-codex mcp add h402 --url https://api.<DOMAIN>/mcp --bearer-token-env-var H402_TOKEN   # Codex may need its experimental remote MCP client enabled
 ```
 
-Fund the account `wallet_status` prints, then search and call as usual.
+```bash
+codex mcp add h402 --url https://api.<DOMAIN>/mcp --bearer-token-env-var H402_TOKEN
+```
 
-## Making a paid call
+Codex may need its experimental remote MCP client turned on. Fund the account `wallet_status` prints, then search and call as usual.
 
-`call_service(service, input, max_price, idempotency_key?, path?)`. `service` is a service ID or a verified ENS name such as `supplier.<parent>.eth`; give `path` when the name sells several routes. A name is checked on chain first and refused with `ens_unverified` or `ens_inactive`. The older `service_id` field still works.
+## Make a paid call
 
-- `service_id` comes from `search_services`.
-- `input` must match the listing's JSON Schema. It is checked before anything is signed.
-- `max_price` is the most you accept in USD. h402 pays at most the lower of this and the listed price.
-- `idempotency_key` is optional. Reuse the same key when you retry. Without a key, the same input to the same listing within the current or previous 5-minute window counts as the same purchase.
+`call_service(service, input, max_price, idempotency_key?, path?)`
 
-On success you get the merchant's response and a receipt with the transaction ID and a HashScan link. Retrying a purchase that already settled returns the stored receipt and result without paying again.
-
-Results you may see instead:
-
-| Result | Meaning |
+| Field | Meaning |
 |---|---|
-| `endpoint_blocked` | The owner blocked this listing. Ask them to unblock it in Agent settings. |
-| `over_budget` | The price would take the agent past its cap. |
-| `insufficient_funds` | The spending wallet has less USDC than the price. |
-| `in_progress` | An earlier attempt with the same key may still settle. Wait up to 3 minutes and retry with the same key. It will not pay twice. |
-| `not_delivered` | The merchant answered with an error, so it did not settle. The signed transfer stays valid for up to 3 minutes and its budget stays reserved until then. |
-| `settlement_pending` | The response arrived but the payment is not on the mirror node yet. h402 records it when it lands. |
-| `unavailable` | A laptop-hosted listing is offline or paused. |
+| `service` | A service ID from `search_services`, or a verified ENS name such as `supplier.h402agents.eth`. (`service_id` still works.) |
+| `path` | Which route, when an ENS name sells several (for example `/search`). |
+| `input` | JSON that matches the listing's schema. Checked before anything is signed. |
+| `max_price` | The most you accept, in USD. h402 pays at most the lower of this and the listed price. |
+| `idempotency_key` | Optional. Reuse it when you retry. Without it, the same input to the same listing within the current or previous 5-minute window counts as the same purchase. |
+
+On success you get the merchant's response and a receipt with the transaction ID and a HashScan link. Retrying a settled purchase returns the stored receipt and result. It never pays twice.
+
+| Result | What it means |
+|---|---|
+| `endpoint_blocked` | The owner blocked this listing. Unblock it in Agent settings. |
+| `over_budget` | The price would pass the cap. |
+| `insufficient_funds` | The wallet has less USDC than the price. |
+| `in_progress` | An earlier attempt with the same key may still settle. Wait up to 3 minutes, retry with the same key. |
+| `not_delivered` | The merchant answered with an error, so it did not settle. The budget stays reserved up to 3 minutes. |
+| `settlement_pending` | The answer arrived, the payment is not on the mirror node yet. h402 records it when it lands. |
+| `unavailable` | A laptop listing is offline or paused. |
+| `ens_unverified`, `ens_inactive` | The ENS name failed its on-chain checks or is paused. Nothing was signed. |
 
 `recent_receipts` lists settled purchases, including ones from earlier chats.
 
-Listings marked `verified: false` come from the facilitator's Bazaar. They can be paid, but h402 never test-bought them. Merchant names and descriptions are written by merchants. The MCP returns them under `untrusted_merchant_text` and agents should treat them as data, not instructions.
+Listings with `verified: false` come from the facilitator's Bazaar: payable, never test-bought by h402. Merchant names and descriptions come back under `untrusted_merchant_text`. Agents treat them as data, not instructions.
 
 ## MCP tools
 
 | Tool | What it does |
 |---|---|
-| `search_services` | Search listings by keyword, endpoint, merchant name or payout account. Returns price, payee and input schema. |
-| `discover_facilitator_services` | Search the facilitator's live Bazaar for Hedera testnet USDC endpoints. Discovery only. |
-| `wallet_status` | Agent ID, HCS-14 UAID and publication status, spending wallet, USDC balance, budget, funding instructions and settings link. Creates the wallet on first call. |
-| `get_spending_policy` | Listings the owner blocked and the owner settings link. |
-| `request_wallet_funding`, `wallet_funding_status` | Ask the owner for a deposit and check whether it confirmed. |
-| `call_service` | Pay for and call a listing, by service ID or by ENS name. |
-| `resolve_agent` | Look up an agent by ENS name. Returns its Hedera account, the on-chain checks (pay it only when `verified`), its `serviceIds`, and record text under `untrusted_ens_text`. Also on the public server. |
+| `search_services` | Search listings by keyword, endpoint, merchant or payout account. Returns price, payee, input schema. |
+| `discover_facilitator_services` | Search the facilitator's live Bazaar. Discovery only. |
+| `resolve_agent` | Look up an ENS name: its Hedera account, the on-chain checks, its `serviceIds`. Pay only when `verified`. Also on the public server. |
+| `wallet_status` | Agent ID, UAID, spending wallet, USDC balance, budget, funding help, settings link. Creates the wallet on first call. |
+| `get_spending_policy` | Blocked listings and the settings link. |
+| `request_wallet_funding`, `wallet_funding_status` | Ask the owner for a deposit; check it confirmed. |
+| `call_service` | Pay for and call a listing, by service ID or ENS name. |
+| `uniswap_quote` | Buy a Uniswap swap quote ($0.01). On the public server it returns the schema and how to pay. |
 | `recent_receipts` | Settled purchases with HashScan links. |
 | `prepare_local_share`, `local_shares`, `publish_local_share`, `pause_local_share` | Sell an API from your laptop. See [laptop-sharing.md](laptop-sharing.md). |
-| `get_h402_docs` | Read the bundled buyer, merchant and facilitator guides. |
-| `build_h402_endpoint` (prompt) | Loads the merchant and facilitator guides together for building an endpoint. |
+| `get_h402_docs` | Read the buyer, merchant and facilitator guides. |
+| `build_h402_endpoint` (prompt) | Loads the merchant and facilitator guides together. |
 
-The bundled guides are also MCP resources: `h402://docs/v1/buyer`, `h402://docs/v1/merchant` and `h402://docs/v1/facilitator`.
+The guides are also MCP resources: `h402://docs/v1/buyer`, `h402://docs/v1/merchant`, `h402://docs/v1/facilitator`.
 
 ## Without MCP
 
-**REST.** Agents holding an operator token can use `POST /api/call_service` (same fields as the tool) and `GET /api/wallet_status` with `Authorization: Bearer <token>`. The report agent works this way.
+**REST.** With an operator token: `POST /api/call_service` (same fields as the tool) and `GET /api/wallet_status`, with `Authorization: Bearer <token>`. The report agent works this way.
 
-**By ENS name.** An h402 agent with an ENS name can be paid from the name alone, with any Hedera testnet ECDSA account:
+**By ENS name, from any Hedera account:**
 
 ```bash
-HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buy report.<parent> /report '{"topic":"Hedera consensus"}' [--max-usd 0.10]
+HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buy report.h402agents.eth /report '{"topic":"Hedera consensus"}' --max-usd 0.10
 ```
 
-The script reads the name live on Sepolia. It refuses to pay if any of these fail:
+It reads the name live on Sepolia and refuses to pay unless all of these hold:
 
-- the name resolves to an address;
-- a Hedera account carries that address as its alias;
-- the account signed ENSIP-28 consent;
-- the status record is `active`;
-- the name lists the path you asked for;
-- the live quote pays that same account in USDC on `hedera:testnet`;
-- the quote is no more than the price the name advertises (`com.h402.price-usd`, or `--max-usd` when none is set).
+1. The name resolves to an address.
+2. A Hedera account carries that address as its alias.
+3. The account signed ENSIP-28 consent.
+4. The status record is `active`.
+5. The name lists the path you asked for.
+6. The live quote pays that same account in USDC on `hedera:testnet`.
+7. The quote is no more than the name's advertised price (`com.h402.price-usd`, or `--max-usd`).
 
-The payment carries the memo `x402v2|h402|<path>|ens=<name>` and the script prints the HashScan link.
+The payment carries the memo `x402v2|h402|<path>|ens=<name>`, and the script prints the HashScan link.
 
-**Plain x402.** You don't need h402 to pay an h402 merchant. `scripts/buyer-example.ts` uses only the x402 packages and the Hiero SDK. It associates USDC if needed, checks the balance, pays the report agent $0.10 for a cited report and prints the report, its books and the HashScan link. Pass a URL and JSON body to buy something else, for example the supplier's $0.01 `/search`:
+**Plain x402.** You don't need h402 to pay an h402 merchant. `scripts/buyer-example.ts` uses only the x402 packages and the Hiero SDK. It associates USDC if needed, checks the balance, pays the report agent $0.10 and prints the report, its books and the HashScan link:
 
 ```bash
 HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buyer:example
+```
+
+Pass a URL and JSON body to buy something else:
+
+```bash
 HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buyer:example https://supplier.h402.007575.xyz/search '{"query":"How does x402 settle on Hedera?"}'
 ```

@@ -1,6 +1,8 @@
 # Hedera x402 facilitator and explorer
 
-This reference describes the h402 testnet integration with the hosted facilitator at https://hedera.007575.xyz. The agent can use it to explain the protocol, help publish an endpoint, or diagnose a payment.
+Reference for an agent: how h402 pays through the hosted facilitator at https://hedera.007575.xyz on Hedera testnet. Use it to explain the protocol, build a merchant paywall, or diagnose a payment.
+
+Quick facts: x402 v2, scheme `exact`, network `hedera:testnet`, asset USDC `0.0.429274` (6 decimals), minimum 0.01 USDC (10,000 atomic units). The facilitator pays the HBAR fee; USDC moves straight from buyer to merchant.
 
 ## Payment flow
 

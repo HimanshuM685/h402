@@ -28,6 +28,12 @@ const ensClaim = `MARKET_URL=https://api.h402.007575.xyz pnpm merchant ens claim
 const ensConsent = `MARKET_URL=https://api.h402.007575.xyz HEDERA_KEY=<payout account ECDSA key> \\
   pnpm merchant ens consent <merchant token>`;
 const ensStatus = `MARKET_URL=https://api.h402.007575.xyz pnpm merchant ens <merchant token>`;
+const ensAgentPrompt = `Read the h402 merchant guide (get_h402_docs, topic "merchant").
+Then get my ENS name on h402 using my merchant token mt_... :
+1. Claim the label "jokes" if no name exists yet.
+2. Show me my name status and the next step.
+3. If the next step is consent, give me the exact command to run myself.
+Never ask for my private key.`;
 
 const listingExample = `marketRoutes({
   payTo: "0.0.1234",
@@ -93,15 +99,16 @@ export default function Docs() {
                 <li>Verify with <code>pnpm merchant verify &lt;merchant token&gt;</code>. The market checks the quote and completes a test purchase before making the route public. Re-submit and verify again when the listing metadata changes.</li>
               </ol>
               <CodeExample name="Merchant route configuration" code={listingExample} />
-              <p>Use the repository’s CLI to activate routes for h402 MCP payments. <a href="https://github.com/HimanshuM685/h402#setup">View CLI setup on GitHub</a></p>
+              <p>The <code>pnpm merchant</code> commands come from the h402 repository: clone it, run <code>pnpm install</code>, and set <code>MARKET_URL=https://api.h402.007575.xyz</code>. <a href="https://github.com/HimanshuM685/h402/blob/main/docs/selling.md">Full selling guide on GitHub</a></p>
             </section>
 
             <section id="ens" aria-labelledby="ens-heading">
               <h2 id="ens-heading">Get an ENS name</h2>
               <p>Every verified merchant gets a name such as <code>jokes.h402agents.eth</code> on Ethereum Sepolia. It points to your Hedera payout account, so buyers can check on chain where their USDC goes, and agents can pay you by name instead of a service ID.</p>
               <p>Names are for always-on merchant endpoints only. A local endpoint shared from a laptop is temporary and goes offline, so it is not a merchant and never gets an ENS name. Buyers use its service ID.</p>
+              <p><strong>Before you start:</strong> a verified listing (see <a href="#publish">above</a>), the merchant token it printed, and an ECDSA payout account. Then pick a path. Both end with you signing consent on your own machine; nobody else needs your key.</p>
+              <h3>Path A: do it yourself</h3>
               <ol>
-                <li><strong>Publish and verify an endpoint</strong> as shown <a href="#publish">above</a>. Keep the merchant token it prints.</li>
                 <li><strong>Optional: choose your label.</strong> Without a claim, the name is made from your service name when verification passes. To pick it yourself, claim it before or after verifying, as long as no name exists yet:
                   <CodeExample name="Claim a label" code={ensClaim} wrap />
                   Labels are 3–32 lowercase letters, digits or hyphens. Some, such as <code>report</code> and <code>supplier</code>, are reserved. Once a name is created it is fixed.
@@ -113,7 +120,16 @@ export default function Docs() {
                   <CodeExample name="Name status" code={ensStatus} wrap />
                 </li>
               </ol>
-              <p>Limits: the payout account must be an ECDSA Hedera account with an EVM alias, because ED25519 accounts cannot sign consent. h402 creates up to 5 new names a day, and if the limit is reached your name is retried the next time you check its status. Consent lasts 90 days. Run the consent command again in the last 30 days to renew it. Over HTTP: <code>GET</code> and <code>POST /merchant/ens</code>, and <code>POST /merchant/ens/consent</code>, all with <code>Bearer &lt;merchant token&gt;</code>. See <a href="https://github.com/HimanshuM685/h402/blob/main/docs/selling.md#an-ens-name-for-your-listing">the selling guide</a>.</p>
+              <h3>Path B: ask an AI agent</h3>
+              <ol>
+                <li><strong>Connect h402</strong> to Claude Code, Cursor or Codex. The read-only server is enough: <Link href="/docs/mcp">MCP setup guide</Link>.</li>
+                <li><strong>Paste this prompt</strong> with your token and label. The agent reads the merchant guide, claims the label, checks the status and tells you the next step.
+                  <CodeExample name="Prompt for your agent" code={ensAgentPrompt} wrap />
+                </li>
+                <li><strong>Run the consent command yourself</strong> when the agent gives it to you. Never paste your private key into the chat.</li>
+                <li><strong>Ask the agent to check again.</strong> It should report <code>verified: true</code>.</li>
+              </ol>
+              <p>Limits: the payout account must be an ECDSA Hedera account with an EVM alias, because ED25519 accounts cannot sign consent. h402 creates up to 5 new names a day, and if the limit is reached your name is retried the next time you check its status. Consent lasts 90 days. Run the consent command again in the last 30 days to renew it. Over HTTP: <code>GET</code> and <code>POST /merchant/ens</code>, and <code>POST /merchant/ens/consent</code>, all with <code>Bearer &lt;merchant token&gt;</code>. See <a href="https://github.com/HimanshuM685/h402/blob/main/docs/ens-names.md">the full ENS name guide</a>, including troubleshooting.</p>
             </section>
 
             <section id="protocol" aria-labelledby="protocol-heading">
