@@ -27,6 +27,8 @@ h402 is the public directory for paid Hedera APIs. The browser app lives in `app
 - [x] Show the hosted facilitator's Bazaar merchants and endpoints in the public marketplace.
 - [x] Open a dedicated profile from each merchant name and View endpoints button. Profiles show Bazaar branding when published, payout details, recent payments, and the merchant's endpoints.
 - [x] Add brief route and directory-view transitions with a reduced-motion fallback.
+- [x] Align the marketplace, merchant profiles, docs, MCP guide and agent settings with the hosted facilitator's design: true black, Inter headings with one italic Instrument Serif phrase, text actions with arrows, outlined status pills and monospace data. The landing hero is unchanged. The agent pages keep their strict CSP, so they use system fonts instead of web fonts.
+- [x] Shorten local share routes in tables, keeping the full URL in endpoint details. Checked at 1440 px and 375 px with no horizontal overflow.
 
 The production build and browser checks passed against a local catalog with three activated routes. The local run used a simulated facilitator and inference provider. Browser checks covered desktop and mobile layouts, search and filters, wallet copy, and the prism's 2D fallback.
 

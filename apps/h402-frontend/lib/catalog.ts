@@ -152,6 +152,11 @@ export function endpointTitle(listing: Listing) {
   return segment ? segment.replace(/[-_]+/g, " ").replace(/\b\w/g, character => character.toUpperCase()) : listing.merchant;
 }
 
+/** Table label for a route. Local share IDs are shortened; the details panel shows the full URL. */
+export function displayPath(listing: Listing) {
+  return endpointPath(listing).replace(/^\/share\/([0-9a-f]{8})-[0-9a-f-]{27}$/, "/share/$1…");
+}
+
 export function endpointPath(listing: Listing) {
   try {
     const url = new URL(listing.url);

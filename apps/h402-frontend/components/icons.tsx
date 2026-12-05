@@ -21,3 +21,15 @@ export function CopyIcon(props: IconProps) {
 export function CheckIcon(props: IconProps) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>;
 }
+
+export function ArrowIcon(props: IconProps) {
+  return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d="M3 8h10M9 4l4 4-4 4" /></svg>;
+}
+
+export function ExternalIcon(props: IconProps) {
+  return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d="M5 11 11 5M6 5h5v5" /></svg>;
+}
+
+export function SparkIcon(props: IconProps) {
+  return <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" {...props}><path d="M8 0c.4 4.2 3.8 7.6 8 8-4.2.4-7.6 3.8-8 8-.4-4.2-3.8-7.6-8-8 4.2-.4 7.6-3.8 8-8Z" /></svg>;
+}

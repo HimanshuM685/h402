@@ -9,7 +9,7 @@ const marketplace = escape(new URL("/marketplace", site).href);
 function page(title: string, body: string, content: string) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#151517"><title>${title} | h402</title>
+<meta name="theme-color" content="#000000"><title>${title} | h402</title>
 <link rel="stylesheet" href="/agent/assets/agent.css"><script src="/agent/assets/agent.js" type="module"></script></head>
 <body ${body}>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -18,7 +18,7 @@ function page(title: string, body: string, content: string) {
   <nav aria-label="Site"><a href="${marketplace}">Marketplace</a><a href="${docs}">MCP guide</a></nav>
 </div><span class="network">Hedera testnet</span></header>
 <main id="main">${content}</main>
-<footer class="site-footer"><span>h402</span><span>x402 payments on Hedera</span></footer>
+<footer class="site-footer"><span>h402</span><span>Paid APIs on Hedera. Buyers pay merchants directly in USDC through x402.</span></footer>
 </body></html>`;
 }
 

@@ -2,6 +2,8 @@ import { MerchantStatus, RefreshAvailability } from "../../../../../components/l
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLink, SiteFooter } from "../../../../../components/ui";
+import { SparkIcon } from "../../../../../components/icons";
 import { CopyButton } from "../../../../../components/copy-button";
 import { Endpoint } from "../../../../../components/endpoint";
 import { Header } from "../../../../../components/header";
@@ -59,7 +61,7 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
             <MerchantMark name={name} address={wallet} image={bazaar?.icon} large />
             <div className="merchant-profile-heading">
               <div>
-                <p className="network-label"><span />{networkLabel(networkId)}</p>
+                <p className="page-label"><SparkIcon width="12" height="12" />{networkLabel(networkId)} merchant</p>
                 <h1 id="merchant-title">{name}</h1>
                 <MerchantStatus states={endpoints.flatMap(l => l.local ? [l.local.status] : [])} total={endpoints.length} />
                 {bazaar?.description && <p className="directory-description">{bazaar.description}</p>}
@@ -68,8 +70,8 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
                 </div>
               </div>
               <div className="merchant-profile-links">
-                {website && <a className="button button-secondary" href={website} rel="noreferrer">Merchant website</a>}
-                {explorer && <a className="button button-secondary" href={explorer} rel="noreferrer">View wallet on HashScan</a>}
+                {website && <ArrowLink href={website} external>Merchant website</ArrowLink>}
+                {explorer && <ArrowLink href={explorer} external>Wallet on HashScan</ArrowLink>}
               </div>
             </div>
             <dl className="merchant-profile-stats" aria-label="Merchant activity">
@@ -105,7 +107,7 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
           </ul>
         </section>}
       </main>
-      <footer className="directory-footer"><Link href="/">h402</Link><span>x402 payments on Hedera</span></footer>
+      <SiteFooter />
     </div>
   );
 }

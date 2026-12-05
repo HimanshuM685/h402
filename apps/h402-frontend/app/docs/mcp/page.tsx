@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CodeExample } from "../../../components/code-example";
+import { ArrowLink, PageIntro, SiteFooter } from "../../../components/ui";
 import { CopyButton } from "../../../components/copy-button";
 import { Header } from "../../../components/header";
 
@@ -61,14 +62,10 @@ export default function McpDocs() {
         <nav className="docs-breadcrumb" aria-label="Breadcrumb">
           <Link href="/docs">Docs</Link><span aria-hidden="true">/</span><span aria-current="page">MCP setup</span>
         </nav>
-        <div className="directory-intro">
-          <div>
-            <p className="network-label"><span />Hedera testnet</p>
-            <h1>Connect your agent</h1>
-            <p className="directory-description">Use h402 from your AI client to find APIs, read the Hedera x402 docs, and pay for calls you’ve approved.</p>
-          </div>
-          <a className="button button-secondary" href={settings}>Open agent settings</a>
-        </div>
+        <PageIntro label="MCP setup" title={<>Connect <em>your agent.</em></>}
+          actions={<ArrowLink href={settings}>Open agent settings</ArrowLink>}>
+          Use h402 from your AI client to find APIs, read the Hedera x402 docs and pay for calls you’ve approved.
+        </PageIntro>
 
         <div className="docs-layout">
           <nav className="docs-toc" aria-label="On this page">
@@ -191,7 +188,7 @@ export default function McpDocs() {
           </article>
         </div>
       </main>
-      <footer className="directory-footer"><Link href="/">h402</Link><span>x402 payments on Hedera</span></footer>
+      <SiteFooter />
     </div>
   );
 }

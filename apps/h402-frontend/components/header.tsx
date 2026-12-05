@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { GitHubIcon } from "./icons";
 import { SearchShortcut } from "./search-shortcut";
+import { ArrowIcon } from "./icons";
 
 export function Header({ page }: { page: "home" | "marketplace" | "docs" }) {
   return (
@@ -18,6 +19,7 @@ export function Header({ page }: { page: "home" | "marketplace" | "docs" }) {
       </div>
       <div className="header-right">
         <SearchShortcut />
+        <Link className="header-cta" href="/docs/mcp">Connect agent<ArrowIcon width="14" height="14" /></Link>
         <a className="icon-button" href="https://github.com/HimanshuM685/h402" aria-label="h402 on GitHub">
           <GitHubIcon width="18" height="18" />
         </a>

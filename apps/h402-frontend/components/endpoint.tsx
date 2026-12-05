@@ -1,7 +1,7 @@
 import { LocalStatus } from "./local-status";
 import Link from "next/link";
 import { bazaarUrl } from "../lib/bazaar";
-import { endpointPath, endpointTitle, listingPrice, merchantProfileHref, networkLabel, offerLabel, walletExplorer, type Listing } from "../lib/catalog";
+import { displayPath, endpointTitle, listingPrice, merchantProfileHref, networkLabel, offerLabel, walletExplorer, type Listing } from "../lib/catalog";
 import { CopyButton } from "./copy-button";
 import { ChevronIcon } from "./icons";
 
@@ -17,9 +17,9 @@ export function Endpoint({ listing, showMerchant = true }: { listing: Listing; s
           <span className="endpoint-title">{name}</span>
           {local && <LocalStatus local={local} />}
           <span className="endpoint-description">{listing.description}</span>
-          <span className="mobile-route"><span className="method-tag">{listing.method}</span><code>{endpointPath(listing)}</code></span>
+          <span className="mobile-route"><span className="method-tag">{listing.method}</span><code title={listing.url}>{displayPath(listing)}</code></span>
         </div>
-        <div className="endpoint-route"><span className="method-tag">{listing.method}</span><code>{endpointPath(listing)}</code></div>
+        <div className="endpoint-route"><span className="method-tag">{listing.method}</span><code title={listing.url}>{displayPath(listing)}</code></div>
         {showMerchant && <div className="endpoint-merchant"><span>{listing.merchant}</span><code>{listing.payTo}</code></div>}
         <div className="endpoint-price">{listingPrice(listing)}</div>
         <ChevronIcon className="row-chevron" width="17" height="17" />

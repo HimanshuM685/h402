@@ -1,4 +1,5 @@
 import type { Activity } from "../lib/activity";
+import { ArrowLink } from "./ui";
 
 const time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const usd = (n: number) => `${n.toFixed(2)} USDC`;
@@ -8,7 +9,7 @@ export function LiveActivity({ activity }: { activity: Activity | null }) {
     <section className="live-activity" aria-labelledby="activity-heading">
       <div className="live-activity-head">
         <h2 id="activity-heading">Live activity</h2>
-        <a href="https://hedera.007575.xyz/logs" target="_blank" rel="noreferrer">Facilitator log</a>
+        <ArrowLink href="https://hedera.007575.xyz/logs" external>Facilitator log</ArrowLink>
       </div>
       {!activity ? <p className="catalog-source-note">Settlement log temporarily unavailable.</p> : <>
         <dl className="activity-totals">

@@ -9,6 +9,7 @@ import { CatalogFilterForm } from "../../components/catalog-filter-form";
 import { AuditTrail } from "../../components/audit-trail";
 import { getAudit } from "../../lib/audit";
 import { LiveActivity } from "../../components/live-activity";
+import { ArrowLink, PageIntro, SiteFooter } from "../../components/ui";
 import { getActivity } from "../../lib/activity";
 import { bazaarUrl, getBazaarCatalog } from "../../lib/bazaar";
 import {
@@ -42,7 +43,7 @@ function MerchantEntry({ merchant }: { merchant: Merchant }) {
       <div className="merchant-actions">
         {merchant.bazaar?.merchantWebsite && <a href={merchant.bazaar.merchantWebsite} className="merchant-explorer" rel="noreferrer">Website</a>}
         {explorer && <a href={explorer} target="_blank" rel="noreferrer" className="merchant-explorer">HashScan</a>}
-        <Link href={href} className="button button-secondary" aria-label={`View endpoints for ${merchant.name}`}>View endpoints</Link>
+        <ArrowLink href={href}><span className="sr-only">{merchant.name}: </span>View endpoints</ArrowLink>
       </div>
     </div>
   );
@@ -98,14 +99,11 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
       <Header page="marketplace" />
       {catalog.some(l => l.local) && <RefreshAvailability />}
       <main className="directory-main marketplace-main" id="main">
-        <div className="marketplace-intro">
-          <div>
-            <p className="network-label"><span />{catalog.some(listing => listing.network === "hedera:mainnet") ? "Hedera" : "Hedera testnet"}</p>
-            <h1>Marketplace</h1>
-            <p className="directory-description">Browse x402 endpoints and the wallets that receive payment.</p>
-          </div>
-          <a className="marketplace-source" href={bazaarUrl}>Facilitator Bazaar</a>
-        </div>
+        <PageIntro label={catalog.some(listing => listing.network === "hedera:mainnet") ? "h402 Marketplace" : "h402 Marketplace on Hedera testnet"}
+          title={<>Paid APIs your agent <em>can call today.</em></>}
+          actions={<ArrowLink href={bazaarUrl} external>Facilitator Bazaar</ArrowLink>}>
+          Every endpoint answers with a live x402 quote and pays the Hedera account shown. Search by endpoint, merchant or payout wallet.
+        </PageIntro>
 
         <AuditTrail audit={audit} />
 
@@ -145,7 +143,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
               </select>
               <ChevronIcon width="16" height="16" />
             </label>
-            <button className="button button-primary" type="submit">Search</button>
+            <button className="button button-outline" type="submit">Search</button>
           </CatalogFilterForm>
 
           <div className="catalog-results" key={view ?? "endpoints"}>
@@ -174,15 +172,15 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
               <div className="empty-state">
                 <h3>{!available ? "The catalog is temporarily unavailable" : filtered ? `No matching ${unit}s` : `No active ${unit}s yet`}</h3>
                 <p>{!available ? "Try loading the directory again." : filtered ? "Try another search or clear the filters." : "Published routes will appear here."}</p>
-                {!available && <a className="button button-secondary" href={catalogHref(filters)}>Retry</a>}
+                {!available && <ArrowLink href={catalogHref(filters)}>Load again</ArrowLink>}
               </div>
             )}
 
             {pages > 1 && (
               <nav className="pagination" aria-label="Catalog pages">
                 <span>Page {currentPage} of {pages}</span>
-                {currentPage > 1 && <Link className="button button-secondary" href={catalogHref({ ...filters, page: String(currentPage - 1) })}>Previous</Link>}
-                {currentPage < pages && <Link className="button button-secondary" href={catalogHref({ ...filters, page: String(currentPage + 1) })}>Next</Link>}
+                {currentPage > 1 && <Link className="button button-outline" href={catalogHref({ ...filters, page: String(currentPage - 1) })}>Previous</Link>}
+                {currentPage < pages && <Link className="button button-outline" href={catalogHref({ ...filters, page: String(currentPage + 1) })}>Next</Link>}
               </nav>
             )}
           </div>
@@ -190,7 +188,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
 
         <LiveActivity activity={activity} />
       </main>
-      <footer className="directory-footer"><Link href="/">h402</Link><span>x402 payments on Hedera</span></footer>
+      <SiteFooter />
     </div>
   );
 }

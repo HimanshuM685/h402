@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowLink, PageIntro, SiteFooter } from "../../components/ui";
 import { Header } from "../../components/header";
 import { CodeExample } from "../../components/code-example";
 import { QuickStart } from "../../components/quick-start";
@@ -45,17 +46,10 @@ export default function Docs() {
     <div className="directory">
       <Header page="docs" />
       <main className="directory-main docs-main" id="main">
-        <div className="directory-intro">
-          <div>
-            <p className="network-label"><span />Hedera testnet</p>
-            <h1>Docs</h1>
-            <p className="directory-description">Find paid APIs, understand their quotes, and list an endpoint on h402.</p>
-          </div>
-          <div className="docs-intro-actions">
-            <Link className="button button-secondary" href="/marketplace">Open marketplace</Link>
-            <Link className="button button-secondary" href="/docs/mcp">MCP quickstart</Link>
-          </div>
-        </div>
+        <PageIntro label="Documentation" title={<>Buy and sell APIs <em>with x402.</em></>}
+          actions={<><ArrowLink href="/marketplace">Open marketplace</ArrowLink><ArrowLink href="/docs/mcp">MCP quickstart</ArrowLink></>}>
+          Find paid APIs, read their quotes and list your own endpoint on h402.
+        </PageIntro>
 
         <div className="docs-layout">
           <nav className="docs-toc" aria-label="On this page">
@@ -108,7 +102,7 @@ export default function Docs() {
           </article>
         </div>
       </main>
-      <footer className="directory-footer"><Link href="/">h402</Link><span>x402 payments on Hedera</span></footer>
+      <SiteFooter />
     </div>
   );
 }
