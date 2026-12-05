@@ -133,7 +133,7 @@ function UseThisName({ agent: a }: { agent: AgentView }) {
   const paths = routePaths(a.records.context).filter(p => SAFE_PATH.test(p));
   const path = paths[0] ?? "/route";
   const pathArg = paths.length > 1 ? `, "path": ${JSON.stringify(path)}` : "";
-  const max = a.records.priceUsd && /^\d+(\.\d{1,6})?$/.test(a.records.priceUsd) ? a.records.priceUsd : "0.05";
+  const max = a.records.priceUsd && /^\d+(\.\d{1,6})?$/.test(a.records.priceUsd) ? a.records.priceUsd : "0.10";
   const why = blocker(a);
   return (
     <section className="merchant-profile-section" aria-labelledby="agent-use">

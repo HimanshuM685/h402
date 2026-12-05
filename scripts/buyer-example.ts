@@ -1,7 +1,8 @@
 // Minimal x402 buyer for teams not using MCP. Pays a route in testnet USDC from your own Hedera account.
 // Standalone: npm i @x402/core@2.33.0 @x402/hedera@2.33.0 @hiero-ledger/sdk@2.90.1
 // HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> npx tsx buyer-example.ts [url] [json body]
-// With no url it buys one $0.01 search from the live h402 supplier.
+// With no url it buys one $0.10 cited report from the h402 report agent. For a $0.01 search:
+//   pnpm buyer:example https://supplier.h402.007575.xyz/search '{"query":"How does x402 settle on Hedera?"}'
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { AccountId, Client, PrivateKey, TokenAssociateTransaction, TransactionId, TransferTransaction } from "@hiero-ledger/sdk";
@@ -14,7 +15,7 @@ const { HEDERA_ID, HEDERA_KEY } = process.env;
 if (!HEDERA_ID || !/^0\.0\.\d+$/.test(HEDERA_ID) || !HEDERA_KEY) fail(`Set HEDERA_ID (0.0.x) and HEDERA_KEY (ECDSA private key hex) for a Hedera testnet account.
 Get one free at https://portal.hedera.com. The first run associates it with testnet USDC; then fund it at https://faucet.circle.com (Hedera Testnet) and run again.
 Example: HEDERA_ID=0.0.1234 HEDERA_KEY=3030... pnpm buyer:example`);
-const [url = "https://supplier.h402.007575.xyz/search", body = JSON.stringify({ query: "How does x402 settle on Hedera?" })] = process.argv.slice(2);
+const [url = "https://report.h402.007575.xyz/report", body = JSON.stringify({ topic: "How does x402 settle on Hedera?" })] = process.argv.slice(2);
 let key: PrivateKey;
 try { key = PrivateKey.fromStringECDSA(HEDERA_KEY!); } catch { fail("HEDERA_KEY is not an ECDSA private key. The Hedera portal shows it as the HEX encoded private key."); }
 
@@ -55,6 +56,9 @@ if (balance < Number(amount)) fail(`Not enough testnet USDC. Fund ${HEDERA_ID} a
 const paid = await post(http.encodePaymentSignatureHeader(await http.createPaymentPayload(quote)));
 const text = await paid.text();
 if (!paid.ok) fail(`Payment failed (${paid.status}): ${text.slice(0, 300)}`);
+let books: unknown;
+try { books = JSON.parse(text).books; } catch { /* not JSON */ }
 console.log(text.slice(0, 1000));
+if (books) console.log(`\nBooks for this job: ${JSON.stringify(books)}`);
 const tx = http.getPaymentSettleResponse(h => paid.headers.get(h)).transaction;
 console.log(`\nSettled on Hedera: https://hashscan.io/testnet/transaction/${tx}`);
