@@ -17,7 +17,7 @@
     "report": "tsx --env-file=.env apps/report-agent/src/index.ts",
     "ledger": "tsx --env-file=.env scripts/ledger.ts",
     "corpus": "tsx scripts/build-corpus.ts",
-    "merchant": "tsx --env-file=.env scripts/merchant.ts",
+    "merchant": "tsx --env-file-if-exists=.env scripts/merchant.ts",
     "buyer:example": "tsx scripts/buyer-example.ts",
     "bootstrap": "tsx --env-file=.env scripts/bootstrap.ts",
     "ens:send": "tsx --env-file=.env scripts/ens-send.ts",

@@ -16,12 +16,18 @@ const toc = [
   ["mcp", "Connect an agent"],
   ["quote", "Read a payment quote"],
   ["publish", "Publish an endpoint"],
+  ["ens", "Get an ENS name"],
   ["protocol", "Protocol reference"],
 ];
 
 const quoteExample = `curl -i -X POST "$ENDPOINT_URL" \\
   -H 'Content-Type: application/json' \\
   -d '{}'`;
+
+const ensClaim = `MARKET_URL=https://api.h402.007575.xyz pnpm merchant ens claim <merchant token> jokes`;
+const ensConsent = `MARKET_URL=https://api.h402.007575.xyz HEDERA_KEY=<payout account ECDSA key> \\
+  pnpm merchant ens consent <merchant token>`;
+const ensStatus = `MARKET_URL=https://api.h402.007575.xyz pnpm merchant ens <merchant token>`;
 
 const listingExample = `marketRoutes({
   payTo: "0.0.1234",
@@ -88,6 +94,25 @@ export default function Docs() {
               </ol>
               <CodeExample name="Merchant route configuration" code={listingExample} />
               <p>Use the repository’s CLI to activate routes for h402 MCP payments. <a href="https://github.com/HimanshuM685/h402#setup">View CLI setup on GitHub</a></p>
+            </section>
+
+            <section id="ens" aria-labelledby="ens-heading">
+              <h2 id="ens-heading">Get an ENS name</h2>
+              <p>Every verified merchant gets a name such as <code>jokes.h402agents.eth</code> on Ethereum Sepolia. It points to your Hedera payout account, so buyers can check on chain where their USDC goes, and agents can pay you by name instead of a service ID.</p>
+              <ol>
+                <li><strong>Publish and verify an endpoint</strong> as shown <a href="#publish">above</a>. Keep the merchant token it prints.</li>
+                <li><strong>Optional: choose your label.</strong> Without a claim, the name is made from your service name when verification passes. To pick it yourself, claim it before or after verifying, as long as no name exists yet:
+                  <CodeExample name="Claim a label" code={ensClaim} wrap />
+                  Labels are 3–32 lowercase letters, digits or hyphens. Some, such as <code>report</code> and <code>supplier</code>, are reserved. Once a name is created it is fixed.
+                </li>
+                <li><strong>Sign consent with your payout key.</strong> This proves the payout account agrees to be listed under the name, and turns it <strong>Verified</strong>. The script signs on your machine. The key is never sent, and h402 checks the signature before publishing it on chain.
+                  <CodeExample name="Make the name Verified" code={ensConsent} wrap />
+                </li>
+                <li><strong>Check the result.</strong> Your listing shows the name with a ✓, its page at <code>/agents/&lt;name&gt;</code> shows buyers how to call you, and an agent can run <code>call_service</code> with <code>service: &quot;jokes.h402agents.eth&quot;</code>.
+                  <CodeExample name="Name status" code={ensStatus} wrap />
+                </li>
+              </ol>
+              <p>Limits: the payout account must be an ECDSA Hedera account with an EVM alias, because ED25519 accounts cannot sign consent. h402 creates up to 5 new names a day, and if the limit is reached your name is retried the next time you check its status. Consent lasts 90 days. Run the consent command again in the last 30 days to renew it. Over HTTP: <code>GET</code> and <code>POST /merchant/ens</code>, and <code>POST /merchant/ens/consent</code>, all with <code>Bearer &lt;merchant token&gt;</code>. See <a href="https://github.com/HimanshuM685/h402/blob/main/docs/selling.md#an-ens-name-for-your-listing">the selling guide</a>.</p>
             </section>
 
             <section id="protocol" aria-labelledby="protocol-heading">
