@@ -375,8 +375,7 @@ meter::-moz-meter-bar { background: var(--accent); }
 }
 .records .record-actions > a, .records .record-actions > button { white-space: nowrap; }
 .records .empty { color: var(--muted); font-size: .875rem; padding: 8px 0; border: 0; }
-.approved { color: var(--good); }
-.stale { color: var(--caution); }
+.blocked { color: var(--error); }
 
 .share-records li { padding: 18px 0; align-items: start; }
 .share-records li:target { border-left: 2px solid var(--accent); padding-left: 14px; }

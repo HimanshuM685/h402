@@ -20,7 +20,7 @@ import { agentReceipts, callService, profileByToken, walletIssuer, walletStatus,
 
 const topics = ["buyer", "merchant", "facilitator"] as const;
 const docs = {
-  buyer: "Connect, fund an agent, approve an endpoint, make a paid call, and read the receipt.",
+  buyer: "Connect, fund an agent, block any endpoint you do not want, make a paid call, and read the receipt.",
   merchant: "Build a Hedera x402 endpoint and activate its listing in h402.",
   facilitator: "Hedera x402 protocol values, facilitator API routes, Bazaar, mirror node, and HashScan.",
 };
@@ -163,15 +163,14 @@ function registerWalletTools(s: McpServer, profile: Profile) {
   }));
 
   s.registerTool("get_spending_policy", {
-    description: "Read approved endpoint versions and the owner settings link. The owner can change approvals and the cap in the browser.",
+    description: "Read the endpoints the owner blocked and the settings link. Every other active endpoint is allowed. The owner can block endpoints and change the cap in the browser.",
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, safe(async () => {
     if (profile.issuer !== walletIssuer) return { approvalMode: "operator-managed demo profile" };
-    const approved = await sql`SELECT l.id::text AS "serviceId", l.display_name AS name, l.url, l.method, l.pay_to AS "payTo",
-      a.version, l.status = 'active' AND l.version = a.version AS current
-      FROM approved_listings a JOIN listings l ON l.id = a.listing_id WHERE profile_id = ${profile.id} ORDER BY l.id`;
-    return { approvalMode: "owner-verified endpoint version", approved, settingsUrl: agentUrl };
+    const blocked = await sql`SELECT l.id::text AS "serviceId", l.display_name AS name, l.url, l.method, l.pay_to AS "payTo"
+      FROM blocked_listings b JOIN listings l ON l.id = b.listing_id WHERE b.profile_id = ${profile.id} ORDER BY l.id`;
+    return { approvalMode: "all endpoints allowed unless the owner blocks them", blocked, settingsUrl: agentUrl };
   }));
 
   s.registerTool("recent_receipts", {

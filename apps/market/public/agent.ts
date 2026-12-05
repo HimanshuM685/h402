@@ -168,7 +168,7 @@ type Settings = {
   wallet: { agentId: string; accountId: string | null; balanceUsd: number | null; hashscan: string | null;
     identity: Awaited<ReturnType<typeof identityStatus>> | null;
     budget: { limitUsd: number; remainingUsd: number; spentUsd: number; reservedUsd: number } };
-  approved: { id: string; version: number; name: string | null; url: string; method: string; current: boolean }[];
+  blocked: { id: string; name: string | null; url: string; method: string }[];
   receipts: { serviceId: string; receipt: { amountUsd: number; transactionId: string } }[];
   connections: { id: string; name: string | null; callback: string; connectedAt: string }[];
 };
@@ -311,30 +311,32 @@ function action(label: string, title: string, onClick: () => Promise<void>) {
   return button;
 }
 
-function markApproval(current: boolean) {
+function markBlocked() {
   const label = document.createElement("span");
-  label.className = current ? "approved" : "stale";
-  label.textContent = current ? "Approved" : "Needs review";
+  label.className = "blocked";
+  label.textContent = "Blocked";
   return label;
+}
+
+function blockAction(id: string, title: string, blocked: boolean) {
+  return action(blocked ? "Block" : "Unblock", title, async () => {
+    await request("/agent/block", { id, blocked });
+    await showSettings();
+    renderServices();
+    feedback(blocked ? `${title} blocked.` : `${title} unblocked.`, "success");
+  });
 }
 
 function renderServices() {
   if (!listings) { setList("services", [], "Loading marketplace endpoints…"); return; }
   setList("services", listings.map(listing => {
     const title = listing.name ?? `Endpoint ${listing.serviceId}`;
-    const approval = settings.approved.find(entry => entry.id === listing.serviceId);
+    const blocked = settings.blocked.some(entry => entry.id === listing.serviceId);
     const { item, actions } = record(title,
       `${listing.merchant} · ${money(listing.priceUsd)} per call · Pays ${listing.payTo}${listing.verified === false ? " · Unverified: from the facilitator Bazaar, not test-bought by h402" : ""}`,
       `${listing.method} ${listing.url}`);
-    if (approval?.current && approval.version === listing.version) {
-      actions.append(markApproval(true));
-    } else {
-      actions.append(action(approval ? "Reapprove" : "Approve", title, async () => {
-        await request("/agent/approval", { id: listing.serviceId, version: listing.version, approved: true });
-        await showSettings();
-        feedback(`${title} approved.`, "success");
-      }));
-    }
+    if (blocked) actions.append(markBlocked());
+    actions.append(blockAction(listing.serviceId, title, !blocked));
     return item;
   }), "No listings found. Try a different search.");
 }
@@ -369,7 +371,7 @@ function renderIdentity(identity: Settings["wallet"]["identity"]) {
 
 async function showSettings(resetBudget = false) {
   settings = await request<Settings>("/agent/settings");
-  const { wallet, approved, receipts, connections } = settings;
+  const { wallet, blocked, receipts, connections } = settings;
   if (earningsAccount !== undefined && earningsAccount !== wallet.accountId) void showEarnings(); // wallet created or changed
   earningsAccount = wallet.accountId;
   select("wallet").replaceChildren(
@@ -396,17 +398,13 @@ async function showSettings(resetBudget = false) {
   const field = budgetField();
   field.min = String(Math.round(meter.value * 1_000_000) / 1_000_000);
   if (resetBudget) field.value = String(budget.limitUsd);
-  select("approval-count").textContent = `${approved.filter(entry => entry.current).length} approved`;
-  setList("approved", approved.map(entry => {
+  select("blocked-count").textContent = `${blocked.length} blocked`;
+  setList("blocked", blocked.map(entry => {
     const title = entry.name ?? `Endpoint ${entry.id}`;
-    const { item, actions } = record(title, `Version ${entry.version}`, `${entry.method} ${entry.url}`);
-    actions.append(markApproval(entry.current), action("Remove", title, async () => {
-      await request("/agent/approval", { id: entry.id, version: entry.version, approved: false });
-      await showSettings();
-      feedback(`Approval removed for ${title}.`, "success");
-    }));
+    const { item, actions } = record(title, `${entry.method} ${entry.url}`);
+    actions.append(markBlocked(), blockAction(entry.id, title, false));
     return item;
-  }), "No endpoint approvals yet. Search the marketplace below to add one.");
+  }), "No blocked endpoints. Every marketplace endpoint is allowed.");
   setList("clients", connections.map(connection => {
     const title = connection.name ?? "MCP client";
     const { item, actions } = record(title, `${new URL(connection.callback).host} · Connected ${new Date(connection.connectedAt).toLocaleDateString()}`);
@@ -664,10 +662,10 @@ if ("dashboard" in document.body.dataset) {
   };
   const quickstart = select<HTMLButtonElement>("quickstart");
   quickstart.onclick = () => void run(async () => {
-    const { approved } = await request<{ approved: string[] }>("/agent/quickstart", {});
+    await request("/agent/quickstart", {});
     await showSettings(true);
     await showServices("");
-    feedback(`Budget is at least $0.10 and ${approved.length} h402 endpoints are approved.`, "success");
+    feedback("Budget is at least $0.10. Every endpoint is allowed unless you block it.", "success");
   }, quickstart);
   select<HTMLFormElement>("service-search").onsubmit = event => {
     event.preventDefault();

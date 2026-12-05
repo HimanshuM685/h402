@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { renderDashboard } from "./agent-page.ts";
-import { approveBuiltIns, toAtomic, toUsd } from "./catalog.ts";
+import { toAtomic, toUsd } from "./catalog.ts";
 import { agentEarnings } from "./earnings.ts";
 import { fundingSchema, fundingStatus, prepareFunding, requestFunding } from "./funding.ts";
 import { identityTopic, publishIdentity } from "./identity.ts";
@@ -17,8 +17,7 @@ const budgetInput = z.object({
 });
 const listingInput = z.object({
   id: z.string().regex(/^[1-9]\d{0,18}$/).refine(id => BigInt(id) <= 9223372036854775807n),
-  version: z.number().int().min(0).max(2147483647),
-  approved: z.boolean(),
+  blocked: z.boolean(),
 });
 
 function fundingRoute(handler: (req: express.Request, profile: Profile) => Promise<unknown>): express.RequestHandler {
@@ -52,12 +51,11 @@ export function mountAgentPages(app: express.Express) {
   app.get("/agent/settings", async (req, res) => {
     const profile = await ownerProfile(req);
     if (!profile) { res.status(401).json({ error: "Sign in again to open agent settings." }); return; }
-    const [wallet, approved, connections, receipts] = await Promise.all([
+    const [wallet, blocked, connections, receipts] = await Promise.all([
       walletStatus(profile, false),
-      sql`SELECT l.id::text, a.version, l.display_name AS name, l.url, l.method,
-        l.status = 'active' AND a.version = l.version AS current
-        FROM approved_listings a JOIN listings l ON l.id = a.listing_id
-        WHERE a.profile_id = ${profile.id} ORDER BY l.id`,
+      sql`SELECT l.id::text, l.display_name AS name, l.url, l.method
+        FROM blocked_listings b JOIN listings l ON l.id = b.listing_id
+        WHERE b.profile_id = ${profile.id} ORDER BY l.id`,
       sql`SELECT g.id, c.metadata->>'client_name' AS name, g.created_at AS "connectedAt",
         c.metadata->'redirect_uris'->>0 AS callback
         FROM mcp_oauth_grants g JOIN mcp_oauth_clients c ON c.id = g.client_id
@@ -65,7 +63,7 @@ export function mountAgentPages(app: express.Express) {
         ORDER BY g.created_at DESC`,
       agentReceipts(profile, 10),
     ]);
-    res.json({ wallet, approved, connections, receipts });
+    res.json({ wallet, blocked, connections, receipts });
   });
   app.post("/agent/wallet", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);
@@ -116,34 +114,33 @@ export function mountAgentPages(app: express.Express) {
     if (!row) { res.status(409).json({ error: "The cap cannot be below the amount already spent or reserved." }); return; }
     res.json({ limitUsd: toUsd(row.limit_atomic) });
   });
-  // One click for a first try: raise the cap to $0.10 if it is lower and approve h402's own endpoints.
+  // One click for a first try: raise the cap to $0.10 if it is lower. Endpoints are allowed unless blocked.
   app.post("/agent/quickstart", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);
     if (!profile) { res.status(401).json({ error: "Sign in again to use quick start." }); return; }
     await sql`UPDATE budgets SET limit_atomic = GREATEST(limit_atomic, ${toAtomic(0.10).toString()}) WHERE profile_id = ${profile.id}`;
-    res.json({ approved: await approveBuiltIns(profile.id) });
+    res.json({ ok: true });
   });
-  app.post("/agent/approval", sameOrigin, async (req, res) => {
+  app.post("/agent/block", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);
-    if (!profile) { res.status(401).json({ error: "Sign in again to manage approved endpoints." }); return; }
+    if (!profile) { res.status(401).json({ error: "Sign in again to manage blocked endpoints." }); return; }
     const input = listingInput.safeParse(req.body);
     if (!input.success) { res.status(400).json({ error: "Choose a marketplace endpoint." }); return; }
-    const { id, version, approved } = input.data;
+    const { id, blocked } = input.data;
     const saved = await sql.begin(async tx => {
       // The signer takes the same lock before reserving or sending a payment.
       await tx`SELECT 1 FROM budgets WHERE profile_id = ${profile.id} FOR UPDATE`;
-      if (!approved) {
-        await tx`DELETE FROM approved_listings WHERE profile_id = ${profile.id} AND listing_id = ${id}`;
+      if (!blocked) {
+        await tx`DELETE FROM blocked_listings WHERE profile_id = ${profile.id} AND listing_id = ${id}`;
         return true;
       }
-      const [row] = await tx`SELECT id FROM listings WHERE id = ${id} AND version = ${version} AND status = 'active' FOR SHARE`;
+      const [row] = await tx`SELECT id FROM listings WHERE id = ${id}`;
       if (!row) return false;
-      await tx`INSERT INTO approved_listings (profile_id, listing_id, version) VALUES (${profile.id}, ${id}, ${version})
-        ON CONFLICT (profile_id, listing_id) DO UPDATE SET version = excluded.version`;
+      await tx`INSERT INTO blocked_listings (profile_id, listing_id) VALUES (${profile.id}, ${id}) ON CONFLICT DO NOTHING`;
       return true;
     });
-    if (!saved) { res.status(409).json({ error: "This listing changed. Search for it again before approving." }); return; }
-    res.json({ approved });
+    if (!saved) { res.status(404).json({ error: "This listing no longer exists." }); return; }
+    res.json({ blocked });
   });
   app.post("/agent/revoke", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);

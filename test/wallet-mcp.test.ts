@@ -232,11 +232,13 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       VALUES (${merchant.id}, 'POST', ${"https://merchant.test/" + account}, 10000, '0.0.9001', 'active') RETURNING id`;
     const serviceId = String(listing.id);
     const call = () => toolJson(firstClient, "call_service", { service_id: serviceId, input: {}, max_price: 0.01 });
-    expect(await call()).toMatchObject({ error: "approval_required" });
-    expect((await post("/agent/approval", { id: serviceId, version: 0, approved: true }, first.ownerCookie)).status).toBe(200);
-    expect(await toolJson(firstClient, "get_spending_policy")).toMatchObject({ approved: [{ serviceId, current: true }] });
-    await sql`UPDATE listings SET version = 1 WHERE id = ${listing.id}`;
-    expect(await call()).toMatchObject({ error: "approval_required" });
+    expect(await toolJson(firstClient, "get_spending_policy")).toMatchObject({ blocked: [] });
+    expect((await post("/agent/block", { id: serviceId, blocked: true })).status).toBe(401);
+    expect((await post("/agent/block", { id: serviceId, blocked: true }, first.ownerCookie)).status).toBe(200);
+    expect(await toolJson(firstClient, "get_spending_policy")).toMatchObject({ blocked: [{ serviceId }] });
+    expect(await call()).toMatchObject({ error: "endpoint_blocked" });
+    expect((await post("/agent/block", { id: serviceId, blocked: false }, first.ownerCookie)).status).toBe(200);
+    expect(await toolJson(firstClient, "get_spending_policy")).toMatchObject({ blocked: [] });
 
     await sql`INSERT INTO purchases (id, profile_id, listing_id, amount, state, receipt)
       VALUES (${"receipt-" + account}, ${profile.profile_id}, ${listing.id}, 10000, 'settled',

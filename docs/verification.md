@@ -51,9 +51,11 @@ To check one yourself, open the receipt's `hashscanUrl` or query `https://testne
 
 ## The report agent's books
 
-For a wallet-connected agent, open **Agent settings → Agent earnings**. It reads confirmed USDC transfers from the mirror node and looks for the exact-payment pattern from known facilitator fee payers. Sales from configured test, owner, and team accounts appear separately. Sales from buyers labeled `outside` in `counterparties` have their own subtotal. Use the agent's spending account as the seller payout address to see both sides of the activity.
+For a wallet-connected agent, open **Agent settings → Agent earnings**. It reads confirmed USDC transfers from the mirror node. An x402 settlement is an exact two-party USDC transfer whose fee payer is listed by a known facilitator. Sales from the owner's wallet, the built-in accounts (`OPERATOR_ID`, `TESTBUYER_ID`, `REPORT_ID`, `SUPPLIER_ID`), `OWN_ACCOUNTS` and `counterparties` labelled `ours` are test and team sales and have their own subtotal. So do sales from buyers labelled `outside`. Every other buyer, including `subsidy_funded` ones, is a normal sale. Use the agent's spending account as the seller payout address to see both sides of the activity.
 
-The dashboard shows the last seven days, up to 300 Hedera transactions. Counts are settled x402 calls sold (excluding known team and test sales) and bought. x402 P&L subtracts supplier payments from sales. Funding transfers are separate. Margin after recorded costs also subtracts entries in `agent_costs`. Set `HBAR_USD` to convert wallet-paid network fees for that figure. The dashboard shows the actual fee in HBAR. Partial history omits both calculations.
+The dashboard shows the last seven days, up to the transaction limit the server reports (300). It counts settled x402 calls sold, test and team calls sold, and calls bought. x402 P&L is all settled sales, including test and team sales, minus supplier payments. Supplier payments serve test jobs too, so leaving that revenue out would show a loss on profitable work. Funding transfers are separate. Margin after recorded costs also subtracts entries in `agent_costs` and the HBAR fees the wallet paid, converted at `HBAR_USD`. If that is unset, the page uses 0.2 and says it is an assumption.
+
+History is partial only when there are more transactions after the limit. A partial window shows no P&L or margin. If a facilitator could not be reached, or a payment has the x402 shape but a fee payer no facilitator lists (for example, after a fee payer rotation), the page says so in a note and counts the payment as an other transfer. Results are cached for 15 seconds per account.
 
 The report agent (`apps/report-agent`) is a package agent: it sells `/report` for `REPORT_PRICE_USD` (default **$0.10**), buys tinyx402 search + fetch (and browser only if fetch fails or looks like a JS shell) from its own earnings, then writes a cited brief with an LLM. Per-job input spend is capped at `min(REPORT_SUPPLY_MAX_USD?, price − inference reserve)` so books stay profitable by default. Job P&amp;L is at `GET /books` (market and report-agent).
 
@@ -65,11 +67,23 @@ The ledger covers the last 3 days by default. It turns every on-chain USDC movem
 
 | Line | Source | Definition |
 |---|---|---|
-| Revenue (outside) | mirror node | x402 settlements paid **to** the agent account by counterparties labelled `outside` |
-| Revenue (ours) | mirror node | the same, from our own accounts (test buyer, demo buyer). Not counted toward the prize claim |
+| Revenue (outside) | mirror node | x402 settlements paid **to** the agent account by counterparties labelled `outside`. A settlement is an exact two-party USDC transfer whose fee payer a known facilitator lists |
+| Revenue (ours) | mirror node | the same, from our own accounts: the built-in env accounts, `OWN_ACCOUNTS`, and `counterparties` labelled `ours`. Not counted toward the prize claim |
 | Supplier payments | mirror node + DB | x402 payments **from** the agent account. Each must match a settled DB purchase, and every DB purchase must match one of these |
 | Inference | `agent_costs` | OpenRouter `usage.cost` per call. Off-chain estimate; the provider is not paid on-chain |
-| Fees | mirror node | HBAR fees paid by the agent account, at an assumed `HBAR_USD` (default 0.2). x402 settlement fees are paid by the facilitator, so they are 0 for the agent |
+| Fees | mirror node | HBAR fees paid by the agent account, at `HBAR_USD` (assumed 0.2 if unset; `fees_note` says which). x402 settlement fees are paid by the facilitator, so they are 0 for the agent |
 | Subsidies | mirror node | USDC/HBAR we transferred in directly. Shown separately; never counted as revenue |
 
 Net margin = revenue − supplier − inference − fees, reported both with and without our own revenue.
+
+The ledger and the Agent earnings page classify transfers with the same code (`packages/shared/src/usdc-moves.ts`), so they agree for the same account and window. The ledger prints a warning when a facilitator was unreachable, or when x402-shaped transfers had an unknown fee payer and were left out of revenue and supplier payments.
+
+## ENS agent names
+
+To check a published name (see the README's "ENS agent names" section):
+
+- `https://h402.007575.xyz/agents/report.<parent>` shows each check: resolves on Sepolia, alias found on the mirror node, consent valid, ERC-8004 link, pays in USDC on Hedera testnet, status.
+- `curl https://api.h402.007575.xyz/ens/agent?name=report.<parent>` returns the same as JSON. `verified: true` needs the forward, mirror and consent checks.
+- `https://sepolia.app.ens.domains/report.<parent>` shows the raw records.
+- `scripts/ens-set-status.ts report --try-context` shows the agent's own key failing to edit `agent-context`, while `report paused` succeeds.
+- A purchase made with `pnpm buy report.<parent> …` shows the memo `x402v2|h402|/report|ens=report.<parent>` on HashScan.

@@ -15,6 +15,7 @@ Everything runs on Hedera testnet. The design below is fine for test money. Read
 
 - Agent spending keys are encrypted with AES-256-GCM using `MASTER_KEY` from the environment and stored in Postgres. Back up `MASTER_KEY`: without it the keys cannot be decrypted. For real funds, use a managed KMS and an isolated signer, or look at Hedera's non-custodial [Agent Accounts](https://hedera.com/blog/introducing-hedera-agent-accounts/).
 - The signer checks the approved listing version, the budget and the live quote, and decodes the signed transfer before it sends anything ([payments.md](payments.md)). A transaction that was already submitted can still settle after the owner revokes an approval.
+- `ENS_OPERATOR_KEY` is a Sepolia-only key read from the environment, used by the market and the `ens:*` scripts. It is never printed or stored. Each agent's own EVM alias can edit only `com.h402.status` and `com.h402.price-usd` on its resolver (ENSv2 Enhanced Access Control), so a leaked agent key cannot redirect payments.
 - Each new spending wallet costs the operator HBAR. New wallets for wallet sign-ins are capped at `MAX_NEW_WALLETS_PER_HOUR` (20) and `MAX_NEW_WALLETS_PER_DAY` (100), and the sign-in and wallet pages are rate limited per IP.
 - Outside merchants can register freely and are paid by the operator's test buyer. Each verify pays again, so the daily total (`TEST_PURCHASE_DAILY_CAP_USD`) is what bounds that spend. Each single test purchase is capped by `TEST_PURCHASE_MAX_USD`, and `MERCHANT_ALLOWLIST` can restrict test purchases to named origins. A test purchase stays counted even when the merchant fails it, because the merchant may still hold a signed transfer it can settle.
 
@@ -23,6 +24,7 @@ Everything runs on Hedera testnet. The design below is fine for test money. Read
 - Registration and verification only accept HTTPS origins whose DNS addresses are all public, follow no redirects and are limited per IP, because they make the market fetch a URL someone else chose. The address is checked before the fetch, not pinned, so a DNS rebind in between is still possible.
 - Bazaar imports are restricted to public HTTPS hostnames. The check is by hostname only: a public name that resolves to a private IP would still pass.
 - Merchant names and descriptions are untrusted. The MCP returns them under `untrusted_merchant_text` and tells agents to treat them as data.
+- ENS record text (for example `agent-context`) is written by the name's owner. `resolve_agent` returns it under `untrusted_ens_text`. h402 never trusts its own database for ENS identity: each name is resolved on Sepolia and checked against the mirror node. Results are cached for 60 seconds (30 seconds after a failure). `pnpm buy` bypasses that cache. The `/ens` routes are limited to 120 requests per minute per IP.
 
 ## Deployment
 
@@ -37,4 +39,6 @@ Everything runs on Hedera testnet. The design below is fine for test money. Read
 - Custodial keys sit in Postgres, encrypted with a key from the environment. The hosted design calls for a managed KMS and an isolated signer.
 - Bazaar listings (`verified: false`) are payable without an h402 test purchase. Wallet-linked agents still need the owner to approve them, and every purchase still checks the live payee and price.
 - One default agent per wallet account. No wallet recovery yet.
+- ENSIP-28 consent proofs expire after 90 days. Re-run `scripts/ens-setup.ts` before then, or the name stops verifying.
+- Hedera has no CAIP-350 profile, so ENS records name Hedera testnet by its EVM chain, `eip155:296`.
 - Testnet only.

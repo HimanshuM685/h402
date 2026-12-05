@@ -79,7 +79,7 @@ export function renderDashboard(projectId: string) {
   <div>
     <p class="page-label">Agent settings</p>
     <h1>Your agent</h1>
-    <p class="lede">Budget, approved endpoints, and the spending wallet your MCP client pays from.</p>
+    <p class="lede">Budget, blocked endpoints, and the spending wallet your MCP client pays from.</p>
   </div>
   <button id="sign-out" type="button">Sign out</button>
 </header>
@@ -140,7 +140,7 @@ export function renderDashboard(projectId: string) {
   <form id="budget" class="controls budget-controls">
     <label>Total cap in testnet USDC<input name="limit" type="number" min="0" max="1000" step="0.000001" inputmode="decimal" required disabled></label>
     <button class="primary" type="submit" disabled>Save budget</button>
-    <button id="quickstart" type="button" disabled>Quick start ($0.10 + h402 endpoints)</button>
+    <button id="quickstart" type="button" disabled>Quick start: $0.10 cap</button>
   </form>
 </section>
 
@@ -192,9 +192,9 @@ export function renderDashboard(projectId: string) {
 </section>
 
 <section class="stack-section" id="endpoints" aria-labelledby="endpoints-title">
-  <div class="section-heading"><h2 id="endpoints-title">Endpoints</h2><span id="approval-count" class="muted"></span></div>
-  <p>Approve individual API routes. If a listing changes, review its new terms before approving it again.</p>
-  <ul class="records" id="approved" aria-label="Approved endpoints"></ul>
+  <div class="section-heading"><h2 id="endpoints-title">Blocked endpoints</h2><span id="blocked-count" class="muted"></span></div>
+  <p>Every marketplace endpoint is allowed by default. Block any you don’t want your agent to pay.</p>
+  <ul class="records" id="blocked" aria-label="Blocked endpoints"></ul>
   <div class="endpoint-search">
     <h3>Find an endpoint</h3>
     <form id="service-search" class="controls"><label class="search-label"><span class="sr-only">Search marketplace endpoints</span>

@@ -15,6 +15,8 @@ h402 is a marketplace for HTTP routes that charge per call on Hedera testnet. Me
 | Owner | The person who signed in with HashPack. Only the owner can change the budget or approvals. |
 | Spending wallet | A Hedera testnet account h402 creates for an agent. Its key is encrypted in Postgres. It is not the owner's HashPack account. |
 | Receipt | The record of a settled purchase: amount, Hedera transaction ID, HashScan link and the HCS event ID. |
+| ENS agent name | An ENS name on Sepolia (ENSv2), for example `report.<parent>`, that resolves to an agent's Hedera account through its EVM alias. h402 checks it on chain each time it is used. See the README's "ENS agent names" section. |
+| Memo tag | The Hedera transaction memo on every h402 purchase: `x402v2|h402|<path>`, plus `|ens=<name>` when paid by name. |
 
 ## Architecture
 
@@ -23,6 +25,7 @@ h402 is a marketplace for HTTP routes that charge per call on Hedera testnet. Me
                                                          ├─ catalog: merchants, listings, challenge check, test purchase → active
                                                          ├─ signer: wallets (AES-256-GCM keys), policy, budget reservation, purchase IDs
                                                          ├─ REST /api/* for non-MCP agents
+                                                         ├─ ens: /ens/* reads Sepolia ENSv2 (Universal Resolver) and maps the EVM alias to 0.0.x on the mirror node
                                                          └─ outbox ──► HCS topic (listing.* / payment.settled / ledger.summary)
                      signer signs USDC transfer ──► merchant route (402 quote → paid retry)
  merchant routes use @market/merchant (x402 middleware + Bazaar metadata + /.well-known/market-challenge)
@@ -46,8 +49,8 @@ The market does not poll. The database is Neon, which bills compute while the da
 | `apps/supplier` | Built-in merchant: `/search` (keyword search over `corpus.json`, no LLM) and `/extract` (LLM summary). |
 | `apps/report-agent` | Built-in merchant that is also a buyer: `/report` buys `/search` and writes a cited brief. |
 | `packages/merchant` | `@market/merchant`: `marketRoutes()` puts x402 payment, Bazaar metadata and the challenge route in front of Express routes. |
-| `packages/shared` | Pinned protocol values (`pins.ts`), x402 buyer helpers, HCS event builders, mirror node client, DB client, LLM client. |
-| `scripts` | Bootstrap, merchant onboarding, token issuing, one-off payment, HCS check, ledger, corpus builder. |
+| `packages/shared` | Pinned protocol values (`pins.ts`), x402 buyer helpers with the memo tag (`x402buy.ts`), HCS event builders, mirror node client, DB client, LLM client, ENS helpers (`ens.ts`, `ensip28.ts`, `erc7930.ts`, `buy-by-name.ts`), and the USDC classifier shared by agent earnings and the ledger (`usdc-moves.ts`). |
+| `scripts` | Bootstrap, merchant onboarding, token issuing, one-off payment, HCS check, ledger, corpus builder, buying by ENS name (`buy.ts`), and ENS setup (`ens-*.ts`). |
 | `db/schema.sql` | Idempotent Postgres schema. The market applies it on startup. |
 | `deploy` | Host Nginx config and the script that installs it with certificates. |
 | `test` | Vitest suites. Files named `*.db.test.ts` need `DATABASE_URL`. |

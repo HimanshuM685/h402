@@ -68,7 +68,7 @@ export default function Docs() {
 
             <section id="mcp" aria-labelledby="mcp-heading">
               <h2 id="mcp-heading">Connect an agent</h2>
-              <p>Connect h402 to Cursor, Claude Code, or Codex. Your agent can find APIs, read the Hedera x402 docs, and pay for approved calls with testnet USDC.</p>
+              <p>Connect h402 to Cursor, Claude Code, or Codex. Your agent can find APIs, read the Hedera x402 docs, and pay for calls with testnet USDC within your cap.</p>
               <p><Link href="/docs/mcp">Read the MCP setup guide</Link></p>
             </section>
 

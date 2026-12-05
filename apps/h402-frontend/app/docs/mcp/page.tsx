@@ -8,7 +8,7 @@ import { Header } from "../../../components/header";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "MCP setup",
-  description: "Connect h402 to Cursor, Claude Code, or Codex. Set up a testnet wallet and let your agent find and pay for approved APIs on Hedera.",
+  description: "Connect h402 to Cursor, Claude Code, or Codex. Set up a testnet wallet and let your agent find and pay for APIs on Hedera within your cap.",
 };
 
 const toc = [
@@ -31,9 +31,10 @@ const tools = [
   ["wallet_status", "Get your agent ID, spending account, balance, funding instructions, and budget."],
   ["request_wallet_funding", "Create a link the owner can open to review and approve a testnet deposit in HashPack."],
   ["wallet_funding_status", "Check whether Hedera confirmed a requested deposit and get its HashScan link."],
-  ["get_spending_policy", "Check which endpoint versions you’ve approved and get the settings link."],
+  ["get_spending_policy", "See which endpoints you’ve blocked and get the settings link. Everything else is allowed."],
   ["call_service", "Call a verified API with your price cap and payment policy. Returns the API result and, after settlement, a receipt."],
   ["recent_receipts", "Find settled purchases from this session or earlier sessions, with HashScan links."],
+  ["resolve_agent", "Look up an agent by ENS name: its Hedera account, on-chain checks and service IDs. Owner-written text comes back as untrusted data."],
   ["get_h402_docs", "Read the bundled buyer, merchant, or facilitator guide inside your client."],
 ];
 
@@ -64,7 +65,7 @@ export default function McpDocs() {
         </nav>
         <PageIntro label="MCP setup" title={<>Connect <em>your agent.</em></>}
           actions={<ArrowLink href={settings}>Open agent settings</ArrowLink>}>
-          Use h402 from your AI client to find APIs, read the Hedera x402 docs and pay for calls you’ve approved.
+          Use h402 from your AI client to find APIs, read the Hedera x402 docs and pay for calls within the cap you set.
         </PageIntro>
 
         <div className="docs-layout">
@@ -75,7 +76,7 @@ export default function McpDocs() {
           <article className="docs-content mcp-guide">
             <section id="try" aria-labelledby="try-heading">
               <h2 id="try-heading">Try without signing in</h2>
-              <p>The public server needs no account or wallet. It has the read-only tools: <code>search_services</code>, <code>discover_facilitator_services</code> and <code>get_h402_docs</code>. Connect the full server below to pay for calls.</p>
+              <p>The public server needs no account or wallet. It has the read-only tools: <code>search_services</code>, <code>discover_facilitator_services</code>, <code>resolve_agent</code> and <code>get_h402_docs</code>. Connect the full server below to pay for calls.</p>
               <CodeExample name="Claude Code public server" code={`claude mcp add --transport http h402-public '${publicEndpoint}'`} />
             </section>
 
@@ -128,7 +129,7 @@ export default function McpDocs() {
                 <li>In the browser, connect HashPack. Scan the WalletConnect QR code in HashPack mobile or copy the pairing link into your wallet. Select your Hedera testnet account and sign the h402 sign-in message, then return to your client.</li>
                 <li>Ask your agent to run <code>wallet_status</code>. On first use, h402 creates a separate spending account and shows its address and stable h402 agent ID. Your HashPack account is the key to signing in. Its private key stays in HashPack.</li>
                 <li>Send testnet USDC (token <code>0.0.429274</code>) directly to the spending account, use the <a href="https://faucet.circle.com/">Circle testnet faucet</a>, or select <strong>Fund from HashPack</strong> in <a href={settings}>Agent settings</a>.</li>
-                <li>Open <a href={settings}>Agent settings</a> and save a total spending cap. Your wallet starts with a cap of zero. You can also manage approved endpoints and revoke individual client connections here.</li>
+                <li>Open <a href={settings}>Agent settings</a> and save a total spending cap. Your wallet starts with a cap of zero. You can also block endpoints and revoke individual client connections here.</li>
               </ol>
               <p>Try <strong>“Send 1 USDC to your agent wallet.”</strong> Open the approval link from the chat and confirm in HashPack. The same flow accepts HBAR and compatible fungible Hedera testnet tokens. New tokens may require a separate association approval. API calls still use testnet USDC.</p>
               <p>Use the same Hedera account when you reconnect from another client. It opens the same agent, spending wallet, budget, and receipts.</p>
@@ -138,11 +139,11 @@ export default function McpDocs() {
               <h2 id="first-call-heading">Make your first paid call</h2>
               <ol>
                 <li>Ask the agent to find an API with <code>search_services</code>. Check the endpoint, price, and payout account against the <Link href="/marketplace">marketplace</Link>.</li>
-                <li>In <a href={settings}>Agent settings</a>, approve the current endpoint version. The agent can read approvals but only you can change them.</li>
+                <li>In <a href={settings}>Agent settings</a>, every endpoint is allowed by default. Block any you don’t want paid. The agent can read your blocks but only you can change them.</li>
                 <li>Ask the agent to call that service with a maximum price and an idempotency key. If settlement is pending, have it reuse the same key when it checks or retries.</li>
                 <li>Ask for the result and HashScan receipt. Use <code>recent_receipts</code> to find it again in a later chat.</li>
               </ol>
-              <CodeExample name="Example prompt" code="Find a knowledge-search API under 0.02 USDC. Show me the service ID, price, and payee so I can approve it in Agent settings. Wait for me before making the paid call." wrap />
+              <CodeExample name="Example prompt" code="Find a knowledge-search API under 0.02 USDC. Show me the service ID, price, and payee before paying. Wait for me before making the paid call." wrap />
             </section>
 
             <section id="local" aria-labelledby="local-heading">
@@ -181,7 +182,7 @@ export default function McpDocs() {
               <dl className="mcp-tools">
                 <div><dt>Sign-in doesn’t open</dt><dd>Check the server URL ends in <code>/mcp</code> and use your client’s authenticate action. If this is a self-hosted market, ask the operator to enable WalletConnect OAuth.</dd></div>
                 <div><dt>The wallet won’t pair</dt><dd>Check that you selected a Hedera testnet account. Start a fresh browser connection if the QR code or sign-in request expired.</dd></div>
-                <div><dt>Payment is blocked</dt><dd>Check the testnet USDC balance, remaining budget, and current endpoint approval. An updated endpoint needs a fresh approval.</dd></div>
+                <div><dt>Payment is blocked</dt><dd>Check the testnet USDC balance, remaining budget, and whether you blocked the endpoint in Agent settings.</dd></div>
                 <div><dt>A payment is pending</dt><dd>Keep the original idempotency key and check again. Creating a new key may start a new purchase.</dd></div>
               </dl>
             </section>
