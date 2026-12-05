@@ -30,6 +30,7 @@ export type Merchant = {
   address: string;
   name: string;
   aliases: string[];
+  ensName?: string | null;
   endpoints: Listing[];
   startingPrice: Listing;
   network: string;
@@ -116,10 +117,12 @@ export function groupMerchants(listings: Listing[]) {
       current.endpoints.push(listing);
       if (comparePrices(listing, current.startingPrice) < 0) current.startingPrice = listing;
       current.bazaar ??= listing.bazaar;
+      current.ensName ??= listing.ensName ?? null;
       for (const alias of aliases) if (!current.aliases.includes(alias)) current.aliases.push(alias);
     } else {
       merchants.set(key, {
         address: listing.payTo, name: listing.merchant, aliases,
+        ensName: listing.ensName ?? null,
         endpoints: [listing], startingPrice: listing, network: listing.network, bazaar: listing.bazaar,
       });
     }

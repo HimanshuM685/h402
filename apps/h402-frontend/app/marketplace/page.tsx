@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Header } from "../../components/header";
 import { ChevronIcon, SearchIcon } from "../../components/icons";
 import { Endpoint } from "../../components/endpoint";
+import { EnsIdentity } from "../../components/ens-identity";
 import { MerchantMark } from "../../components/merchant-mark";
 import { CatalogFilterForm } from "../../components/catalog-filter-form";
 import { AuditTrail } from "../../components/audit-trail";
@@ -16,15 +17,17 @@ import {
   catalogHref, comparePrices, endpointTitle, getCatalog, groupMerchants, listingPrice, matchesSearch,
   mergeCatalog, merchantProfileHref, methods, pageSize, walletExplorer, type CatalogFilters, type Merchant,
 } from "../../lib/catalog";
+import { resolveEnsNames, type EnsLookup } from "../../lib/ens";
 
 export const metadata: Metadata = { title: "Marketplace" };
 
 const endpointSorts = { catalog: "Catalog order", name: "Endpoint name", low: "Lowest price", high: "Highest price" };
 const merchantSorts = { endpoints: "Most endpoints", name: "Merchant name", low: "Lowest starting price" };
 
-function MerchantEntry({ merchant }: { merchant: Merchant }) {
+function MerchantEntry({ merchant, ens }: { merchant: Merchant; ens?: EnsLookup | null }) {
   const explorer = walletExplorer(merchant.network, merchant.address);
   const href = merchantProfileHref(merchant.network, merchant.address);
+  const network = merchant.network === "hedera:mainnet" ? "mainnet" : "testnet";
   return (
     <div className="merchant-grid merchant-row">
       <div className="merchant-identity">
@@ -33,7 +36,13 @@ function MerchantEntry({ merchant }: { merchant: Merchant }) {
           <Link className="endpoint-title merchant-name" href={href}>{merchant.name}</Link>
           <MerchantStatus states={merchant.endpoints.flatMap(l => l.local ? [l.local.status] : [])} total={merchant.endpoints.length} />
           {merchant.aliases.length > 1 && <p className="merchant-alias">Also listed as {merchant.aliases.slice(1).join(", ")}</p>}
-          <code>{merchant.address}{merchant.network === "hedera:mainnet" && " · Mainnet"}</code>
+          <EnsIdentity
+            name={ens?.name ?? merchant.ensName}
+            account={merchant.address}
+            alias={ens?.alias}
+            network={network}
+          />
+          {merchant.network === "hedera:mainnet" && <span className="network-chip"> · Mainnet</span>}
         </div>
       </div>
       <div className="merchant-count"><strong>{merchant.endpoints.length}</strong><span> {merchant.endpoints.length === 1 ? "endpoint" : "endpoints"}</span>
@@ -78,7 +87,9 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
   if (sort === "high") foundEndpoints.sort((a, b) => comparePrices(a, b, true));
   if (sort === "name") foundEndpoints.sort((a, b) => endpointTitle(a).localeCompare(endpointTitle(b)));
 
-  const foundMerchants = view ? merchants.filter(merchant => matchesSearch(q, [merchant.address, ...merchant.aliases])) : [];
+  const foundMerchants = view ? merchants.filter(merchant => matchesSearch(q, [
+    merchant.address, merchant.ensName ?? "", ...merchant.aliases,
+  ])) : [];
   foundMerchants.sort((a, b) => {
     const name = a.name.localeCompare(b.name);
     if (sort === "name") return name;
@@ -92,7 +103,16 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
   const from = (currentPage - 1) * pageSize;
   const filtered = Boolean(q || method || wallet || sort);
   const unit = view ? "merchant" : "endpoint";
-  const searchLabel = view ? "Merchant name or payout wallet" : "Endpoint, merchant, or wallet";
+  const searchLabel = view ? "Merchant name, ENS, or payout wallet" : "Endpoint, merchant, ENS, or wallet";
+
+  const pageListings = view ? [] : foundEndpoints.slice(from, from + pageSize);
+  const pageMerchants = view ? foundMerchants.slice(from, from + pageSize) : [];
+  const ensNames = [
+    ...pageListings.map(l => l.ensName),
+    ...pageMerchants.map(m => m.ensName),
+    activeMerchant?.ensName,
+  ].filter((n): n is string => !!n);
+  const ensByName = await resolveEnsNames(ensNames);
 
   return (
     <div className="directory">
@@ -102,7 +122,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
         <PageIntro label={catalog.some(listing => listing.network === "hedera:mainnet") ? "h402 Marketplace" : "h402 Marketplace on Hedera testnet"}
           title={<>Paid APIs your agent <em>can call today.</em></>}
           actions={<ArrowLink href={bazaarUrl} external>Facilitator Bazaar</ArrowLink>}>
-          Every endpoint answers with a live x402 quote and pays the Hedera account shown. Search by endpoint, merchant or payout wallet.
+          Every endpoint answers with a live x402 quote and pays the Hedera account shown. Search by endpoint, merchant, ENS name, or payout wallet.
         </PageIntro>
 
         <AuditTrail audit={audit} />
@@ -149,7 +169,17 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
           <div className="catalog-results" key={view ?? "endpoints"}>
             <div className="catalog-meta">
               <p>{available ? `${total} ${unit}${total === 1 ? "" : "s"}` : "Catalog unavailable"}</p>
-              {wallet && <span className="wallet-context"><span>{activeMerchant?.name || "Payout wallet"}</span><code>{wallet}</code></span>}
+              {wallet && (
+                <span className="wallet-context">
+                  <span>{activeMerchant?.name || "Payout wallet"}</span>
+                  <EnsIdentity
+                    name={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.name ?? activeMerchant?.ensName}
+                    account={wallet}
+                    alias={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.alias}
+                    network={network === "hedera:mainnet" ? "mainnet" : "testnet"}
+                  />
+                </span>
+              )}
               {filtered && <Link href={catalogHref({ view })}>Clear filters</Link>}
             </div>
             {available && bazaar.incomplete && <p className="catalog-source-note">Some Bazaar listings are temporarily unavailable.</p>}
@@ -157,15 +187,27 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
             {total > 0 ? (
               view ? (
                 <div className="catalog-list">
-                  <div className="merchant-grid catalog-head"><span>Merchant / payout wallet</span><span>Listings</span><span>Starting price</span><span /></div>
-                  {foundMerchants.slice(from, from + pageSize).map(merchant => <MerchantEntry key={`${merchant.network}/${merchant.address}`} merchant={merchant} />)}
+                  <div className="merchant-grid catalog-head"><span>Merchant / ENS / payout</span><span>Listings</span><span>Starting price</span><span /></div>
+                  {pageMerchants.map(merchant => (
+                    <MerchantEntry
+                      key={`${merchant.network}/${merchant.address}`}
+                      merchant={merchant}
+                      ens={merchant.ensName ? ensByName.get(merchant.ensName.toLowerCase()) : null}
+                    />
+                  ))}
                 </div>
               ) : (
                 <div className="catalog-list">
                   <div className="catalog-grid catalog-head">
-                    <span>Endpoint</span><span>Route</span><span>Merchant / payout wallet</span><span>Price per call</span><span />
+                    <span>Endpoint</span><span>Route</span><span>Merchant / ENS</span><span>Price per call</span><span />
                   </div>
-                  {foundEndpoints.slice(from, from + pageSize).map(listing => <Endpoint key={listing.serviceId} listing={listing} />)}
+                  {pageListings.map(listing => (
+                    <Endpoint
+                      key={listing.serviceId}
+                      listing={listing}
+                      ensAlias={listing.ensName ? ensByName.get(listing.ensName.toLowerCase())?.alias : null}
+                    />
+                  ))}
                 </div>
               )
             ) : (

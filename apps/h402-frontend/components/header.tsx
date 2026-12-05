@@ -3,7 +3,7 @@ import { GitHubIcon } from "./icons";
 import { SearchShortcut } from "./search-shortcut";
 import { ArrowIcon } from "./icons";
 
-export function Header({ page }: { page: "home" | "marketplace" | "docs" }) {
+export function Header({ page }: { page: "home" | "marketplace" | "docs" | "agents" }) {
   return (
     <header className="site-header">
       <div className="header-left">
@@ -14,6 +14,7 @@ export function Header({ page }: { page: "home" | "marketplace" | "docs" }) {
         </Link>
         <nav aria-label="Main navigation">
           <Link href="/marketplace" aria-current={page === "marketplace" ? "page" : undefined}>Marketplace</Link>
+          <Link href="/agents" aria-current={page === "agents" ? "page" : undefined}>Agents</Link>
           <Link href="/docs" aria-current={page === "docs" ? "page" : undefined}>Docs</Link>
         </nav>
       </div>
