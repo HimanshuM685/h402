@@ -1,7 +1,7 @@
 // Publish h402's agents under ENS_PARENT_NAME on Sepolia. Idempotent: reads state first and skips what is done.
-//   pnpm ens:setup              subregistry, report + supplier names on dedicated resolvers, records, EAC grants, ENSIP-28 proofs
+//   pnpm ens:setup              subregistry, report + supplier + quote names on dedicated resolvers, records, EAC grants, ENSIP-28 proofs
 //   pnpm ens:setup --registry   ERC-8004 registration for each name + the ENSIP-25 agent-registration record (after deploy)
-// Needs: ENS_PARENT_NAME, ENS_OPERATOR_KEY (owns the parent), SEPOLIA_RPC_URL, REPORT_ID/KEY, SUPPLIER_ID/KEY, DATABASE_URL.
+// Needs: ENS_PARENT_NAME, ENS_OPERATOR_KEY (owns the parent), SEPOLIA_RPC_URL, REPORT_ID/KEY, SUPPLIER_ID/KEY, QUOTE_ID/KEY, DATABASE_URL.
 import { type Hex, decodeEventLog, encodeFunctionData, parseAbi } from "viem";
 import { sql } from "../packages/shared/src/db.ts";
 import { PUBLIC_URL } from "../packages/shared/src/pins.ts";
@@ -21,6 +21,7 @@ const CONSENT_DAYS = 90;
 const agents = [
   { label: "report", idEnv: "REPORT_ID", keyEnv: "REPORT_KEY", salt: "1", delegated: [STATUS_KEY, PRICE_KEY], price: true },
   { label: "supplier", idEnv: "SUPPLIER_ID", keyEnv: "SUPPLIER_KEY", salt: "2", delegated: [STATUS_KEY, PRICE_KEY], price: true },
+  { label: "quote", idEnv: "QUOTE_ID", keyEnv: "QUOTE_KEY", salt: "3", delegated: [STATUS_KEY, PRICE_KEY], price: true },
 ];
 
 async function setup() {

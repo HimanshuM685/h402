@@ -1,7 +1,7 @@
 // Package-agent supplier config. Defaults point at the live tinyx402 Hedera testnet routes discovered
 // via facilitator discovery / live 402 probes (not invented). Override with env when the owner moves them.
 export type SupplierEndpoint = {
-  id: "search" | "fetch" | "browser";
+  id: "search" | "fetch" | "browser" | "quote";
   url: string;
   method: "GET" | "POST";
   maxPriceUsd: number;
@@ -32,6 +32,13 @@ const DEFAULTS: Record<SupplierEndpoint["id"], Omit<SupplierEndpoint, "serviceId
     maxPriceUsd: 0.03,
     required: false,
   },
+  quote: {
+    id: "quote",
+    url: "", // https://quote.DOMAIN/quote, filled in packageSuppliers()
+    method: "POST",
+    maxPriceUsd: 0.01,
+    required: false,
+  },
 };
 
 const num = (raw: string | undefined, fallback: number) => {
@@ -48,7 +55,7 @@ const opt = (k: string) => {
 
 /**
  * Revenue charged for POST /report (must match the paid route price string).
- * Default $0.10 leaves margin over worst-case search+fetch+browser ($0.055) plus inference reserve.
+ * Default $0.10 leaves margin over worst-case search+fetch+browser+quote ($0.065) plus inference reserve.
  * Live listing: re-verify / re-register the report merchant after changing REPORT_PRICE_USD (see PR).
  */
 export const REPORT_PRICE_USD = num(process.env.REPORT_PRICE_USD, 0.10);
@@ -71,22 +78,28 @@ export function supplyBudgetUsd(): number {
 }
 
 export function packageSuppliers(): SupplierEndpoint[] {
-  const ids = (["search", "fetch", "browser"] as const).filter(id => {
-    if (id !== "browser") return true;
-    return process.env.PACKAGE_BROWSER_ENABLED !== "0";
+  const ids = (["search", "fetch", "browser", "quote"] as const).filter(id => {
+    if (id === "browser") return process.env.PACKAGE_BROWSER_ENABLED !== "0";
+    if (id === "quote") return process.env.PACKAGE_QUOTE_ENABLED !== "0" && !!quoteUrl();
+    return true;
   });
   return ids.map(id => {
     const d = DEFAULTS[id];
     const prefix = `PACKAGE_${id.toUpperCase()}`;
     return {
       id,
-      url: opt(`${prefix}_URL`) ?? d.url,
+      url: id === "quote" ? quoteUrl()! : opt(`${prefix}_URL`) ?? d.url,
       method: ((opt(`${prefix}_METHOD`) ?? d.method).toUpperCase() as "GET" | "POST"),
       maxPriceUsd: num(opt(`${prefix}_MAX_USD`), d.maxPriceUsd),
       serviceId: opt(`${prefix}_SERVICE_ID`),
       required: d.required,
     };
   });
+}
+
+/** Our Uniswap quote agent (optional input): PACKAGE_QUOTE_URL, else https://quote.DOMAIN/quote. */
+function quoteUrl() {
+  return opt("PACKAGE_QUOTE_URL") ?? (opt("DOMAIN") ? `https://quote.${opt("DOMAIN")}/quote` : undefined);
 }
 
 /** Origins the market may import from a live 402 quote for call_url (comma-separated). */

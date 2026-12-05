@@ -8,10 +8,11 @@ This runs on one VM that already has Nginx and certbot, using Docker Compose. Th
 | `https://api.DOMAIN` | `market`: catalog API, `/mcp`, merchant API (`MARKET_PORT`, default 4400) |
 | `https://supplier.DOMAIN` | `supplier`: paid `/search`, `/extract` (`SUPPLIER_PORT`, default 4421) |
 | `https://report.DOMAIN` | `report-agent`: paid `/report` (`REPORT_PORT`, default 4422) |
+| `https://quote.DOMAIN` | `quote-agent`: paid `/quote`, Uniswap swap quotes (`QUOTE_PORT`, default 4423) |
 
 ## 1. DNS
 
-Point `DOMAIN` and `*.DOMAIN` (or `api.`, `supplier.`, `report.`) at the VM with A records.
+Point `DOMAIN` and `*.DOMAIN` (or `api.`, `supplier.`, `report.`, `quote.`) at the VM with A records.
 
 ## 2. `.env`
 
@@ -22,7 +23,7 @@ cp .env.example .env    # fill the 5 values: DOMAIN, OPERATOR_ID, OPERATOR_KEY, 
 
 The bootstrap step writes everything else into `.env`. Back up `.env` afterwards: its `MASTER_KEY` decrypts the agents' wallet keys.
 
-Only `market` reads the whole `.env`. `supplier` and `report-agent` get an explicit `environment:` list in `docker-compose.yml`, so they never see `OPERATOR_KEY`, `MASTER_KEY` or the test buyer key. If you add a setting one of them reads, add it to that list too, then run `docker compose up -d`.
+Only `market` reads the whole `.env`. `supplier`, `report-agent` and `quote-agent` get an explicit `environment:` list in `docker-compose.yml`, so they never see `OPERATOR_KEY`, `MASTER_KEY` or the test buyer key. Only `quote-agent` gets `UNISWAP_API_KEY` (from https://hub.uniswap.org); without it `POST /quote` answers 503 and nobody is charged, so its listing cannot be verified until the key is set. If you add a setting one of them reads, add it to that list too, then run `docker compose up -d`.
 
 ## 3. Run
 
@@ -35,7 +36,7 @@ docker compose run --rm market npx tsx scripts/bootstrap.ts          # accounts,
 Fund the two accounts it prints with testnet USDC at https://faucet.circle.com (Hedera Testnet), then:
 
 ```bash
-sudo ./deploy/nginx.sh you@email.com                                 # Nginx site + certificates for the 4 hosts
+sudo ./deploy/nginx.sh you@email.com                                 # Nginx site + certificates for the 5 hosts
 docker compose up -d --build
 docker compose run --rm market npx tsx scripts/bootstrap.ts verify   # test-buys each route; all must say "active"
 ```
@@ -153,7 +154,7 @@ MARKET_API_URL=https://your-market-host pnpm --filter @h402/frontend start
 | Symptom | Fix |
 |---|---|
 | certbot fails | The DNS records don't point at this VM yet, or ports 80/443 are closed in the cloud firewall. On a re-run, the script restores the previous h402 site so TLS keeps working. |
-| `verify`: `challenge not found` | Run `docker compose up -d` again. The supplier and report agent read their challenge from `.env` at start. |
+| `verify`: `challenge not found` | Run `docker compose up -d` again. The supplier, report and quote agents read their challenge from `.env` at start. |
 | `relation "wallet_funding_requests" does not exist` | From the deployed checkout, run `docker compose exec -T market npx tsx scripts/migrate.ts` against the market's configured database. Retry the funding request after the command prints `schema applied`. |
 | `verify`: `test purchase failed` / `INSUFFICIENT_TOKEN_BALANCE` | Fund TESTBUYER (and REPORT) at the faucet. |
 | `bad_fee_payer` or the facilitator times out | Check `curl https://hedera.007575.xyz/supported`. To use another facilitator, set `FACILITATOR_URL=` in `.env`. |

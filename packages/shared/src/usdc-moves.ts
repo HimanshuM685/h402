@@ -8,9 +8,9 @@ export function hbarUsd() {
   return configured > 0 && Number.isFinite(configured) ? { rate: configured, assumed: false } : { rate: DEFAULT_HBAR_USD, assumed: true };
 }
 
-/** h402's own accounts from env: the four built-ins plus OWN_ACCOUNTS (comma list). */
+/** h402's own accounts from env: the five built-ins plus OWN_ACCOUNTS (comma list). */
 export const ourAccounts = () => [
-  process.env.OPERATOR_ID, process.env.TESTBUYER_ID, process.env.REPORT_ID, process.env.SUPPLIER_ID,
+  process.env.OPERATOR_ID, process.env.TESTBUYER_ID, process.env.REPORT_ID, process.env.SUPPLIER_ID, process.env.QUOTE_ID,
   ...(process.env.OWN_ACCOUNTS ?? "").split(",").map(a => a.trim()),
 ].filter((a): a is string => !!a);
 

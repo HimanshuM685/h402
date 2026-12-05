@@ -1,6 +1,7 @@
-// Multi-step paid package pipeline: search → fetch → (browser only if needed) → LLM report.
+// Multi-step paid package pipeline: search → fetch → (browser only if needed) → (Uniswap quote if the topic asks) → LLM report.
 import { randomUUID } from "node:crypto";
 import { chat } from "../../../packages/shared/src/llm.ts";
+import { topicToQuote } from "../../../packages/shared/src/uniswap.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { planCalls, remainingAfter } from "./budget.ts";
 import {
@@ -91,6 +92,7 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
   const search = byId.search;
   const fetchEp = byId.fetch;
   const browser = byId.browser;
+  const quoteEp = byId.quote;
 
   // Preflight: required search+fetch must fit before any payment. Browser stays out until needed.
   const required = [search, fetchEp].filter(Boolean).map(s => ({
@@ -103,6 +105,7 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
   let passages: Passage[] = [];
   const receipts: unknown[] = [];
   let usedBrowser = false;
+  let usedQuote = false;
   let fetchFailed = false;
   let needsJs = false;
 
@@ -208,7 +211,31 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
     }
   }
 
-  // 4. Compose report (existing LLM step)
+  // 4. Uniswap quote: optional, only when the topic asks for a swap/price and the remaining budget fits.
+  // A failure is a note in the books, never a failed job.
+  const quoteInput = quoteEp ? topicToQuote(topic) : null;
+  if (quoteEp && quoteInput) {
+    const left = remainingAfter(budgetUsd, spent);
+    if (quoteEp.maxPriceUsd <= left) {
+      try {
+        const got = await buy(quoteEp, quoteInput, "quote");
+        const q = got.result ?? {};
+        passages = [{
+          source: String(q.appUrl ?? quoteEp.url),
+          heading: "Uniswap quote",
+          text: `Uniswap Trading API quote on ${q.chain ?? quoteInput.chain} (${q.routing ?? "CLASSIC"}): ${q.amountIn ?? quoteInput.amount} atomic ${quoteInput.tokenIn} `
+            + `-> ${q.amountOut ?? "?"} atomic ${quoteInput.tokenOut}; price impact ${q.priceImpactPct ?? "n/a"}%; gas fee $${q.gasFeeUSD ?? "n/a"}; route ${q.routeString ?? "n/a"}.`,
+        }, ...passages].slice(0, 8);
+        usedQuote = true;
+      } catch (e) {
+        inputs.push({ step: "quote", endpoint: quoteEp.url, amountUsd: 0, note: `quote skipped: ${(e as Error).message}` });
+      }
+    } else {
+      inputs.push({ step: "quote", endpoint: quoteEp.url, amountUsd: 0, note: `quote skipped: max $${quoteEp.maxPriceUsd} > remaining $${left}` });
+    }
+  }
+
+  // 5. Compose report (existing LLM step)
   const evidence = passages.map((p, i) => `[${i + 1}] (${p.source}${p.heading ? ` — ${p.heading}` : ""})\n${p.text}`).join("\n\n");
   const chatFn = deps.chatFn ?? chat;
   const out = await chatFn({
@@ -231,7 +258,7 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
     evidenceReceipts: receipts,
     inference: { model: out.model, promptTokens: out.promptTokens, completionTokens: out.completionTokens, costUsd: out.costUsd, onChain: false },
     books,
-    pipeline: { usedBrowser, fetchFailed, needsJs, spentUsd: spent, budgetUsd },
+    pipeline: { usedBrowser, usedQuote, fetchFailed, needsJs, spentUsd: spent, budgetUsd },
   };
 }
 

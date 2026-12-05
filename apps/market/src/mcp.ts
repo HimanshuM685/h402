@@ -10,7 +10,8 @@ import { searchListings } from "./catalog.ts";
 import { resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { publicCors } from "../../../packages/shared/src/headers.ts";
-import { PUBLIC_URL, SITE_URL } from "../../../packages/shared/src/pins.ts";
+import { PUBLIC_URL, QUOTE_PRICE_USD, SITE_URL } from "../../../packages/shared/src/pins.ts";
+import { CHAINS, DEFAULT_CHAIN, QUOTE_INPUT_SCHEMA } from "../../../packages/shared/src/uniswap.ts";
 import { logoPath } from "./brand.ts";
 import { discoverFacilitatorServices } from "./discovery.ts";
 import { fundingInput, fundingStatus, requestFunding } from "./funding.ts";
@@ -33,6 +34,22 @@ const err = (e: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify({ error: e instanceof PolicyError ? e.code : "error", message: (e as Error).message }) }],
 });
 const safe = <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) => async (...a: A) => { try { return ok(await fn(...a)); } catch (e) { return err(e); } };
+
+// Uniswap quotes are sold by our quote agent (apps/quote-agent). The market only pays its listing: it never holds a Uniswap key.
+const quoteUrl = () => process.env.DOMAIN ? `https://quote.${process.env.DOMAIN}/quote` : null;
+const quoteListing = async () => {
+  const url = quoteUrl();
+  if (!url) return null;
+  const [row] = await sql`SELECT id::text AS id FROM listings WHERE url = ${url} AND method = 'POST' AND status = 'active' ORDER BY id LIMIT 1`;
+  return (row?.id as string | undefined) ?? null;
+};
+const quoteArgs = {
+  chain: z.enum(Object.keys(CHAINS) as [string, ...string[]]).default(DEFAULT_CHAIN),
+  tokenIn: z.string().trim().min(3).max(42).describe("ETH, WETH, USDC or a 0x token address"),
+  tokenOut: z.string().trim().min(3).max(42).describe("ETH, WETH, USDC or a 0x token address"),
+  amount: z.string().regex(/^[1-9][0-9]{0,77}$/).describe("atomic units, e.g. 1000000000000000000 = 1 ETH, 1000000 = 1 USDC"),
+  type: z.enum(["EXACT_INPUT", "EXACT_OUTPUT"]).default("EXACT_INPUT"),
+};
 
 // Without a profile the server is the public read-only one: search, Bazaar discovery and docs, no wallet or payment tools.
 export function buildServer(profile?: Profile) {
@@ -81,6 +98,20 @@ export function buildServer(profile?: Profile) {
   }));
 
   if (profile) registerWalletTools(s, profile);
+  else s.registerTool("uniswap_quote", {
+    description: `Uniswap swap quote (Trading API, CLASSIC routing; Base by default) sold by h402's quote agent for $${QUOTE_PRICE_USD.toFixed(2)} in Hedera testnet USDC. `
+      + "This public server cannot pay: it returns the input schema, price and how to buy.",
+    inputSchema: quoteArgs,
+    annotations: { readOnlyHint: true },
+  }, safe(async input => ({
+    paid: false,
+    priceUsd: QUOTE_PRICE_USD,
+    url: quoteUrl(),
+    serviceId: await quoteListing(),
+    input,
+    inputSchema: QUOTE_INPUT_SCHEMA,
+    howToPay: `Connect ${PUBLIC_URL}/mcp with OAuth or a bearer token, fund the agent wallet, then call uniswap_quote (or call_service with the serviceId).`,
+  })));
 
   for (const topic of topics) {
     s.registerResource(topic, docsUri(topic), { description: docs[topic], mimeType: "text/markdown" }, async uri => ({
@@ -143,6 +174,20 @@ function registerWalletTools(s: McpServer, profile: Profile) {
     const target = service ?? service_id;
     if (!target) throw new PolicyError("bad_input", "pass service (a serviceId or ENS name)");
     return callByService(profile, target, path, input, max_price, idempotency_key);
+  }));
+
+  s.registerTool("uniswap_quote", {
+    description: `Buy a Uniswap swap quote (Trading API, CLASSIC routing; Base by default, also Ethereum, Unichain and Sepolia testnets) from h402's quote agent for $${QUOTE_PRICE_USD.toFixed(2)}, paid from your wallet like call_service. `
+      + "Returns amounts, price impact, gas estimate, route and a Uniswap app link, plus a receipt. Quotes only: nothing is swapped.",
+    inputSchema: {
+      ...quoteArgs,
+      max_price: z.number().positive().default(QUOTE_PRICE_USD).describe("max USD you accept for this call"),
+      idempotency_key: z.string().max(128).optional().describe("reuse to retry the same purchase safely"),
+    },
+  }, safe(async ({ max_price, idempotency_key, ...input }) => {
+    const id = await quoteListing();
+    if (!id) throw new PolicyError("not_found", "the Uniswap quote agent has no active listing yet");
+    return callByService(profile, id, undefined, input, max_price, idempotency_key);
   }));
 
   s.registerTool("wallet_status", {

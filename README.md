@@ -101,6 +101,7 @@ Seller retries (fixed 2026-12-05): `marketRoutes()` sells a request once per `Id
 pnpm test           # DB tests need DATABASE_URL; RUN_TESTNET=1 adds the 10-parallel wallet test
 pnpm verify:hcs     # checks each payment.settled on the HCS topic against its transaction
 pnpm ledger         # report-agent ledger, reconciled with the mirror node
+pnpm quote          # Uniswap quote agent on :4023 (needs QUOTE_ID; UNISWAP_API_KEY or it answers 503)
 pnpm buy report.<parent> /report '{"topic":"…"}'   # pay an agent by ENS name (HEDERA_ID, HEDERA_KEY)
 pnpm ens:register   # then ens:setup, ens:spawn, ens:status, ens:spike; see DEPLOY.md
 ```
@@ -116,6 +117,7 @@ HCS topic: `HCS_TOPIC_ID` (TODO: fill in from the deployment's `.env`) · live J
 ## AI use
 
 - **Building h402.** Most code, tests and docs were written with AI coding agents (mainly Claude Code) under human direction. The team chose the architecture, the pinned protocol values and the accounts, reviewed the changes and ran the testnet payments. AI-assisted code review was run before submission, and its findings were fixed in separate commits.
+- **Uniswap.** `apps/quote-agent` sells `POST /quote` for $0.01: a Uniswap Trading API quote (`packages/shared/src/uniswap.ts` is the only code that calls Uniswap). The report agent buys one when a topic asks for a swap price, and MCP clients use the `uniswap_quote` tool. Feedback on the API is in [FEEDBACK.md](FEEDBACK.md).
 - **Inside h402.** The report agent writes its answer and `/extract` summarises pages with LLMs through OpenRouter (`LLM_MODEL`). `/search` is plain keyword search, with no LLM.
 - **Using h402.** The product is made for AI agents: they find, pay for and call APIs through the MCP. Merchant-written names and descriptions are untrusted text to those agents.
 - [docs/plans/](docs/plans/) holds the planning drafts used to steer the agents.
