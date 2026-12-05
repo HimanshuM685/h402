@@ -1,5 +1,5 @@
 // Issue a 24-hour bearer token for a judge or reviewer. The $0.10 budget is its only spending limit:
-// endpoint approvals are enforced for wallet-owner agents only, so none are set here.
+// endpoint blocks apply to wallet-owner agents only.
 // Usage: pnpm token:judge [name]
 import { toAtomic } from "../apps/market/src/catalog.ts";
 import { issueToken } from "../apps/market/src/signer.ts";

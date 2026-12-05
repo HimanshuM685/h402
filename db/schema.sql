@@ -74,6 +74,13 @@ CREATE TABLE IF NOT EXISTS approved_listings (
   PRIMARY KEY (profile_id, listing_id)
 );
 
+-- Every active endpoint is payable by default; the owner opts out per listing.
+CREATE TABLE IF NOT EXISTS blocked_listings (
+  profile_id bigint NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  listing_id bigint NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  PRIMARY KEY (profile_id, listing_id)
+);
+
 CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
   id       text PRIMARY KEY,
   metadata jsonb NOT NULL
