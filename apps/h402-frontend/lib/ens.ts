@@ -2,7 +2,8 @@
 
 const marketApi = () => process.env.MARKET_API_URL ?? "http://127.0.0.1:4000";
 
-export type EnsLookup = { name: string; alias: string | null; account: string | null; verified: boolean };
+/** verified: null when the chain could not be read right now (show "Unknown", never "Unverified"). */
+export type EnsLookup = { name: string; alias: string | null; account: string | null; verified: boolean | null };
 export type EnsReverse = { account: string; name: string | null };
 
 const ACCOUNT = /^0\.0\.\d{1,19}$/;

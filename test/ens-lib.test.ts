@@ -54,6 +54,12 @@ describe("resolveAgent", () => {
     expect(a.verified).toBe(false);
     expect(a.warnings.join()).toMatch(/mirror: .*timeout/);
   });
+  it("consent lookup failing (RPC down) is incomplete, not a final unverified", async () => {
+    const { r } = await fixture({ data: () => Promise.reject(new Error("HTTP request failed: 429")) });
+    const a = await resolveAgent(NAME, {}, r);
+    expect(a).toMatchObject({ verified: false, incomplete: true });
+    expect((await resolveAgent(NAME, {}, (await fixture()).r)).incomplete).toBe(false);
+  });
   it("bad signature (signed for another name) and expired proof", async () => {
     expect((await resolveAgent(NAME, {}, (await fixture({}, 90 * 86400, "other.parent.eth")).r)).accounts[0].consent).toBe("bad-signature");
     expect((await resolveAgent(NAME, {}, (await fixture({}, -60)).r)).accounts[0].consent).toBe("expired");

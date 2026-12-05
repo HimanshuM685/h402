@@ -20,7 +20,7 @@ type AgentView = {
   accounts: { address: string; chainId: number; consent: string; expiresAt?: number }[];
   registry: { registry: string; agentId: string; textRecord: boolean; uriNamesThisName: boolean } | null;
   checks: { forward: boolean; mirror: boolean; consent: boolean; registry: boolean; payment: boolean };
-  verified: boolean; warnings: string[];
+  verified: boolean; incomplete?: boolean; warnings: string[];
 };
 
 async function getAgent(name: string): Promise<AgentView | null | "error"> {
@@ -165,7 +165,11 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
           <div>
             <p className="page-label"><SparkIcon width="12" height="12" />ENS agent</p>
             <h1 id="agent-title">{a.name}</h1>
-            <p className={`agent-badge ${a.verified ? "ok" : "bad"}`}>{a.verified ? "Verified: name, Hedera account and signed consent agree" : "Unverified: agents will not pay this name yet"}</p>
+            {a.verified
+              ? <p className="agent-badge ok">Verified: name, Hedera account and signed consent agree</p>
+              : a.incomplete
+                ? <p className="agent-badge">Unknown: some records could not be read right now. Reload in a minute.</p>
+                : <p className="agent-badge bad">Unverified: agents will not pay this name yet</p>}
           </div>
           <div className="merchant-profile-links">
             <ArrowLink href={ensAppUrl(a.name, a.chainId)} external>Records in the ENS app</ArrowLink>
