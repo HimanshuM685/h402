@@ -98,10 +98,14 @@ export async function ensureWallet(p: Profile): Promise<{ account: string; key: 
   if (p.issuer === walletIssuer) {
     // Anyone with a testnet wallet can sign in, and each new account costs the operator HBAR.
     // ponytail: one global hourly cap; per-IP or per-owner limits if sign-ups grow.
-    const [{ n }] = await sql`SELECT count(*)::int AS n FROM profiles
-      WHERE issuer = ${walletIssuer} AND creating_at > now() - interval '1 hour' AND id <> ${p.id}`;
-    if (n >= Number(process.env.MAX_NEW_WALLETS_PER_HOUR ?? 20)) {
+    const [{ hour, day }] = await sql`SELECT count(*) FILTER (WHERE creating_at > now() - interval '1 hour')::int AS hour,
+      count(*)::int AS day FROM profiles
+      WHERE issuer = ${walletIssuer} AND creating_at > now() - interval '1 day' AND id <> ${p.id}`;
+    if (hour >= Number(process.env.MAX_NEW_WALLETS_PER_HOUR ?? 20)) {
       throw new PolicyError("rate_limited", "Too many new spending wallets this hour. Try again later.");
+    }
+    if (day >= Number(process.env.MAX_NEW_WALLETS_PER_DAY ?? 100)) {
+      throw new PolicyError("rate_limited", "Too many new spending wallets today. Try again tomorrow.");
     }
   }
 

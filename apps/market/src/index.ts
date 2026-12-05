@@ -71,6 +71,9 @@ const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
 }));
 app.post("/api/call_service", agent(async req => callService(await agentAuth(req), String(req.body.service_id), req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key)));
 app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(req))));
+// Each sign-in page view stores a login row, and each new wallet costs the operator HBAR: limit both per IP.
+app.get(["/agent", "/authorize"], perIp(60, 600_000));
+app.post("/agent/wallet", perIp(5, 3_600_000, "Too many wallet requests from this address. Try again in an hour."));
 mountAgentPages(app);
 mountOAuth(app);
 mountMcp(app);
