@@ -29,6 +29,7 @@ export function renderWalletLogin(projectId: string, id: string, callback?: stri
   <div class="connect-intro">
     <h1>${host ? "Connect your agent" : "Open agent settings"}</h1>
     <p class="lede">${host ? "Link a testnet wallet to use your h402 agent from this MCP client." : "Use the same testnet wallet you connected to h402 to manage its budget and approved endpoints."}</p>
+    ${host ? "" : `<p>This page is for owners of an h402 agent: the wallet your AI client pays from, its budget and the endpoints it may pay. Just looking? <a href="${marketplace}">Browse the marketplace</a> or read the <a href="${docs}">MCP guide</a>; no sign-in needed.</p>`}
     ${host ? `<p class="client-return"><span>Connecting ${client ? `<strong>${client}</strong> (self-reported name), which returns to` : "to"}</span><strong>${host}</strong></p>` : ""}
     <ol class="connect-steps" aria-label="Sign-in steps">
       <li id="step-pair" aria-current="step"><span>1</span><div><strong>Pair your wallet</strong><p>Open HashPack and connect over WalletConnect.</p></div></li>
