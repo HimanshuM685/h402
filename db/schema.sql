@@ -250,3 +250,7 @@ CREATE TABLE IF NOT EXISTS ens_names (
   tx         text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- The merchant whose listings a name sells. Another merchant quoting the same payTo cannot add routes to the name.
+ALTER TABLE ens_names ADD COLUMN IF NOT EXISTS merchant_id bigint REFERENCES merchants(id);
+UPDATE ens_names e SET merchant_id = (SELECT l.merchant_id FROM listings l WHERE l.pay_to = e.pay_to AND l.source = 'h402'
+  AND l.status = 'active' ORDER BY l.id LIMIT 1) WHERE e.merchant_id IS NULL;

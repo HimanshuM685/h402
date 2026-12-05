@@ -99,6 +99,11 @@ async function parentRegistry(name: string): Promise<Hex> {
 }
 const stateOf = async (reg: Hex, label: string) =>
   ensClient().readContract({ address: reg, abi: registryAbi, functionName: "getState", args: [BigInt(labelhash(label))] }) as Promise<{ status: number; expiry: bigint; tokenId: bigint }>;
+/** True when `name` is already registered on chain (by anyone). False also when its parent has no subregistry yet. */
+export async function isRegistered(name: string) {
+  const reg = await parentRegistry(name).catch(() => null);
+  return !!reg && (await stateOf(reg, name.split(".")[0])).status === REGISTERED;
+}
 const hasCode = async (a: Hex) => ((await ensClient().getCode({ address: a })) ?? "0x") !== "0x";
 
 /** CREATE2 address of a VerifiableFactory proxy deployed by `deployer` with `salt`. */

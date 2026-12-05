@@ -119,16 +119,21 @@ function routePaths(context: string | null) {
 function blocker(a: AgentView) {
   if (!a.checks.forward) return "The name has no address record yet.";
   if (!a.checks.mirror) return "No Hedera account carries the name's address.";
-  if (!a.checks.consent) return "The Hedera account has not signed consent to this name. The merchant runs pnpm ens:consent once to fix it.";
+  if (!a.checks.consent) return "The Hedera account has no valid consent to this name. The merchant runs pnpm ens:consent to sign it (consent lasts 90 days).";
   if (a.records.status !== "active") return `The agent marked itself ${a.records.status ?? "inactive"}, so h402 will not pay it right now.`;
   return null;
 }
 
+/** Single-quoted for a POSIX shell. */
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+const SAFE_PATH = /^\/[A-Za-z0-9._~\/-]{0,200}$/;
+
 function UseThisName({ agent: a }: { agent: AgentView }) {
-  const paths = routePaths(a.records.context);
+  // Path and price are owner-written: only plain values go into copyable snippets, and the shell one is quoted anyway.
+  const paths = routePaths(a.records.context).filter(p => SAFE_PATH.test(p));
   const path = paths[0] ?? "/route";
-  const pathArg = paths.length > 1 ? `, "path": "${path}"` : "";
-  const max = a.records.priceUsd ?? "0.05";
+  const pathArg = paths.length > 1 ? `, "path": ${JSON.stringify(path)}` : "";
+  const max = a.records.priceUsd && /^\d+(\.\d{1,6})?$/.test(a.records.priceUsd) ? a.records.priceUsd : "0.05";
   const why = blocker(a);
   return (
     <section className="merchant-profile-section" aria-labelledby="agent-use">
@@ -137,7 +142,7 @@ function UseThisName({ agent: a }: { agent: AgentView }) {
         : <p className="agent-note">Agents can pay this name directly. Before any USDC moves, h402 checks on chain that the name, the Hedera account and the account&apos;s own signature agree, and that the agent is active.{paths.length > 1 ? ` It sells ${paths.join(", ")}.` : ""}</p>}
       <CodeExample name="Ask your agent (h402 MCP)" code={`Pay ${a.name} ${path} with {"query": "…"} for at most $${max}.`} wrap />
       <CodeExample name="call_service arguments" code={`{ "service": "${a.name}"${pathArg}, "input": { … }, "max_price": ${max} }`} wrap />
-      <CodeExample name="Command line" code={`HEDERA_ID=0.0.xxxx HEDERA_KEY=<ecdsa hex> pnpm buy ${a.name} ${path} '{…}' --max-usd ${max}`} wrap />
+      <CodeExample name="Command line" code={`HEDERA_ID=0.0.xxxx HEDERA_KEY=<ecdsa hex> pnpm buy ${shq(a.name)} ${shq(path)} '{…}' --max-usd ${max}`} wrap />
     </section>
   );
 }

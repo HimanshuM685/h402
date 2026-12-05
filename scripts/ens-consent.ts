@@ -1,5 +1,6 @@
 // Make your h402 ENS name Verified: sign ENSIP-28 consent with your payee account's key. The key never leaves this machine.
-//   MERCHANT_TOKEN=<from POST /merchants> HEDERA_KEY=<payee ECDSA key> pnpm ens:consent
+//   MERCHANT_TOKEN=<from POST /merchants> HEDERA_KEY=<payee ECDSA key> pnpm ens:consent [--renew]
+// Consent lasts 90 days. Run it again to renew: it re-signs when fewer than 30 days are left, or always with --renew.
 import { privateKeyToAccount } from "viem/accounts";
 import { HEDERA_EVM_CHAIN } from "../packages/shared/src/ens.ts";
 import { consentTypedData } from "../packages/shared/src/ensip28.ts";
@@ -17,7 +18,11 @@ const call = async (path: string, body?: unknown) => {
 
 const info = await call("/merchant/ens");
 if (!info.name || !info.alias) throw new Error(info.message ?? "no ENS name to sign for yet");
-if (info.verified) { console.log(`${info.name} is already Verified.`); process.exit(0); }
+const left = info.consentExpiresAt ? info.consentExpiresAt * 1000 - Date.now() : 0;
+if (info.verified && left > 30 * 86_400_000 && !process.argv.includes("--renew")) {
+  console.log(`${info.name} is Verified until ${new Date(info.consentExpiresAt * 1000).toISOString().slice(0, 10)}. Run again within 30 days of that, or pass --renew.`);
+  process.exit(0);
+}
 const signer = privateKeyToAccount(rawKey("HEDERA_KEY"));
 if (signer.address.toLowerCase() !== info.alias) throw new Error(`HEDERA_KEY is ${signer.address}, but ${info.name} pays ${info.accountId} (alias ${info.alias})`);
 const signature = await signer.signTypedData(consentTypedData(info.name, HEDERA_EVM_CHAIN, info.alias, BigInt(info.expiresAt), info.recordsChainId));

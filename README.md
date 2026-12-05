@@ -40,7 +40,7 @@ Each h402 agent has an ENS name under the operator's parent name on Sepolia (ENS
 What a name is for:
 
 - **Agents pay it by name.** `call_service` (MCP or `POST /api/call_service`) takes `service: "supplier.<parent>.eth"` plus `path`. h402 reads the name on chain and refuses with `ens_unverified` or `ens_inactive` before anything is signed. The rest is the normal path: blocks, budget, quote checks.
-- **Every verified merchant gets one.** After a listing passes verification, the market names its payee `<slug>.<parent>.eth` automatically (`ENS_OPERATOR_KEY` set, `ENS_SPAWN_DAILY_CAP` a day). The name stays Unverified until the payee signs consent with `pnpm ens:consent` (see [docs/selling.md](docs/selling.md)).
+- **Every verified merchant gets one.** After a listing passes verification, the market names its payee `<slug>.<parent>.eth` automatically (`ENS_OPERATOR_KEY` set, `ENS_SPAWN_DAILY_CAP` a day). Payees without an EVM alias (ED25519) get no name, because they could never verify it. The name stays Unverified until the payee signs consent with `pnpm ens:consent`, renewed every 90 days (see [docs/selling.md](docs/selling.md)). A name sells only its own merchant's routes, as listed in its on-chain `agent-context`.
 
 - Agent page: `https://h402.007575.xyz/agents/report.<parent>`, with copy-ready "Use this name" snippets. `/agents` lists every named agent.
 - JSON: `https://api.h402.007575.xyz/ens/agent?name=report.<parent>`. Lookups: `/ens?name=<name>` (name to account) and `/ens?account=0.0.x` (account to name).
