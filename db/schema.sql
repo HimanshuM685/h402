@@ -257,7 +257,15 @@ CREATE TABLE IF NOT EXISTS ens_names (
   tx         text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Listings an ENS name may sell: h402-verified, always-on merchant endpoints. A local share (an API on a laptop,
+-- temporary) is never one. Read names' listings from here so no query forgets the rule.
+CREATE OR REPLACE VIEW merchant_listings AS
+  SELECT l.* FROM listings l WHERE l.source = 'h402' AND NOT EXISTS (SELECT 1 FROM local_shares s WHERE s.listing_id = l.id);
 -- The merchant whose listings a name sells. Another merchant quoting the same payTo cannot add routes to the name.
 ALTER TABLE ens_names ADD COLUMN IF NOT EXISTS merchant_id bigint REFERENCES merchants(id);
-UPDATE ens_names e SET merchant_id = (SELECT l.merchant_id FROM listings l WHERE l.pay_to = e.pay_to AND l.source = 'h402'
+-- A name bound to a merchant that never had an always-on listing for its payee (a local share) is unbound, so the
+-- next spawn binds it to the always-on merchant instead.
+UPDATE ens_names e SET merchant_id = NULL WHERE merchant_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM merchant_listings l WHERE l.merchant_id = e.merchant_id AND l.pay_to = e.pay_to);
+UPDATE ens_names e SET merchant_id = (SELECT l.merchant_id FROM merchant_listings l WHERE l.pay_to = e.pay_to
   AND l.status = 'active' ORDER BY l.id LIMIT 1) WHERE e.merchant_id IS NULL;

@@ -13,6 +13,7 @@ import { publicCors } from "../../../packages/shared/src/headers.ts";
 import { PUBLIC_URL, SITE_URL } from "../../../packages/shared/src/pins.ts";
 import { logoPath } from "./brand.ts";
 import { discoverFacilitatorServices } from "./discovery.ts";
+import { listingsOf } from "./ens-agents.ts";
 import { fundingInput, fundingStatus, requestFunding } from "./funding.ts";
 import { agentUrl, oauthProfile, resourceMetadataUrl, walletProjectId } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
@@ -76,7 +77,8 @@ export function buildServer(profile?: Profile) {
   }, safe(async ({ name }) => {
     const [row] = await sql`SELECT agent_id FROM ens_names WHERE name = ${name.toLowerCase()}`;
     const { records, ...a } = await resolveAgentCached(name, { agentId: row?.agent_id ?? null });
-    const services = a.accountId ? await sql`SELECT id::text AS id, method, url FROM listings WHERE pay_to = ${a.accountId} AND status = 'active' ORDER BY id` : [];
+    // Only the routes a payment by name can reach: the name's own merchant, never a local share or a Bazaar import.
+    const services = a.accountId ? await listingsOf(a.accountId) : [];
     return { ...a, serviceIds: services.map(r => r.id), routes: services.map(r => `${r.method} ${r.url}`), untrusted_ens_text: records };
   }));
 

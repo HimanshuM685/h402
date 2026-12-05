@@ -268,17 +268,24 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     expect(await toolJson(secondClient, "local_shares")).toEqual([draftShare]);
     expect((await secondClient.callTool({ name: "publish_local_share", arguments: { id: draftShare.id } })).isError).toBe(true);
     // A local share is not a merchant: even when its payee has an ENS name, the listing never shows or uses it.
+    // The always-on listing paid to the same account is the control: it does show the name.
     const localPayee = `0.0.7${String(Date.now()).slice(-7)}`;
+    const ensLabel = "t" + localPayee.slice(4);
     const [{ listing_id: shareListing }] = await sql`SELECT listing_id FROM local_shares WHERE id = ${draftShare.id}`;
-    await sql`UPDATE listings SET status = 'active', pay_to = ${localPayee}, price_atomic = 10000 WHERE id = ${shareListing}`;
-    await sql`INSERT INTO ens_names (pay_to, label, name) VALUES (${localPayee}, ${"t" + localPayee.slice(4)}, ${"t" + localPayee.slice(4) + ".test.eth"})`;
     try {
+      await sql`UPDATE listings SET status = 'active', pay_to = ${localPayee}, price_atomic = 10000 WHERE id = ${shareListing}`;
+      await sql`UPDATE listings SET pay_to = ${localPayee} WHERE id = ${listing.id}`;
+      await sql`INSERT INTO ens_names (pay_to, label, name, merchant_id) VALUES (${localPayee}, ${ensLabel}, ${ensLabel + ".test.eth"}, ${merchant.id})`;
       const { searchListings } = await import("../apps/market/src/catalog.ts");
       const listed = await searchListings(localPayee);
       expect(listed.find(l => l.serviceId === String(shareListing))).toMatchObject({ ensName: null });
+      expect(listed.find(l => l.serviceId === serviceId)).toMatchObject({ ensName: ensLabel + ".test.eth" });
+      const { listingsOf } = await import("../apps/market/src/ens-agents.ts");
+      expect((await listingsOf(localPayee)).map(r => r.id)).toEqual([serviceId]);
     } finally {
       await sql`DELETE FROM ens_names WHERE pay_to = ${localPayee}`;
       await sql`UPDATE listings SET status = 'pending', pay_to = NULL WHERE id = ${shareListing}`;
+      await sql`UPDATE listings SET pay_to = '0.0.9001' WHERE id = ${listing.id}`;
     }
     const resources = await secondClient.listResources();
     expect(resources.resources.map(r => r.uri)).toContain("h402://docs/v1/facilitator");

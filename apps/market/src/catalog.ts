@@ -138,7 +138,8 @@ export async function activate(l: any) {
   const origin = new URL(l.url).origin;
   const outside = !builtInOrigins().includes(origin);
   // Local shares live on the market's own origin and are gated by owner pairing, not the merchant allowlist.
-  if (outside && origin !== new URL(PUBLIC_URL).origin) {
+  const localShare = origin === new URL(PUBLIC_URL).origin;
+  if (outside && !localShare) {
     const allow = process.env.MERCHANT_ALLOWLIST?.split(",").map(s => s.trim()).filter(Boolean);
     if (allow?.length && !allow.includes(origin)) throw new Error("this merchant is not on the operator's allowlist");
   }
@@ -178,8 +179,7 @@ export async function activate(l: any) {
   });
   // An always-on payee gets an ENS name in the background (never blocks or fails activation). A local share is not a
   // merchant: it is temporary and goes offline, so it never gets a name.
-  const [local] = await sql`SELECT 1 FROM local_shares WHERE listing_id = ${l.id}`;
-  if (!local) queueSpawn(accept.payTo);
+  if (!localShare) queueSpawn(accept.payTo);
   return activated;
 }
 

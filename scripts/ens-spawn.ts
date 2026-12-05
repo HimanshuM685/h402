@@ -7,7 +7,7 @@ import { spawnName } from "../apps/market/src/ens-agents.ts";
 
 const id = process.argv[2];
 if (!/^\d+$/.test(id ?? "")) throw new Error("usage: pnpm ens:spawn <listingId>");
-const [l] = await sql`SELECT pay_to FROM listings WHERE id = ${id} AND status = 'active' AND source = 'h402'`;
-if (!l) throw new Error(`listing ${id} is not an active h402-verified listing`);
+const [l] = await sql`SELECT pay_to FROM merchant_listings WHERE id = ${id} AND status = 'active'`;
+if (!l) throw new Error(`listing ${id} is not an active h402-verified always-on listing (local endpoints do not get ENS names)`);
 console.log(`${await spawnName(l.pay_to)} -> ${l.pay_to}`);
 await sql.end();
