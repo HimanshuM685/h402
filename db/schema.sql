@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS listings (
   search         tsvector GENERATED ALWAYS AS (to_tsvector('english', url || ' ' || description)) STORED
 );
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS api_token_expires_at timestamptz; -- judge tokens expire; NULL never does
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS public_agent_id uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS public_earnings boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS profiles_public_agent_id ON profiles (public_agent_id);
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS display_name text;
 -- 'bazaar' = imported from the facilitator Bazaar (payable, but no h402 test purchase); see apps/market/src/discovery.ts
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'h402' CHECK (source IN ('h402','bazaar'));
@@ -240,6 +243,7 @@ CREATE TABLE IF NOT EXISTS local_payment_claims (
   payment_key text PRIMARY KEY,
   share_id uuid NOT NULL REFERENCES local_shares(id)
 );
+ALTER TABLE local_payment_claims ADD COLUMN IF NOT EXISTS settlement_reported_at timestamptz;
 
 -- ENS agent names under ENS_PARENT_NAME (Sepolia). A cache for listing views and the ERC-8004 registration file:
 -- identity is always re-read from chain (packages/shared/src/ens.ts).

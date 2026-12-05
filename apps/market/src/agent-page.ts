@@ -174,6 +174,13 @@ export function renderDashboard(projectId: string) {
     <button type="button" id="earnings-refresh" disabled>Refresh earnings</button>
   </div>
   <p class="earnings-status" id="earnings-status" role="status">Loading earnings…</p>
+  <div class="public-earnings-setting" id="public-earnings-setting" hidden>
+    <div><h3>Public agent earnings</h3><p id="public-earnings-description"></p></div>
+    <div class="actions">
+      <button id="public-earnings-toggle" type="button"></button>
+      <a id="local-agent-profile" href="#">View agent profile</a>
+    </div>
+  </div>
   <div id="earnings-content" hidden>
     <div class="earnings-summary">
       <div class="earnings-margin">

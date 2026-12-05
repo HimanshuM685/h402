@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { mountLocalRelay } from "./local-relay.ts";
+import { mountLocalAgents } from "./local-agents.ts";
 import express from "express";
 import { applySchema, sql } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
@@ -140,6 +141,7 @@ app.get("/health", async (req, res) => {
 
 // Public catalog
 mountIdentityResolver(app);
+mountLocalAgents(app);
 // Public audit trail: the HCS topic every listing change and settlement is posted to.
 // Cached so judges and monitors polling it do not keep Neon awake.
 let audit: { at: number; value: unknown } | undefined;

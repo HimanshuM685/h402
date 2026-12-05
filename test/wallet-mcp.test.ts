@@ -44,6 +44,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
   const earningsAccount = `0.0.${Date.now() + 2}`;
   const outsideBuyer = `0.0.${Date.now() + 3}`;
   const facilitator = "0.0.2442";
+  const earningsSeconds = Math.floor(Date.now() / 1000) - 20;
   const identityTopic = "0.0.9550";
   const nativeFetch = globalThis.fetch;
   let server: Server;
@@ -74,7 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
         return Promise.resolve(Response.json({ kinds: [{ extra: { feePayer: facilitator } }] }));
       }
       if (String(url).startsWith(`https://testnet.mirrornode.hedera.com/api/v1/transactions?account.id=${earningsAccount}&`)) {
-        const seconds = Math.floor(Date.now() / 1000) - 20;
+        const seconds = earningsSeconds;
         const transaction = (index: number, payer: string, counterparty: string, amount: number, fee = 0, result = "SUCCESS") => ({
           transaction_id: `${payer}-${seconds}-${String(index).padStart(9, "0")}`,
           consensus_timestamp: `${seconds + index}.000000000`, result, charged_tx_fee: fee,
@@ -82,6 +83,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
             { account: counterparty, amount: -amount, token_id: "0.0.429274" }],
         });
         return Promise.resolve(Response.json({ transactions: [
+          transaction(7, facilitator, "0.0.8999", 90_000), // a direct sale using the same wallet, outside the relay
           transaction(6, earningsAccount, "0.0.8003", 0, 1_000_000, "FAIL_INVALID"),
           transaction(5, facilitator, outsideBuyer, 50_000),
           transaction(4, facilitator, "0.0.8002", -30_000),
@@ -117,6 +119,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     await db.applySchema();
     (await import("../apps/market/src/agent.ts")).mountAgentPages(app);
     (await import("../apps/market/src/identity.ts")).mountIdentityResolver(app);
+    (await import("../apps/market/src/local-agents.ts")).mountLocalAgents(app);
     (await import("../apps/market/src/oauth.ts")).mountOAuth(app);
     (await import("../apps/market/src/mcp.ts")).mountMcp(app);
   });
@@ -135,6 +138,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
         await sql`DELETE FROM purchases WHERE profile_id = ${profile.profile_id}`;
         await sql`DELETE FROM budgets WHERE profile_id = ${profile.profile_id}`;
         await sql`DELETE FROM wallet_keys WHERE profile_id = ${profile.profile_id}`;
+        await sql`DELETE FROM local_payment_claims WHERE share_id IN (SELECT id FROM local_shares WHERE profile_id = ${profile.profile_id})`;
         const shares = await sql`DELETE FROM local_shares WHERE profile_id = ${profile.profile_id} RETURNING listing_id`;
         for (const share of shares) {
           const [listing] = await sql`DELETE FROM listings WHERE id = ${share.listing_id} RETURNING merchant_id`;
@@ -347,13 +351,55 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
     expect(response.headers.get("cache-control")).toBe("no-store");
     const { earnings } = await response.json();
     expect(earnings).toMatchObject({
-      salesUsd: 0.05, outsideSalesUsd: 0.05, testSalesUsd: 0.071, supplierUsd: 0.03, otherIncomingUsd: 1,
+      salesUsd: 0.14, outsideSalesUsd: 0.05, testSalesUsd: 0.071, supplierUsd: 0.03, otherIncomingUsd: 1,
       feesHbar: 0.01, feeCostUsd: 0.002, recordedCostsUsd: 0.003, partial: false,
-      settledCalls: { sold: 1, testSold: 2, bought: 1 }, x402PnlUsd: 0.091, notes: [], maxTransactions: 300,
-      rows: [{ kind: "sale", outside: true, hashscanUrl: expect.stringContaining("hashscan.io/testnet/transaction/") },
+      settledCalls: { sold: 2, testSold: 2, bought: 1 }, x402PnlUsd: 0.181, notes: [], maxTransactions: 300,
+      rows: [{ kind: "sale", outside: false }, { kind: "sale", outside: true, hashscanUrl: expect.stringContaining("hashscan.io/testnet/transaction/") },
         { kind: "supplier" }, { kind: "testSale" }, { kind: "testSale" }, { kind: "otherIncoming" }],
     });
-    expect(earnings.marginUsd).toBeCloseTo(0.086);
+    expect(earnings.marginUsd).toBeCloseTo(0.176);
+  });
+
+  it("lets only the owner publish matched local sales and hides public earnings again on opt-out", async () => {
+    const { ownerCookie } = await connect("Local publisher test", "https://client.example/local-publisher", "none");
+    const [profile] = await sql`UPDATE profiles SET wallet_state = 'ready', hedera_account = ${earningsAccount}
+      WHERE id = (SELECT profile_id FROM wallet_identities WHERE account = ${"hedera:testnet:" + account})
+      RETURNING id, public_agent_id`;
+    const [merchant] = await sql`INSERT INTO merchants (name, base_url, challenge, token_hash)
+      VALUES ('Local Research', 'https://research.example', 'test', ${randomBytes(15).toString("hex")}) RETURNING id`;
+    const [listing] = await sql`INSERT INTO listings (merchant_id, method, url, price_atomic, pay_to, status)
+      VALUES (${merchant.id}, 'POST', ${`${base}/share/publisher-${account}`}, 50000, '0.0.8002', 'active') RETURNING id`;
+    const [share] = await sql`INSERT INTO local_shares (id, profile_id, listing_id, config, paused, expires_at)
+      VALUES (gen_random_uuid(), ${profile.id}, ${listing.id}, '{}'::jsonb, false, now() + interval '1 hour') RETURNING id`;
+    const publicPath = `/local-agents/${profile.public_agent_id}`;
+    const publication = "/agent/earnings/publication";
+    const optIn = () => post(publication, { enabled: true }, ownerCookie);
+    expect((await get(publicPath + "/earnings")).status).toBe(404);
+    expect((await post(publication, { enabled: true })).status).toBe(401);
+    expect((await post(publication, { enabled: true }, ownerCookie, "https://outside.example")).status).toBe(403);
+    expect((await optIn()).status).toBe(409);
+    const profileResponse = await get(publicPath);
+    expect(await profileResponse.json()).toMatchObject({ name: "Local Research", listings: [
+      { serviceId: String(listing.id), local: { status: "offline", agentId: profile.public_agent_id } },
+    ] });
+
+    await sql`UPDATE listings SET pay_to = ${earningsAccount} WHERE id = ${listing.id}`;
+    await sql`INSERT INTO local_payment_claims (payment_key, share_id, settlement_reported_at) VALUES
+      (${`${facilitator}@${earningsSeconds}.000000005`}, ${share.id}, now()),
+      (${`${facilitator}@${earningsSeconds}.000000003`}, ${share.id}, now()),
+      (${`${facilitator}@${earningsSeconds}.000000007`}, ${share.id}, NULL)`;
+    expect((await optIn()).status).toBe(200);
+    const publicEarnings = await get(publicPath + "/earnings");
+    expect(publicEarnings.headers.get("cache-control")).toBe("no-store");
+    const result = await publicEarnings.json();
+    expect(result).toMatchObject({ salesUsd: 0.05, supplierUsd: 0.03, x402PnlUsd: 0.02, sold: 1, bought: 1,
+      rows: [{ kind: "sale" }, { kind: "supplier" }] });
+    expect(result.series).toHaveLength(7);
+    expect(result.series.at(-1).pnlUsd).toBe(0.02);
+    expect(result.rows[0]).not.toHaveProperty("outside");
+    expect(result).not.toHaveProperty("otherIncomingUsd");
+    expect((await post(publication, { enabled: false }, ownerCookie)).status).toBe(200);
+    expect((await get(publicPath + "/earnings")).status).toBe(404);
   });
 
   it("requires owner approval for a deposit and keeps its source, destination and transaction fixed", async () => {

@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type express from "express";
 import { z } from "zod";
-import { decodePaymentRequiredHeader, decodePaymentSignatureHeader, encodePaymentRequiredHeader } from "@x402/core/http";
+import { decodePaymentRequiredHeader, decodePaymentResponseHeader, decodePaymentSignatureHeader, encodePaymentRequiredHeader } from "@x402/core/http";
 import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/hedera";
-import { USDC } from "../../../packages/shared/src/pins.ts";
+import { NETWORK, USDC } from "../../../packages/shared/src/pins.ts";
 import { sha256 } from "../../../packages/shared/src/canon.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
+import { mirrorTxId } from "../../../packages/shared/src/mirror.ts";
 import { browserHeaders, ownerProfile, sameOrigin } from "./oauth.ts";
 import { availability, relayInstance } from "./local-status.ts";
 import { changeSchema, changeShare, getShare, shares, type Share } from "./local-shares.ts";
@@ -108,6 +109,7 @@ export function mountLocalRelay(app: express.Express) {
     }
     if (busy(row)) { res.sendStatus(429); return; }
     const payment = req.get("payment-signature");
+    let attributionKey: string | undefined;
     const headers: Record<string, string> = {};
     // Lets a merchant SDK replay a paid response to a retry instead of selling it twice.
     const idempotency = req.get("idempotency-key");
@@ -127,6 +129,8 @@ export function mountLocalRelay(app: express.Express) {
           res.sendStatus(403); return;
         }
         key = tx.transactionId;
+        if (payload.resource?.url === row.url && payload.accepted.payTo === row.pay_to &&
+            payload.accepted.asset === USDC && payload.accepted.network === NETWORK) attributionKey = key;
       } catch { res.status(400).json({ error: "Invalid PAYMENT-SIGNATURE." }); return; }
       // A signed transfer reaches the laptop at most once, so a replay cannot buy a second execution.
       const [claim] = await sql`INSERT INTO local_payment_claims (payment_key, share_id)
@@ -150,7 +154,11 @@ export function mountLocalRelay(app: express.Express) {
         delivered: false, deadline: Date.now() + 25_000, finish });
     });
     if (!result) { res.status(502).json({ error: "Local execution unavailable or failed." }); return; }
-    if (result.headers["payment-response"]) res.set("PAYMENT-RESPONSE", result.headers["payment-response"]);
+    const receipt = result.headers["payment-response"];
+    if (receipt) {
+      res.set("PAYMENT-RESPONSE", receipt);
+      if (attributionKey && result.status < 300) recordRelaySettlement(attributionKey, receipt);
+    }
     const quoted = result.headers["payment-required"];
     if (quoted) {
       try {
@@ -175,6 +183,17 @@ export function mountLocalRelay(app: express.Express) {
     }
     return window.count >= 30;
   }
+}
+
+// A relay claim alone only means the laptop received a payment attempt. Public earnings also require
+// its matching receipt and an independent consensus record. Recording does not delay the paid response.
+function recordRelaySettlement(key: string, header: string) {
+  try {
+    const receipt = decodePaymentResponseHeader(header);
+    if (!receipt.success || receipt.network !== NETWORK || mirrorTxId(receipt.transaction) !== mirrorTxId(key)) return;
+  } catch { return; }
+  void sql`UPDATE local_payment_claims SET settlement_reported_at = now() WHERE payment_key = ${key}`
+    .catch(() => console.warn("Could not record a local settlement receipt."));
 }
 
 function isJson(text: string) {

@@ -7,6 +7,7 @@ import { toAtomic, toUsd } from "./catalog.ts";
 import { agentEarnings } from "./earnings.ts";
 import { fundingSchema, fundingStatus, prepareFunding, requestFunding } from "./funding.ts";
 import { identityTopic, publishIdentity } from "./identity.ts";
+import { localPublisherSettings, setLocalEarnings } from "./local-agents.ts";
 import { perIp } from "./limit.ts";
 import { browserHeaders, endOwnerSession, ownerProfile, sameOrigin, startWalletLogin, walletProjectId } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
@@ -51,7 +52,7 @@ export function mountAgentPages(app: express.Express) {
   app.get("/agent/settings", async (req, res) => {
     const profile = await ownerProfile(req);
     if (!profile) { res.status(401).json({ error: "Sign in again to open agent settings." }); return; }
-    const [wallet, blocked, connections, receipts] = await Promise.all([
+    const [wallet, blocked, connections, receipts, localPublisher] = await Promise.all([
       walletStatus(profile, false),
       sql`SELECT l.id::text, l.display_name AS name, l.url, l.method
         FROM blocked_listings b JOIN listings l ON l.id = b.listing_id
@@ -62,8 +63,9 @@ export function mountAgentPages(app: express.Express) {
         WHERE g.profile_id = ${profile.id} AND g.revoked_at IS NULL AND g.grant_expires_at > now()
         ORDER BY g.created_at DESC`,
       agentReceipts(profile, 10),
+      localPublisherSettings(profile.id),
     ]);
-    res.json({ wallet, blocked, connections, receipts });
+    res.json({ wallet, blocked, connections, receipts, localPublisher });
   });
   app.post("/agent/wallet", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);
@@ -78,6 +80,15 @@ export function mountAgentPages(app: express.Express) {
       console.warn("agent earnings:", (error as Error).message);
       res.status(503).json({ error: "Earnings are temporarily unavailable. Try refreshing." });
     }
+  });
+  app.post("/agent/earnings/publication", sameOrigin, async (req, res) => {
+    const profile = await ownerProfile(req);
+    if (!profile) { res.status(401).json({ error: "Sign in to manage public earnings." }); return; }
+    const input = z.object({ enabled: z.boolean() }).safeParse(req.body);
+    if (!input.success) { res.status(400).json({ error: "Choose whether to show earnings on your profile." }); return; }
+    const result = await setLocalEarnings(profile.id, input.data.enabled);
+    if (!result) { res.status(409).json({ error: "Publish a local endpoint that pays your agent’s spending wallet first." }); return; }
+    res.json(result);
   });
   app.post("/agent/identity", sameOrigin, async (req, res) => {
     const profile = await ownerProfile(req);

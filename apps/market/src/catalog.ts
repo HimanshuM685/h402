@@ -194,7 +194,7 @@ export const toUsd = (atomic: bigint | number | string) => Number(atomic) / 10 *
 export const toAtomic = (usd: number) => BigInt(Math.round(usd * 10 ** USDC_DECIMALS));
 
 export const listingView = (l: any) => ({
-  ...(l.share_id ? { local: { status: availability(l), lastOnline: l.last_online } } : {}),
+  ...(l.share_id ? { local: { status: availability(l), lastOnline: l.last_online, agentId: l.public_agent_id } } : {}),
   serviceId: String(l.id), merchant: l.merchant_name, name: l.display_name ?? null, method: l.method, url: l.url, description: l.description,
   source: l.source, verified: l.source === "h402", ensName: l.ens_name ?? null, priceUsd: toUsd(l.price_atomic), priceAtomic: String(l.price_atomic), asset: USDC, network: NETWORK, payTo: l.pay_to,
   inputSchema: l.input_schema, outputExample: l.output_example, version: l.version, metadataHash: l.metadata_hash,
@@ -207,11 +207,14 @@ export const listingView = (l: any) => ({
 export async function searchListings(
   q?: string,
   maxPriceUsd?: number,
-  { after, method, limit = 50, verifiedOnly = false }: { after?: string; method?: string; limit?: number; verifiedOnly?: boolean } = {},
+  { after, method, limit = 50, verifiedOnly = false, localAgentId }: {
+    after?: string; method?: string; limit?: number; verifiedOnly?: boolean; localAgentId?: string;
+  } = {},
 ) {
   const rows = await sql`SELECT l.*, m.name AS merchant_name, s.id AS share_id, s.paused, s.expires_at,
-    s.healthy, s.last_online, s.relay_instance, e.name AS ens_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
+    s.healthy, s.last_online, s.relay_instance, e.name AS ens_name, p.public_agent_id FROM listings l JOIN merchants m ON m.id = l.merchant_id
     LEFT JOIN local_shares s ON s.listing_id = l.id
+    LEFT JOIN profiles p ON p.id = s.profile_id
     LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired'
     WHERE l.status = 'active'
     ${q ? sql`AND (lower(coalesce(e.name, '')) = lower(${q}) OR l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
@@ -220,6 +223,7 @@ export async function searchListings(
     ${after ? sql`AND l.id > ${after}` : sql``}
     ${method ? sql`AND l.method = ${method}` : sql``}
     ${verifiedOnly ? sql`AND l.source = 'h402'` : sql``}
+    ${localAgentId ? sql`AND p.public_agent_id = ${localAgentId}` : sql``}
     ${maxPriceUsd !== undefined ? sql`AND l.price_atomic <= ${toAtomic(maxPriceUsd).toString()}` : sql``}
     ORDER BY l.id LIMIT ${limit}`;
   return rows.map(listingView);
@@ -227,8 +231,9 @@ export async function searchListings(
 
 export async function getActiveListing(id: string | number) {
   const [l] = await sql`SELECT l.*, m.name AS merchant_name, s.id AS share_id, s.paused, s.expires_at,
-    s.healthy, s.last_online, s.relay_instance, e.name AS ens_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
+    s.healthy, s.last_online, s.relay_instance, e.name AS ens_name, p.public_agent_id FROM listings l JOIN merchants m ON m.id = l.merchant_id
     LEFT JOIN local_shares s ON s.listing_id = l.id
+    LEFT JOIN profiles p ON p.id = s.profile_id
     LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired'
     WHERE l.id = ${Number(id)} AND l.status = 'active'`;
   return l;

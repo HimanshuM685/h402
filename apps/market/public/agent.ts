@@ -2,6 +2,7 @@ import { SignClient } from "@walletconnect/sign-client";
 import QRCode from "qrcode";
 import { logoPath } from "../src/brand.ts";
 import type { agentEarnings } from "../src/earnings.ts";
+import type { localPublisherSettings } from "../src/local-agents.ts";
 import type { identityStatus } from "../src/identity.ts";
 
 const chain = "hedera:testnet";
@@ -165,6 +166,7 @@ async function login() {
 
 type Listing = { serviceId: string; name: string | null; merchant: string; url: string; method: string; priceUsd: number; payTo: string; version: number; verified?: boolean };
 type Settings = {
+  localPublisher: Awaited<ReturnType<typeof localPublisherSettings>>;
   wallet: { agentId: string; accountId: string | null; balanceUsd: number | null; hashscan: string | null;
     identity: Awaited<ReturnType<typeof identityStatus>> | null;
     budget: { limitUsd: number; remainingUsd: number; spentUsd: number; reservedUsd: number } };
@@ -369,9 +371,24 @@ function renderIdentity(identity: Settings["wallet"]["identity"]) {
   if (identity.publicUrl) publicLink.href = identity.publicUrl;
 }
 
+function renderLocalPublisher(publisher: Settings["localPublisher"]) {
+  select("public-earnings-setting").hidden = !publisher?.profileUrl && !publisher?.enabled;
+  if (!publisher) return;
+  const link = select<HTMLAnchorElement>("local-agent-profile");
+  link.hidden = !publisher.profileUrl;
+  if (publisher.profileUrl) link.href = publisher.profileUrl;
+  const toggle = select<HTMLButtonElement>("public-earnings-toggle");
+  toggle.hidden = !publisher.eligible && !publisher.enabled;
+  toggle.textContent = publisher.enabled ? "Hide public earnings" : "Show public earnings";
+  select("public-earnings-description").textContent = !publisher.eligible
+    ? "Set a published local endpoint’s payout to your agent’s spending wallet to show earnings."
+    : "Share settled local sales, x402 supplier spend, and related transaction links on your agent profile.";
+}
+
 async function showSettings(resetBudget = false) {
   settings = await request<Settings>("/agent/settings");
   const { wallet, blocked, receipts, connections } = settings;
+  renderLocalPublisher(settings.localPublisher);
   if (earningsAccount !== undefined && earningsAccount !== wallet.accountId) void showEarnings(); // wallet created or changed
   earningsAccount = wallet.accountId;
   select("wallet").replaceChildren(
@@ -618,8 +635,16 @@ async function showShares(scroll = false) {
 if ("dashboard" in document.body.dataset) {
   bindFunding();
   select<HTMLButtonElement>("earnings-refresh").onclick = () => void showEarnings();
+  const publicEarnings = select<HTMLButtonElement>("public-earnings-toggle");
+  publicEarnings.onclick = () => void run(async () => {
+    settings.localPublisher = await request<Settings["localPublisher"]>("/agent/earnings/publication", { enabled: !settings.localPublisher.enabled });
+    renderLocalPublisher(settings.localPublisher);
+    feedback(settings.localPublisher.enabled ? "Earnings are public." : "Earnings are private.", "success");
+  }, publicEarnings);
   void showEarnings();
-  select<HTMLButtonElement>("shares-refresh").onclick = () => void run(() => showShares());
+  select<HTMLButtonElement>("shares-refresh").onclick = () => void run(async () => {
+    await Promise.all([showShares(), showSettings()]);
+  });
   void showShares(true).catch(() => setList("local-shares", [], "Could not load local endpoints. Refresh to retry."));
   void run(async () => {
     feedback("Loading your agent…");

@@ -10,7 +10,7 @@ import { EnsIdentity } from "../../../../../components/ens-identity";
 import { Header } from "../../../../../components/header";
 import { MerchantMark } from "../../../../../components/merchant-mark";
 import { bazaarUrl, getBazaarMerchant } from "../../../../../lib/bazaar";
-import { catalogHref, getCatalog, mergeCatalog, networkLabel, offerLabel, walletExplorer } from "../../../../../lib/catalog";
+import { catalogHref, getCatalog, localAgentHref, mergeCatalog, networkLabel, offerLabel, walletExplorer } from "../../../../../lib/catalog";
 import { agentHref, looksLikeEnsName, resolveEnsName, reverseEnsAccount } from "../../../../../lib/ens";
 
 export const metadata: Metadata = { title: "Merchant profile" };
@@ -39,12 +39,14 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
   const networkId = `hedera:${network}`;
   const [bazaar, local, ensName] = await Promise.all([
     getBazaarMerchant(network, wallet),
-    getCatalog(wallet),
+    getCatalog(),
     reverseEnsAccount(wallet),
   ]);
-  const endpoints = mergeCatalog(bazaar?.listings ?? [], (local ?? []).filter(
-    listing => listing.payTo === wallet && listing.network === networkId,
-  ));
+  const matching = mergeCatalog(bazaar?.listings ?? [], local ?? []).filter(listing => listing.payTo === wallet && listing.network === networkId);
+  const endpoints = matching.filter(listing => !listing.local?.agentId);
+  const localAgents = new Set(matching.flatMap(listing => listing.local?.agentId ? [listing.local.agentId] : []));
+  if (!endpoints.length && localAgents.size === 1) redirect(localAgentHref([...localAgents][0]));
+  if (!endpoints.length && localAgents.size > 1) redirect("/agents");
   if (!bazaar && endpoints.length === 0) notFound();
 
   const ens = ensName ?? endpoints.find(l => l.ensName)?.ensName ?? null;
@@ -56,9 +58,9 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
   const lastPaid = displayDate(bazaar?.lastPaidAt);
   const stats = [
     { label: "Published endpoints", value: endpoints.length.toLocaleString("en-US") },
-    { label: "Settled payments", value: bazaar?.payments?.toLocaleString("en-US") },
-    { label: "Unique payers", value: bazaar?.uniquePayers?.toLocaleString("en-US") },
-    { label: "Payment volume", value: bazaar?.turnover.length ? bazaar.turnover.map(offerLabel).join(" · ") : undefined },
+    { label: "Settled payments", value: localAgents.size ? undefined : bazaar?.payments?.toLocaleString("en-US") },
+    { label: "Unique payers", value: localAgents.size ? undefined : bazaar?.uniquePayers?.toLocaleString("en-US") },
+    { label: "Payment volume", value: !localAgents.size && bazaar?.turnover.length ? bazaar.turnover.map(offerLabel).join(" · ") : undefined },
   ].filter(stat => stat.value !== undefined);
 
   return (
@@ -130,7 +132,7 @@ export default async function MerchantPage({ params }: { params: Promise<{ netwo
           </div> : <p className="empty-state">This merchant has no published endpoints available right now.</p>}
         </section>
 
-        {bazaar && bazaar.recent.length > 0 && <section className="merchant-profile-section" aria-labelledby="merchant-payments">
+        {bazaar && !localAgents.size && bazaar.recent.length > 0 && <section className="merchant-profile-section" aria-labelledby="merchant-payments">
           <h2 id="merchant-payments">Recent payments</h2>
           <ul className="catalog-list merchant-receipts">
             {bazaar.recent.map((entry, index) => (

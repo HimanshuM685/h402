@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { getBazaarCatalog, getBazaarMerchant } from "../apps/h402-frontend/lib/bazaar.ts";
-import { groupMerchants, listingPrice, mergeCatalog, merchantProfileHref, offerLabel } from "../apps/h402-frontend/lib/catalog.ts";
+import { groupLocalAgents, groupMerchants, listingPrice, mergeCatalog, merchantProfileHref, offerLabel, type Listing } from "../apps/h402-frontend/lib/catalog.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -35,6 +35,18 @@ it("loads all Bazaar pages, uses its merchant identity, and merges existing h402
     name: "Bazaar Seller", aliases: ["Bazaar Seller", "Local Seller"],
     bazaar: { merchantIcon: "https://seller.example/logo.png", payments: 4 },
   }]);
+});
+
+it("keeps self-hosted merchants separate from local agents even when they share the same payout", () => {
+  const hosted: Listing = { serviceId: "10", method: "POST", network: "hedera:testnet", payTo: "0.0.1001",
+    merchant: "Hosted Seller", description: "", priceUsd: 0.05, url: "https://seller.example/report" };
+  const local: Listing = { ...hosted, serviceId: "11", url: "https://api.h402.example/share/route", merchant: "Local Research",
+    local: { agentId: "8ba0f56f-13db-4dc3-a533-aca084bb39bc", status: "offline", lastOnline: null } };
+  const staleBazaar = { ...hosted, url: local.url, serviceId: "bazaar:1", payTo: "0.0.1002" };
+  const anotherShare = { ...local, serviceId: "12", url: `${local.url}-2`, payTo: "0.0.1003" };
+  const catalog = mergeCatalog([hosted, staleBazaar], [local, anotherShare]);
+  expect(groupMerchants(catalog)).toMatchObject([{ endpoints: [hosted] }]);
+  expect(groupLocalAgents(catalog)).toEqual([{ id: local.local!.agentId, name: "Local Research", endpoints: [local, anotherShare] }]);
 });
 
 it("preserves the healthy Bazaar network when another feed fails", async () => {

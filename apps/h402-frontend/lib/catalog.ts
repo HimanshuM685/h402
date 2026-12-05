@@ -5,7 +5,7 @@ export type PaymentOffer = { asset: string; amount: string; symbol?: string; dec
 
 export type Listing = {
   serviceId: string;
-  local?: { status: "online" | "offline" | "paused"; lastOnline: string | null };
+  local?: { status: "online" | "offline" | "paused"; lastOnline: string | null; agentId?: string };
   name?: string | null;
   ensName?: string | null; // agent name under the h402 ENS parent (Sepolia), when one was published
   merchant: string;
@@ -88,8 +88,13 @@ export async function getCatalog(query?: string): Promise<Listing[] | null> {
 }
 
 export function mergeCatalog(bazaar: Listing[], local: Listing[]) {
+  const routeKey = (listing: Listing) => JSON.stringify([listing.network, listing.method, listing.url]);
   const key = (listing: Listing) => JSON.stringify([listing.network, listing.method, listing.url, listing.payTo]);
   const merged = new Map(bazaar.map(listing => [key(listing), listing]));
+  const connectorRoutes = new Set(local.filter(listing => listing.local?.agentId).map(routeKey));
+  for (const [id, listing] of merged) {
+    if (connectorRoutes.has(routeKey(listing))) merged.delete(id); // Bazaar can still advertise an earlier payee or publisher label.
+  }
   for (const listing of local) {
     const dedupeKey = key(listing);
     const published = merged.get(dedupeKey);
@@ -110,6 +115,7 @@ export function mergeCatalog(bazaar: Listing[], local: Listing[]) {
 export function groupMerchants(listings: Listing[]) {
   const merchants = new Map<string, Merchant>();
   for (const listing of listings) {
+    if (listing.local?.agentId) continue;
     const key = `${listing.network}/${listing.payTo}`;
     const current = merchants.get(key);
     const aliases = [listing.merchant, ...(listing.merchantAlias ? [listing.merchantAlias] : [])];
@@ -129,6 +135,20 @@ export function groupMerchants(listings: Listing[]) {
   }
   return [...merchants.values()];
 }
+
+export function groupLocalAgents(listings: Listing[]) {
+  const groups = new Map<string, { id: string; name: string; endpoints: Listing[] }>();
+  for (const listing of listings) {
+    const id = listing.local?.agentId;
+    if (!id) continue;
+    const agent = groups.get(id);
+    if (agent) agent.endpoints.push(listing);
+    else groups.set(id, { id, name: listing.merchant, endpoints: [listing] });
+  }
+  return [...groups.values()];
+}
+
+export const localAgentHref = (id: string) => `/agents/local/${encodeURIComponent(id)}`;
 
 export function matchesSearch(query: string, fields: string[]) {
   const text = fields.join(" ").toLowerCase();

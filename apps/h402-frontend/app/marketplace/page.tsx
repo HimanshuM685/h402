@@ -16,7 +16,7 @@ import { getActivity } from "../../lib/activity";
 import { getBooks } from "../../lib/books";
 import { bazaarUrl, getBazaarCatalog } from "../../lib/bazaar";
 import {
-  catalogHref, comparePrices, endpointTitle, getCatalog, groupMerchants, listingPrice, matchesSearch,
+  catalogHref, comparePrices, endpointTitle, getCatalog, groupLocalAgents, groupMerchants, listingPrice, matchesSearch,
   mergeCatalog, merchantProfileHref, methods, pageSize, walletExplorer, type CatalogFilters, type Merchant,
 } from "../../lib/catalog";
 import { resolveEnsNames, type EnsLookup } from "../../lib/ens";
@@ -26,7 +26,7 @@ export const metadata: Metadata = { title: "Marketplace" };
 const endpointSorts = { catalog: "Catalog order", name: "Endpoint name", low: "Lowest price", high: "Highest price" };
 const merchantSorts = { endpoints: "Most endpoints", name: "Merchant name", low: "Lowest starting price" };
 
-function MerchantEntry({ merchant, ens }: { merchant: Merchant; ens?: EnsLookup | null }) {
+function MerchantEntry({ merchant, ens, sharedPayout }: { merchant: Merchant; ens?: EnsLookup | null; sharedPayout: boolean }) {
   const explorer = walletExplorer(merchant.network, merchant.address);
   const href = merchantProfileHref(merchant.network, merchant.address);
   const network = merchant.network === "hedera:mainnet" ? "mainnet" : "testnet";
@@ -49,7 +49,7 @@ function MerchantEntry({ merchant, ens }: { merchant: Merchant; ens?: EnsLookup 
         </div>
       </div>
       <div className="merchant-count"><strong>{merchant.endpoints.length}</strong><span> {merchant.endpoints.length === 1 ? "endpoint" : "endpoints"}</span>
-        {merchant.bazaar?.payments !== undefined && <span className="merchant-payments">{merchant.bazaar.payments} settled {merchant.bazaar.payments === 1 ? "payment" : "payments"}</span>}
+        {!sharedPayout && merchant.bazaar?.payments !== undefined && <span className="merchant-payments">{merchant.bazaar.payments} settled {merchant.bazaar.payments === 1 ? "payment" : "payments"}</span>}
       </div>
       <div className="merchant-price"><span className="mobile-from">From </span>{listingPrice(merchant.startingPrice)}</div>
       <div className="merchant-actions">
@@ -79,6 +79,8 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
   const catalog = mergeCatalog(bazaar.listings, local ?? []);
   const available = local !== null || bazaar.available;
   const merchants = groupMerchants(catalog);
+  const localAgents = groupLocalAgents(catalog);
+  const localPayouts = new Set(catalog.flatMap(l => l.local?.agentId ? [`${l.network}/${l.payTo}`] : []));
   const activeMerchant = wallet ? merchants.find(merchant => merchant.address === wallet && (!network || merchant.network === network)) : undefined;
   const foundEndpoints = view ? [] : catalog.filter(listing =>
     (!method || listing.method === method) && (!wallet || listing.payTo === wallet) &&
@@ -139,6 +141,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
             <Link href={catalogHref({ view: "merchants" })} scroll={false} aria-current={view ? "page" : undefined}>
               Merchants {available && <span aria-hidden="true">{merchants.length.toLocaleString("en-US")}</span>}
             </Link>
+            <Link href="/agents">Agents {available && <span aria-hidden="true">{localAgents.length.toLocaleString("en-US")}</span>}</Link>
           </nav>
 
           <CatalogFilterForm view={view ?? "endpoints"} key={`${view}|${q}|${method}|${sort}|${wallet}|${network}`}>
@@ -196,6 +199,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
                     <MerchantEntry
                       key={`${merchant.network}/${merchant.address}`}
                       merchant={merchant}
+                      sharedPayout={localPayouts.has(`${merchant.network}/${merchant.address}`)}
                       ens={merchant.ensName ? ensByName.get(merchant.ensName.toLowerCase()) : null}
                     />
                   ))}
@@ -203,7 +207,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
               ) : (
                 <div className="catalog-list">
                   <div className="catalog-grid catalog-head">
-                    <span>Endpoint</span><span>Route</span><span>Merchant / ENS</span><span>Price per call</span><span />
+                    <span>Endpoint</span><span>Route</span><span>Publisher / ENS</span><span>Price per call</span><span />
                   </div>
                   {pageListings.map(listing => (
                     <Endpoint

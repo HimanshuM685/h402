@@ -1,7 +1,7 @@
 import { LocalStatus } from "./local-status";
 import Link from "next/link";
 import { bazaarUrl } from "../lib/bazaar";
-import { displayPath, endpointTitle, listingPrice, merchantProfileHref, networkLabel, offerLabel, walletExplorer, type Listing } from "../lib/catalog";
+import { displayPath, endpointTitle, listingPrice, localAgentHref, merchantProfileHref, networkLabel, offerLabel, walletExplorer, type Listing } from "../lib/catalog";
 import { agentHref } from "../lib/ens";
 import { CopyButton } from "./copy-button";
 import { EnsIdentity } from "./ens-identity";
@@ -27,7 +27,7 @@ export function Endpoint({
         <div className="endpoint-route"><span className="method-tag">{listing.method}</span><code title={listing.url}>{displayPath(listing)}</code></div>
         {showMerchant && (
           <div className="endpoint-merchant">
-            <span>{listing.merchant}</span>
+            <span>{listing.merchant}{local?.agentId && <span className="endpoint-publisher-type">Agent</span>}</span>
             <EnsIdentity name={listing.ensName} account={listing.payTo} alias={ensAlias} verified={ensVerified} network={network} />
           </div>
         )}
@@ -47,7 +47,9 @@ export function Endpoint({
               <CopyButton value={listing.payTo} label={`Copy payout wallet for ${name}`} />
             </div>
             <div className="detail-links">
-              {showMerchant && <Link href={merchantProfileHref(listing.network, listing.payTo)}>View merchant profile</Link>}
+              {showMerchant && (local?.agentId
+                ? <Link href={localAgentHref(local.agentId)}>View agent profile</Link>
+                : <Link href={merchantProfileHref(listing.network, listing.payTo)}>View merchant profile</Link>)}
               {explorer && <a href={explorer} target="_blank" rel="noreferrer">View on HashScan</a>}
               {listing.ensName && <Link href={agentHref(listing.ensName)}>ENS agent page</Link>}
             </div>

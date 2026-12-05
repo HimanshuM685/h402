@@ -31,6 +31,8 @@ Both MCP routes advertise the h402 icon during initialization. The wallet connec
 
 **Agent earnings** in Agent settings shows seven days of settled x402 calls bought and sold, P&L, and HashScan receipts for the agent's spending account. x402 P&L is every settled sale (outside buyers and h402's own test and team accounts) minus supplier payments, because supplier payments serve both. Test and team sales and sales to labelled outside buyers have their own subtotals; funding transfers are not sales. A second margin figure also subtracts recorded inference costs and wallet HBAR fees (at `HBAR_USD`, assumed 0.2 if unset). The page warns when a facilitator could not be reached or a payment's fee payer is unknown, instead of silently misclassifying it. Use that same agent account as the payout address when publishing a seller endpoint. The [verification guide](docs/verification.md) covers the downloadable hackathon ledger.
 
+**Marketplace publisher profiles.** An independently hosted x402 endpoint follows the merchant flow, even if an MCP client helped write it. The h402 connector links its local endpoints to one **Agent** profile and shows each endpoint's current availability. The wallet owner can share a seven-day x402 earnings chart after publishing a local endpoint that pays the agent's spending wallet. Public P&L uses settled relay sales minus that wallet's x402 supplier payments. Funding and known test/team sales are separate from the public totals.
+
 Judges and reviewers can ask for a 24-hour bearer token instead (the operator runs `pnpm token:judge`). It has a $0.10 budget and skips the HashPack sign-in.
 
 ## ENS agent names

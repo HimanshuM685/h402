@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import { PrivateKey } from "@hiero-ledger/sdk";
+import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/hedera";
 import { settings } from "../apps/market/public/local-connector.mjs";
 import { availability, relayInstance } from "../apps/market/src/local-status.ts";
 
@@ -53,7 +54,11 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
   paid = marketRoutes({ payTo: "0.0.7777", facilitator: {
     getSupported: async () => supported,
     verify: async () => ({ isValid: allowVerify, payer: "0.0.1001" }),
-    settle: async () => { settlements++; return { success: true, transaction: "mock", network: "hedera:testnet" }; },
+    settle: async (payment: { payload: Parameters<typeof extractTransactionFromPayload>[0] }) => {
+      settlements++;
+      const transfer = inspectHederaTransaction(extractTransactionFromPayload(payment.payload));
+      return { success: true, transaction: transfer.transactionId, network: "hedera:testnet" };
+    },
   } as any, routes: { "POST /export": { name: "CSV Export", description: "Echo input", price: "$0.01",
     input: { text: "demo" }, inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     outputExample: { exported: "demo" } } } });
@@ -122,6 +127,10 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
     const bought = await buy();
     expect(bought.result).toEqual({ exported: "ok" });
     expect(bought.settle?.success).toBe(true);
+    await vi.waitFor(async () => {
+      const [claim] = await sql`SELECT settlement_reported_at FROM local_payment_claims WHERE payment_key = ${signed.tx.transactionId}`;
+      expect(claim?.settlement_reported_at).toBeInstanceOf(Date);
+    });
     expect((await buy()).status).toBe(409);
     // A lost response is replayed by the seller's SDK through the relay instead of being sold twice.
     const keyed = { "content-type": "application/json", "Idempotency-Key": "relay-retry-job-0001" };
