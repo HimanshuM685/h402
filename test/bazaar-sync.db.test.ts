@@ -69,8 +69,8 @@ describe.skipIf(!hasDb)("bazaar sync (db)", () => {
     expect(theirs).toMatchObject({ source: "bazaar", status: "active", pay_to: "0.0.7007", version: 1, method: "POST" });
     expect(String(theirs.price_atomic)).toBe("20000");
     expect(await row(OURS)).toMatchObject({ source: "h402", pay_to: "0.0.1001", version: 3 });
-    await sync(); // the duplicate URL must not flip the row back and forth
-    expect((await row(THEIRS)).version).toBe(1);
+    expect(await sync()).toMatchObject({ skipped: true }); // unchanged Bazaar: no database work at all (Neon can sleep)
+    expect((await row(THEIRS)).version).toBe(1);           // and the duplicate URL never flips the row
   });
 
   it("bumps the version only on changed terms; retires only after a complete read", async () => {

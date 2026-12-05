@@ -2,17 +2,33 @@ import express from "express";
 import { applySchema } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
 import { addListing, createMerchant, disableListing, merchantByToken, searchListings, verifyMerchant } from "./catalog.ts";
-import { startHcsWorker } from "./hcs.ts";
+import { kickHcs, startHcsWorker } from "./hcs.ts";
+import { purgeExpired } from "./oauth.ts";
 import { refreshBazaar } from "./discovery.ts";
 import { bearer, mountMcp } from "./mcp.ts";
 import { mountOAuth } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
-import { callService, profileByToken, startReconciler, walletStatus } from "./signer.ts";
+import { callService, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
 
 const app = express();
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "100kb" }));
 app.use((_req, _res, next) => { refreshBazaar(); next(); }); // traffic-driven Bazaar import: at most once per TTL, in the background
+
+// Neon bills compute while the database is awake and suspends it after 5 idle minutes, so nothing here polls.
+// Housekeeping rides on requests that query the database anyway; bots on other paths never wake it.
+const lastRun = new Map<string, number>();
+const every = (name: string, ms: number, fn: () => unknown) => {
+  if (Date.now() - (lastRun.get(name) ?? 0) < ms) return;
+  lastRun.set(name, Date.now());
+  Promise.resolve().then(fn).catch(e => console.error(`${name}:`, (e as Error).message));
+};
+app.use(["/listings", "/mcp", "/api", "/agent", "/merchant", "/authorize", "/token", "/register"], (_req, _res, next) => {
+  every("hcs", 60_000, () => kickHcs());                // events enqueued by other processes (bootstrap verify, ledger --publish)
+  every("reconcile", 30_000, () => kickReconciler(0));
+  every("oauth purge", 3_600_000, purgeExpired);
+  next();
+});
 
 type Handler = (req: express.Request, res: express.Response) => Promise<unknown>;
 const wrap = (fn: Handler) => (req: express.Request, res: express.Response) =>
@@ -94,4 +110,4 @@ await applySchema();
 app.listen(port, () => console.log(`market on :${port}`));
 startHcsWorker();
 refreshBazaar(); // first Bazaar import at boot; afterwards traffic triggers it (see the middleware above)
-startReconciler();
+kickReconciler(0); // finish purchases an earlier run left; re-arms only while some are unfinished

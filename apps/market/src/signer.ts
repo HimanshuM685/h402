@@ -205,18 +205,33 @@ async function reconcile(p: { id: string; tx_id: string | null }): Promise<"sett
   return "unknown";
 }
 
-/** Background: settle or release signed purchases; release reservations abandoned before signing. */
-export function startReconciler(intervalMs = 30_000) {
-  const tick = async () => {
-    for (const p of await sql`SELECT id, tx_id FROM purchases WHERE state = 'signed' AND updated_at < now() - interval '20 seconds' LIMIT 50`) {
-      await reconcile(p as any).catch(e => console.error("reconcile", p.id, e.message));
-    }
-    for (const p of await sql`SELECT id FROM purchases WHERE state = 'reserved' AND updated_at < now() - interval '5 minutes'`) {
-      await release(p.id, "released", ["reserved"]);
-    }
-  };
-  const loop = () => tick().catch(e => console.error("reconciler:", e.message)).finally(() => setTimeout(loop, intervalMs));
-  loop();
+const RECONCILE_EVERY_MS = 30_000;
+let reconcileTimer: ReturnType<typeof setTimeout> | undefined;
+let reconciling = false;
+
+/**
+ * Settle or release signed purchases; release reservations abandoned before signing. No polling (Neon bills compute
+ * while the database is awake): runs at boot, after a purchase starts, and on DB-backed requests (index.ts), and
+ * re-arms only while unfinished purchases exist.
+ */
+export function kickReconciler(delayMs = RECONCILE_EVERY_MS) {
+  if (reconcileTimer || reconciling) return;
+  reconcileTimer = setTimeout(async () => {
+    reconcileTimer = undefined;
+    reconciling = true;
+    let pending = false;
+    try {
+      for (const p of await sql`SELECT id, tx_id FROM purchases WHERE state = 'signed' AND updated_at < now() - interval '20 seconds' LIMIT 50`) {
+        await reconcile(p as any).catch(e => console.error("reconcile", p.id, e.message));
+      }
+      for (const p of await sql`SELECT id FROM purchases WHERE state = 'reserved' AND updated_at < now() - interval '5 minutes'`) {
+        await release(p.id, "released", ["reserved"]);
+      }
+      [{ pending }] = await sql`SELECT EXISTS (SELECT 1 FROM purchases WHERE state IN ('signed','reserved')) AS pending`;
+    } catch (e) { console.error("reconciler:", (e as Error).message); pending = true; }
+    finally { reconciling = false; }
+    if (pending) kickReconciler();
+  }, delayMs);
 }
 
 const done = (row: any, note: string) => ({ receipt: row.receipt, result: row.result, replayed: true, note });
@@ -285,6 +300,7 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
       WHERE purchases.state IN ('failed','released') RETURNING 1`;
     if (!claimed.length) throw new PolicyError("in_progress", "same purchase is already in progress");
   });
+  kickReconciler(); // this purchase may need settling or releasing if the call below is interrupted
 
   let signed;
   let txId: string;

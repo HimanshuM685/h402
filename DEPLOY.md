@@ -112,3 +112,4 @@ docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /o
 | `verify`: `invalid_exact_hedera_payload_preflight_failed` | TESTBUYER has 0 USDC. Fund it at the faucet. |
 | `bind: address already in use` | Another program uses that port. Set a free one in `.env` (e.g. `MARKET_PORT=4500`), then `sudo ./deploy/nginx.sh you@email.com` and `docker compose up -d`. |
 | A container restarts in a loop | Check `docker compose logs <service>`. The usual cause is an empty or wrong value in `.env`. |
+| Neon compute hours climb while nobody uses the site | Nothing in h402 polls the database while idle, so Neon suspends it 5 minutes after the last request. Something outside is sending requests: check for uptime monitors or bots hitting `api.DOMAIN`. Also set the compute's max size to 0.25 CU in the Neon console. |

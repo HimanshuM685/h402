@@ -260,7 +260,6 @@ export function mountOAuth(app: express.Express) {
     clientRegistrationOptions: { clientIdGeneration: false, clientSecretExpirySeconds: 0 },
   }));
   oauthLoginRoutes(app);
-  setInterval(() => void purgeExpired().catch(e => console.error("oauth purge:", e.message)), 600_000).unref();
 }
 
 /** Delete expired logins, codes, owner sessions and dead grants, so unauthenticated page loads cannot grow the DB. */

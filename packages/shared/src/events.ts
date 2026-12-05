@@ -25,6 +25,13 @@ export const encodeEvent = (e: HcsEvent) => {
   return s;
 };
 
+let enqueued: (() => void) | undefined;
+/** Register the in-process publisher (the market's HCS worker); called after every enqueue. */
+export const onEnqueue = (fn: () => void) => { enqueued = fn; };
+
 /** Insert into outbox inside the caller's transaction; duplicates collapse on eventId. */
-export const enqueue = (tx: Sql, e: HcsEvent) =>
-  tx`INSERT INTO outbox (event_id, payload) VALUES (${e.eventId}, ${tx.json(e as any)}) ON CONFLICT DO NOTHING`;
+export const enqueue = async (tx: Sql, e: HcsEvent) => {
+  const r = await tx`INSERT INTO outbox (event_id, payload) VALUES (${e.eventId}, ${tx.json(e as any)}) ON CONFLICT DO NOTHING`;
+  enqueued?.(); // the worker waits a moment before reading, so the caller's transaction has committed
+  return r;
+};
