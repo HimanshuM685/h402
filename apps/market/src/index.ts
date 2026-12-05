@@ -12,11 +12,12 @@ import { PolicyError } from "./policy.ts";
 import { perIp } from "./limit.ts";
 import { assertPublicHttps, merchantText } from "./net.ts";
 import { callService, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
-import { apiHeaders } from "../../../packages/shared/src/headers.ts";
+import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 
 const app = express();
 app.disable("x-powered-by");
 app.use(apiHeaders);
+app.use(["/listings", "/audit", "/health"], publicCors);
 app.set("trust proxy", 1); // behind Nginx: x402 resource URLs must say https
 app.use(express.json({ limit: "100kb" }));
 app.use((_req, _res, next) => { refreshBazaar(); next(); }); // traffic-driven Bazaar import: at most once per TTL, in the background
