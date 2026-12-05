@@ -91,7 +91,7 @@ h402 imports every Hedera testnet USDC endpoint in the Bazaar as an unverified l
 
 ## An ENS name for your listing
 
-Every verified merchant gets a name under h402's parent on Sepolia that points to its payout account, so buyers can check where USDC goes and agents can pay it by name. Three steps, all with your merchant token (set `MARKET_URL` to the market, e.g. `https://api.h402.007575.xyz`):
+Every verified merchant gets a name under h402's parent on Sepolia that points to its payout account, so buyers can check where USDC goes and agents can pay it by name. Names are for always-on merchant endpoints only: a local endpoint shared from a laptop (see the MCP guide) is temporary, is not a merchant, and never gets a name or appears under one. Three steps, all with your merchant token (set `MARKET_URL` to the market, e.g. `https://api.h402.007575.xyz`):
 
 ```bash
 pnpm merchant ens claim <merchant token> jokes        # optional: choose jokes.<parent>.eth

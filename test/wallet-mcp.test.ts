@@ -264,6 +264,18 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       config: { name: "Exporter", port: 8080, path: "/export", health_path: "/health" } });
     expect(await toolJson(secondClient, "local_shares")).toEqual([draftShare]);
     expect((await secondClient.callTool({ name: "publish_local_share", arguments: { id: draftShare.id } })).isError).toBe(true);
+    // A local share is not a merchant: even when its payee has an ENS name, the listing never shows or uses it.
+    const localPayee = `0.0.7${String(Date.now()).slice(-7)}`;
+    const [{ listing_id: shareListing }] = await sql`SELECT listing_id FROM local_shares WHERE id = ${draftShare.id}`;
+    await sql`UPDATE listings SET status = 'active', pay_to = ${localPayee}, price_atomic = 10000 WHERE id = ${shareListing}`;
+    await sql`INSERT INTO ens_names (pay_to, label, name) VALUES (${localPayee}, ${"t" + localPayee.slice(4)}, ${"t" + localPayee.slice(4) + ".test.eth"})`;
+    try {
+      const listed = await (await get(`/listings?q=${localPayee}`)).json();
+      expect(listed.find((l: { serviceId: string }) => l.serviceId === String(shareListing))).toMatchObject({ ensName: null });
+    } finally {
+      await sql`DELETE FROM ens_names WHERE pay_to = ${localPayee}`;
+      await sql`UPDATE listings SET status = 'pending', pay_to = NULL WHERE id = ${shareListing}`;
+    }
     const resources = await secondClient.listResources();
     expect(resources.resources.map(r => r.uri)).toContain("h402://docs/v1/facilitator");
     const guide = await secondClient.readResource({ uri: "h402://docs/v1/facilitator" });

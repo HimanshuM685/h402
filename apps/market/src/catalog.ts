@@ -176,7 +176,10 @@ export async function activate(l: any) {
     if (txId) await enqueue(tx as any, paymentEvent({ listingId: u.id, txId, asset: accept.asset, amount: accept.amount }));
     return { listingId: Number(u.id), status: "active", version: u.version, metadataHash, testPurchaseTx: txId };
   });
-  queueSpawn(accept.payTo); // the payee gets an ENS name in the background; never blocks or fails activation
+  // An always-on payee gets an ENS name in the background (never blocks or fails activation). A local share is not a
+  // merchant: it is temporary and goes offline, so it never gets a name.
+  const [local] = await sql`SELECT 1 FROM local_shares WHERE listing_id = ${l.id}`;
+  if (!local) queueSpawn(accept.payTo);
   return activated;
 }
 
@@ -215,7 +218,7 @@ export async function searchListings(
     s.healthy, s.last_online, s.relay_instance, e.name AS ens_name, p.public_agent_id FROM listings l JOIN merchants m ON m.id = l.merchant_id
     LEFT JOIN local_shares s ON s.listing_id = l.id
     LEFT JOIN profiles p ON p.id = s.profile_id
-    LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired'
+    LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired' AND s.id IS NULL -- local shares never carry a name
     WHERE l.status = 'active'
     ${q ? sql`AND (lower(coalesce(e.name, '')) = lower(${q}) OR l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
       OR strpos(lower(l.description), lower(${q})) > 0 OR strpos(lower(l.display_name), lower(${q})) > 0
@@ -234,7 +237,7 @@ export async function getActiveListing(id: string | number) {
     s.healthy, s.last_online, s.relay_instance, e.name AS ens_name, p.public_agent_id FROM listings l JOIN merchants m ON m.id = l.merchant_id
     LEFT JOIN local_shares s ON s.listing_id = l.id
     LEFT JOIN profiles p ON p.id = s.profile_id
-    LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired'
+    LEFT JOIN ens_names e ON e.pay_to = l.pay_to AND e.status <> 'retired' AND s.id IS NULL -- local shares never carry a name
     WHERE l.id = ${Number(id)} AND l.status = 'active'`;
   return l;
 }
