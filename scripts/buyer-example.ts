@@ -1,20 +1,49 @@
 // Minimal x402 buyer for teams not using MCP. Pays a route in testnet USDC from your own Hedera account.
-// npm i @x402/core@2.33.0 @x402/hedera@2.33.0 @hiero-ledger/sdk@2.90.1
-// HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> npx tsx buyer-example.ts https://<report-host>/report '{"topic":"How does x402 settle on Hedera?"}'
+// Standalone: npm i @x402/core@2.33.0 @x402/hedera@2.33.0 @hiero-ledger/sdk@2.90.1
+// HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> npx tsx buyer-example.ts [url] [json body]
+// With no url it buys one $0.01 search from the live h402 supplier.
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import { createClientHederaSigner } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
-import { PrivateKey } from "@hiero-ledger/sdk";
+import { AccountId, Client, PrivateKey, TokenAssociateTransaction } from "@hiero-ledger/sdk";
 
-const [url, body = "{}"] = process.argv.slice(2);
-const signer = createClientHederaSigner(process.env.HEDERA_ID!, PrivateKey.fromStringECDSA(process.env.HEDERA_KEY!), { network: "hedera:testnet" });
-const http = new x402HTTPClient(new x402Client().register("hedera:testnet", new ExactHederaScheme(signer)));
+const USDC = "0.0.429274";
+const MIRROR = "https://testnet.mirrornode.hedera.com";
+const fail = (msg: string): never => { console.error(msg); process.exit(1); };
+
+const { HEDERA_ID, HEDERA_KEY } = process.env;
+if (!HEDERA_ID || !/^0\.0\.\d+$/.test(HEDERA_ID) || !HEDERA_KEY) fail(`Set HEDERA_ID (0.0.x) and HEDERA_KEY (ECDSA private key hex) for a Hedera testnet account.
+Get one free at https://portal.hedera.com. The first run associates it with testnet USDC; then fund it at https://faucet.circle.com (Hedera Testnet) and run again.
+Example: HEDERA_ID=0.0.1234 HEDERA_KEY=3030... pnpm buyer:example`);
+const [url = "https://supplier.h402.007575.xyz/search", body = JSON.stringify({ query: "How does x402 settle on Hedera?" })] = process.argv.slice(2);
+let key: PrivateKey;
+try { key = PrivateKey.fromStringECDSA(HEDERA_KEY!); } catch { fail("HEDERA_KEY is not an ECDSA private key. The Hedera portal shows it as the HEX encoded private key."); }
+
+// USDC is an HTS token: the account must be associated with it before it can hold or send it.
+const tokens = await fetch(`${MIRROR}/api/v1/accounts/${HEDERA_ID}/tokens?token.id=${USDC}`).then(r => r.ok ? r.json() : fail(`Mirror node: account ${HEDERA_ID} not found on testnet (HTTP ${r.status}).`));
+let balance = tokens.tokens?.[0]?.balance as number | undefined;
+if (balance === undefined) {
+  console.log(`Associating ${HEDERA_ID} with testnet USDC ${USDC} (one-time, costs about $0.05 in testnet HBAR)...`);
+  const client = Client.forTestnet().setOperator(AccountId.fromString(HEDERA_ID!), key!);
+  const tx = await new TokenAssociateTransaction().setAccountId(HEDERA_ID!).setTokenIds([USDC]).execute(client);
+  await tx.getReceipt(client);
+  client.close();
+  balance = 0;
+}
+
 const post = (h = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...h }, body });
-
 const quoteRes = await post();
+if (quoteRes.status !== 402) fail(`Expected 402 Payment Required from ${url}, got ${quoteRes.status}: ${(await quoteRes.text()).slice(0, 200)}`);
+const http = new x402HTTPClient(new x402Client().register("hedera:testnet", new ExactHederaScheme(
+  createClientHederaSigner(HEDERA_ID!, key!, { network: "hedera:testnet" }))));
 const quote = http.getPaymentRequiredResponse(h => quoteRes.headers.get(h), await quoteRes.json());
-console.log("price:", quote.accepts[0].amount, "atomic USDC to", quote.accepts[0].payTo);
+const { amount, payTo } = quote.accepts[0];
+console.log(`price: ${Number(amount) / 1e6} USDC to ${payTo}; your balance: ${balance / 1e6} USDC`);
+if (balance < Number(amount)) fail(`Not enough testnet USDC. Fund ${HEDERA_ID} at https://faucet.circle.com (choose Hedera Testnet), wait a few seconds, and run again.`);
+
 const paid = await post(http.encodePaymentSignatureHeader(await http.createPaymentPayload(quote)));
-console.log(paid.status, await paid.text());
+const text = await paid.text();
+if (!paid.ok) fail(`Payment failed (${paid.status}): ${text.slice(0, 300)}`);
+console.log(text.slice(0, 1000));
 const tx = http.getPaymentSettleResponse(h => paid.headers.get(h)).transaction;
-console.log("https://hashscan.io/testnet/transaction/" + tx);
+console.log(`\nSettled on Hedera: https://hashscan.io/testnet/transaction/${tx}`);

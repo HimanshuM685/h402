@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "../../components/header";
 import { CodeExample } from "../../components/code-example";
+import { QuickStart } from "../../components/quick-start";
 
 export const metadata: Metadata = {
   title: "Docs",
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
 };
 
 const toc = [
+  ["try", "Try it in 60 seconds"],
   ["browse", "Browse the marketplace"],
   ["mcp", "Connect an agent"],
   ["quote", "Read a payment quote"],
@@ -61,6 +63,8 @@ export default function Docs() {
             {toc.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
           </nav>
           <article className="docs-content">
+            <QuickStart />
+
             <section id="browse" aria-labelledby="browse-heading">
               <h2 id="browse-heading">Browse the marketplace</h2>
               <p>Use <Link href="/marketplace">Endpoints</Link> to search by name, route, merchant, or payout wallet. Expand a result to see its price, full URL, and any request schema or response example supplied by the merchant.</p>

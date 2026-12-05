@@ -3,10 +3,12 @@ import { Header } from "../components/header";
 import { Prism } from "../components/prism";
 import { AuditTrail } from "../components/audit-trail";
 import { getAudit } from "../lib/audit";
+import { QuickStart } from "../components/quick-start";
 
 export default async function Home() {
   const audit = await getAudit();
   return (
+    <>
     <div className="hero">
       <Prism />
       <Header page="home" />
@@ -28,5 +30,7 @@ export default async function Home() {
         <span>x402 v2 <i /> USDC</span>
       </footer>
     </div>
+    <div className="home-quick-start"><QuickStart /></div>
+    </>
   );
 }
