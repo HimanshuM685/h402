@@ -165,7 +165,7 @@ MARKET_API_URL=https://your-market-host pnpm --filter @h402/frontend start
 Optional. Publishes the report and supplier agents under an ENS parent name on Sepolia (see README, "ENS agent names"). Sepolia only: test ETH and MockUSDC, no real funds.
 
 1. Get Sepolia ETH for three addresses: the operator wallet (about 0.05 ETH), and the report and supplier EVM aliases (0.01 and 0.005 ETH). The aliases are the `evm_address` of `REPORT_ID` and `SUPPLIER_ID` on the mirror node, and they pay gas for their own status updates.
-2. Register the parent name on Sepolia with the operator wallet (ENS app in Sepolia mode, paid in MockUSDC). Then set `ENS_PARENT_NAME`, `SEPOLIA_RPC_URL` and `ENS_OPERATOR_KEY` in `.env`.
+2. Set `ENS_PARENT_NAME` (e.g. `myagents.eth`), `ENS_OPERATOR_KEY` (a fresh Sepolia wallet's private key) and optionally `SEPOLIA_RPC_URL` in `.env`, then run `pnpm ens:register` (or `docker-compose run --rm market npx tsx scripts/ens-register.ts`). It mints the MockUSDC fee for free, approves it, commits, waits about a minute and registers. Re-running it is safe.
 3. Rebuild (`docker-compose up -d --build`). The market creates the `ens_names` table at start-up.
 4. Publish. `ens:setup` needs [ens-cli](https://github.com/ensdomains/ens-cli) for the subregistry, resolver and subname calldata. Point `ENS_CLI` at it, for example `ENS_CLI="bun /opt/ens-cli/src/index.ts"`:
 

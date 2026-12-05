@@ -25,7 +25,8 @@
     "ens:spawn": "tsx --env-file=.env scripts/ens-spawn.ts",
     "ens:status": "tsx --env-file=.env scripts/ens-set-status.ts",
     "ens:spike": "tsx --env-file=.env scripts/ens-spike.ts",
-    "buy": "tsx --env-file-if-exists=.env scripts/buy.ts"
+    "buy": "tsx --env-file-if-exists=.env scripts/buy.ts",
+    "ens:register": "tsx --env-file=.env scripts/ens-register.ts"
   },
   "dependencies": {
     "@hiero-ledger/proto": "2.32.0",
