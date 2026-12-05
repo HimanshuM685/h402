@@ -37,7 +37,12 @@ Judges and reviewers can ask for a 24-hour bearer token instead (the operator ru
 
 Each h402 agent has an ENS name under the operator's parent name on Sepolia (ENSv2), so a buyer can find, verify and pay it from the name alone: `pnpm buy report.<parent> /report '{"topic":"…"}'` needs no listing id or account. The name resolves to the agent's EVM alias. The Hedera mirror node maps that alias back to its `0.0.x` account, and the account's own key signs consent to be listed under the name. The live 402 quote must pay that same account in USDC, at no more than the price the name advertises. To check a name:
 
-- Agent page: `https://h402.007575.xyz/agents/report.<parent>`. `/agents` lists every named agent.
+What a name is for:
+
+- **Agents pay it by name.** `call_service` (MCP or `POST /api/call_service`) takes `service: "supplier.<parent>.eth"` plus `path`. h402 reads the name on chain and refuses with `ens_unverified` or `ens_inactive` before anything is signed. The rest is the normal path: blocks, budget, quote checks.
+- **Every verified merchant gets one.** After a listing passes verification, the market names its payee `<slug>.<parent>.eth` automatically (`ENS_OPERATOR_KEY` set, `ENS_SPAWN_DAILY_CAP` a day). The name stays Unverified until the payee signs consent with `pnpm ens:consent` (see [docs/selling.md](docs/selling.md)).
+
+- Agent page: `https://h402.007575.xyz/agents/report.<parent>`, with copy-ready "Use this name" snippets. `/agents` lists every named agent.
 - JSON: `https://api.h402.007575.xyz/ens/agent?name=report.<parent>`. Lookups: `/ens?name=<name>` (name to account) and `/ens?account=0.0.x` (account to name).
 - ENS app: `https://sepolia.app.ens.domains/report.<parent>`.
 

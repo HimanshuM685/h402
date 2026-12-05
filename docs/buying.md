@@ -54,7 +54,7 @@ Fund the account `wallet_status` prints, then search and call as usual.
 
 ## Making a paid call
 
-`call_service(service_id, input, max_price, idempotency_key?)`:
+`call_service(service, input, max_price, idempotency_key?, path?)`. `service` is a service ID or a verified ENS name such as `supplier.<parent>.eth`; give `path` when the name sells several routes. A name is checked on chain first and refused with `ens_unverified` or `ens_inactive`. The older `service_id` field still works.
 
 - `service_id` comes from `search_services`.
 - `input` must match the listing's JSON Schema. It is checked before anything is signed.
@@ -88,8 +88,8 @@ Listings marked `verified: false` come from the facilitator's Bazaar. They can b
 | `wallet_status` | Agent ID, HCS-14 UAID and publication status, spending wallet, USDC balance, budget, funding instructions and settings link. Creates the wallet on first call. |
 | `get_spending_policy` | Listings the owner blocked and the owner settings link. |
 | `request_wallet_funding`, `wallet_funding_status` | Ask the owner for a deposit and check whether it confirmed. |
-| `call_service` | Pay for and call a listing. |
-| `resolve_agent` | Look up an agent by ENS name. Returns its Hedera account, the on-chain checks, its `serviceIds`, and record text under `untrusted_ens_text`. Also on the public server. |
+| `call_service` | Pay for and call a listing, by service ID or by ENS name. |
+| `resolve_agent` | Look up an agent by ENS name. Returns its Hedera account, the on-chain checks (pay it only when `verified`), its `serviceIds`, and record text under `untrusted_ens_text`. Also on the public server. |
 | `recent_receipts` | Settled purchases with HashScan links. |
 | `prepare_local_share`, `local_shares`, `publish_local_share`, `pause_local_share` | Sell an API from your laptop. See [laptop-sharing.md](laptop-sharing.md). |
 | `get_h402_docs` | Read the bundled buyer, merchant and facilitator guides. |

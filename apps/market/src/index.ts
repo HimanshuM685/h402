@@ -17,7 +17,7 @@ import { callService, callUrl, kickReconciler, profileByToken, walletStatus } fr
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 import { normalize } from "viem/ens";
-import { backfillNames, merchantEns, registrationFile, saveConsent } from "./ens-agents.ts";
+import { backfillNames, merchantEns, registrationFile, resolveService, saveConsent } from "./ens-agents.ts";
 
 const app = express();
 app.disable("x-powered-by");
@@ -96,7 +96,13 @@ const agentAuth = async (req: express.Request) => {
 const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
   throw e instanceof PolicyError ? Object.assign(new Error(`${e.code}: ${e.message}`), { status: e.code === "over_budget" ? 402 : 409 }) : e;
 }));
-app.post("/api/call_service", agent(async req => callService(await agentAuth(req), String(req.body.service_id), req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key)));
+app.post("/api/call_service", agent(async req => {
+  const profile = await agentAuth(req);
+  // service may be a serviceId or a verified ENS name (+ path); service_id is the older field.
+  const { serviceId, ensName } = await resolveService(String(req.body.service ?? req.body.service_id ?? ""), req.body.path ? String(req.body.path) : undefined);
+  const out = await callService(profile, serviceId, req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key);
+  return ensName ? { ensName, serviceId, ...out } : out;
+}));
 app.post("/api/call_url", agent(async req => callUrl(
   await agentAuth(req), String(req.body.url ?? ""), String(req.body.method ?? "POST"),
   req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key,

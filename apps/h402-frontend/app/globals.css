@@ -751,6 +751,8 @@ body:has(.directory) { background: #000; }
   text-underline-offset: 2px;
 }
 .ens-identity .ens-name:hover { text-decoration-color: var(--ink); }
+.ens-identity .ens-verified { margin-left: 4px; color: var(--ok); font-size: 11px; }
+.ens-identity .ens-unverified { color: var(--muted); }
 .ens-identity .ens-fallback, .ens-identity a.ens-fallback { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; text-decoration: none; }
 .ens-identity a.ens-fallback:hover { color: var(--ink); }
 .ens-chain { position: relative; display: inline-block; }

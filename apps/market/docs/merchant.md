@@ -10,6 +10,10 @@ Read the bundled h402 facilitator reference before implementing the paywall. It 
 
 Do not include merchant credentials in a listing, client prompt, or public metadata. Treat the payout address as public. The [facilitator merchant quickstart](https://hedera.007575.xyz/docs/quickstart-merchant) and h402 marketplace docs provide the upstream setup references.
 
+## Your ENS name
+
+After verification, h402 names the payout account `<slug>.<parent>.eth` on Sepolia. It reads Unverified until the payout key signs ENSIP-28 consent. The owner runs `MERCHANT_TOKEN=… HEDERA_KEY=<payout ECDSA key> pnpm ens:consent` on their own machine, or signs the typed data from `GET /merchant/ens` and posts it to `/merchant/ens/consent`. Never ask for or handle the key yourself. A verified name can be paid with `call_service` `service: "<name>"`.
+
 ## Share an API running on the user's own computer
 
 Use this flow only when the user wants laptop hosting. The API on the laptop must already be a working x402 endpoint. It charges buyers itself through the facilitator, and the USDC goes to its own `payTo`. h402 gives it a stable public URL, relays requests and payment headers over the connector, and lists it only after a real test purchase settles. A chat-only client cannot start the connector remotely.
