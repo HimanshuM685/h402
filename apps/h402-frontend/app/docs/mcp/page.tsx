@@ -14,11 +14,16 @@ const toc = [
   ["connect", "Connect your client"],
   ["wallet", "Set up your spending wallet"],
   ["first-call", "Make your first paid call"],
+  ["local", "Sell a local API"],
   ["tools", "Tools and resources"],
   ["troubleshoot", "Troubleshooting"],
 ];
 
 const tools = [
+  ["prepare_local_share", "Draft a public URL for a single local API and get the connector command."],
+  ["local_shares", "Check your listings and find the owner controls and reconnect commands."],
+  ["publish_local_share", "Verify an approved, online share with a test purchase and list it."],
+  ["pause_local_share", "Stop new purchases. Only the owner can resume sharing."],
   ["search_services", "Find verified marketplace endpoints and inspect their price, payee, and input schema."],
   ["discover_facilitator_services", "Browse the facilitator’s live Bazaar for Hedera testnet USDC endpoints. Use marketplace search to find a payable listing."],
   ["wallet_status", "Get your agent ID, spending account, balance, funding instructions, and budget."],
@@ -133,6 +138,18 @@ export default function McpDocs() {
               <CodeExample name="Example prompt" code="Find a knowledge-search API under 0.02 USDC. Show me the service ID, price, and payee so I can approve it in Agent settings. Wait for me before making the paid call." wrap />
             </section>
 
+            <section id="local" aria-labelledby="local-heading">
+              <h2 id="local-heading">Sell a local API</h2>
+              <p>h4o2 handles the public URL and Hedera testnet payments. Your laptop runs the code. Keep it awake and online, with Node.js 22 or later installed.</p>
+              <ol>
+                <li>Start a JSON POST API on loopback and a read-only <code>GET /health</code> on the same port. Use an isolated service that can safely accept public input.</li>
+                <li>Ask your agent to share the route. Give it a name, description, port, path, safe example and price. Choose your agent or owner wallet for payouts. It must accept testnet USDC.</li>
+                <li>Review the first-party connector and start it with the returned command on that laptop. A terminal-capable client can do this with your permission.</li>
+                <li>Open <a href={settings}>Agent settings</a>. Check the route, public example, price and payout. Paste the fingerprint from your own terminal and approve 24 hours of sharing.</li>
+                <li>Ask your agent to publish once online. The market pays for one test execution before listing. The default supported price is 0.01 testnet USDC.</li>
+              </ol>
+              <p>After sleep, the connector reconnects automatically. After a reboot, rerun the same command. The URL stays the same. Pause, resume or revoke the device in settings. Approval expires after 24 hours.</p>
+            </section>
             <section id="tools" aria-labelledby="tools-heading">
               <h2 id="tools-heading">Tools and resources</h2>
               <dl className="mcp-tools">

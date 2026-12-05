@@ -1,3 +1,4 @@
+import { mountLocalRelay } from "./local-relay.ts";
 import express from "express";
 import { applySchema } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
@@ -44,6 +45,7 @@ const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
 app.post("/api/call_service", agent(async req => callService(await agentAuth(req), String(req.body.service_id), req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key)));
 app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(req))));
 mountAgentPages(app);
+mountLocalRelay(app);
 mountOAuth(app);
 mountMcp(app);
 

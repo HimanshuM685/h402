@@ -5,6 +5,7 @@ export type PaymentOffer = { asset: string; amount: string; symbol?: string; dec
 
 export type Listing = {
   serviceId: string;
+  local?: { status: "online" | "offline" | "paused"; lastOnline: string | null };
   name?: string | null;
   merchant: string;
   merchantAlias?: string;

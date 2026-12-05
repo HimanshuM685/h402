@@ -7,6 +7,7 @@ import { enqueue, listingEvent, paymentEvent } from "../../../packages/shared/sr
 import { NETWORK, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/src/pins.ts";
 import { bazaarOf, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
+import { availability } from "./local-status.ts";
 import { checkSigned } from "./policy.ts";
 
 // Built-in routes (/report is $0.05) get a higher cap; outside merchants, who can register freely and are paid
@@ -93,10 +94,13 @@ export async function verifyMerchant(merchant: any) {
   return results;
 }
 
-async function activate(l: any) {
+export async function activate(l: any) {
   const quote = await fetchQuote(buyer(), l.url, l.method, {});
   const accept = quote.accepts.find(a => a.scheme === SCHEME && a.network === NETWORK && a.asset === USDC);
   if (!accept) throw new Error(`no ${SCHEME}/${NETWORK}/${USDC} option in quote`);
+  if (l.localTerms && (accept.payTo !== l.localTerms.payTo || BigInt(accept.amount) !== toAtomic(l.localTerms.price))) {
+    throw new Error("Local share terms changed.");
+  }
   const b = bazaarOf(quote);
   if (!b) throw new Error("quote has no Bazaar discovery metadata");
   if (b.method !== l.method) throw new Error(`bazaar method ${b.method} != listed ${l.method}`);
@@ -146,6 +150,7 @@ export const toUsd = (atomic: bigint | number | string) => Number(atomic) / 10 *
 export const toAtomic = (usd: number) => BigInt(Math.round(usd * 10 ** USDC_DECIMALS));
 
 export const listingView = (l: any) => ({
+  ...(l.share_id ? { local: { status: availability(l), lastOnline: l.last_online } } : {}),
   serviceId: String(l.id), merchant: l.merchant_name, name: l.display_name ?? null, method: l.method, url: l.url, description: l.description,
   source: l.source, verified: l.source === "h402", priceUsd: toUsd(l.price_atomic), priceAtomic: String(l.price_atomic), asset: USDC, network: NETWORK, payTo: l.pay_to,
   inputSchema: l.input_schema, outputExample: l.output_example, version: l.version, metadataHash: l.metadata_hash,
@@ -157,7 +162,9 @@ export async function searchListings(
   maxPriceUsd?: number,
   { after, method, limit = 50, verifiedOnly = false }: { after?: string; method?: string; limit?: number; verifiedOnly?: boolean } = {},
 ) {
-  const rows = await sql`SELECT l.*, m.name AS merchant_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
+  const rows = await sql`SELECT l.*, m.name AS merchant_name, s.id AS share_id, s.paused, s.expires_at,
+    s.healthy, s.last_online, s.relay_instance FROM listings l JOIN merchants m ON m.id = l.merchant_id
+    LEFT JOIN local_shares s ON s.listing_id = l.id
     WHERE l.status = 'active'
     ${q ? sql`AND (l.search @@ websearch_to_tsquery('english', ${q}) OR strpos(lower(l.url), lower(${q})) > 0
       OR strpos(lower(l.description), lower(${q})) > 0 OR strpos(lower(l.display_name), lower(${q})) > 0
@@ -171,7 +178,9 @@ export async function searchListings(
 }
 
 export async function getActiveListing(id: string | number) {
-  const [l] = await sql`SELECT l.*, m.name AS merchant_name FROM listings l JOIN merchants m ON m.id = l.merchant_id
+  const [l] = await sql`SELECT l.*, m.name AS merchant_name, s.id AS share_id, s.paused, s.expires_at,
+    s.healthy, s.last_online, s.relay_instance FROM listings l JOIN merchants m ON m.id = l.merchant_id
+    LEFT JOIN local_shares s ON s.listing_id = l.id
     WHERE l.id = ${Number(id)} AND l.status = 'active'`;
   return l;
 }

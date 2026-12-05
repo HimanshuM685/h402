@@ -525,3 +525,9 @@ code, pre { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
 .prism-stage canvas[hidden] { display: none; }
+
+.directory .local-status { display: flex; align-items: center; gap: .55em; width: fit-content; margin: 5px 0; font: 500 .76rem/1.4 system-ui, sans-serif; letter-spacing: normal; }
+.local-status > span { display: inline-flex; align-items: center; gap: .4em; }
+.local-status > span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; border: 1px solid currentColor; }
+.local-status[data-state="online"] > span::before { background: #51b593; border-color: #51b593; }
+.local-status[data-state="paused"] > span::before { border-radius: 0; width: 2px; border-width: 0 2px; }

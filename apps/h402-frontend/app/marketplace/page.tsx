@@ -1,3 +1,4 @@
+import { MerchantStatus, RefreshAvailability } from "../../components/local-status";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "../../components/header";
@@ -25,6 +26,7 @@ function MerchantEntry({ merchant }: { merchant: Merchant }) {
         <MerchantMark name={merchant.name} address={merchant.address} image={merchant.bazaar?.merchantIcon} />
         <div>
           <Link className="endpoint-title merchant-name" href={href}>{merchant.name}</Link>
+          <MerchantStatus states={merchant.endpoints.flatMap(l => l.local ? [l.local.status] : [])} total={merchant.endpoints.length} />
           {merchant.aliases.length > 1 && <p className="merchant-alias">Also listed as {merchant.aliases.slice(1).join(", ")}</p>}
           <code>{merchant.address}{merchant.network === "hedera:mainnet" && " · Mainnet"}</code>
         </div>
@@ -90,6 +92,7 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
   return (
     <div className="directory">
       <Header page="marketplace" />
+      {catalog.some(l => l.local) && <RefreshAvailability />}
       <main className="directory-main marketplace-main" id="main">
         <div className="marketplace-intro">
           <div>

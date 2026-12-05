@@ -4,6 +4,7 @@ import type express from "express";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { changeShare, localInput, prepareShare, publishShare, shares } from "./local-shares.ts";
 import { searchListings } from "./catalog.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { PUBLIC_URL } from "../../../packages/shared/src/pins.ts";
@@ -34,8 +35,28 @@ function buildServer(profile: Profile) {
     instructions: "h4o2 finds and buys x402 APIs on Hedera testnet (verified=true listings were test-bought by h4o2; verified=false come from the facilitator Bazaar). Ask get_h402_docs for the buyer, merchant, "
       + "or facilitator guide. Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
       + "spending controls. For a deposit, use request_wallet_funding and show the approval URL to the owner. "
-      + "Never ask for a private key or seed phrase.",
+      + "For laptop sharing, use prepare_local_share and the merchant guide. Skip local services unless online. Never ask for a private key or seed phrase.",
   });
+
+  s.registerTool("prepare_local_share", {
+    description: "Draft a permanent paid URL for one ordinary local JSON POST API. No exposure yet. Read the merchant guide. With permission start the first-party connector on the seller's laptop, then ask the owner to pair its fingerprint in agent settings. Never read the device key.",
+    inputSchema: localInput,
+  }, safe(async args => prepareShare(profile, args)));
+
+  s.registerTool("local_shares", {
+    description: "List this profile's shares, status, connector commands, and owner links to pair, revoke or resume for 24 hours.",
+    inputSchema: {}, annotations: { readOnlyHint: true },
+  }, safe(async () => shares(profile)));
+
+  s.registerTool("publish_local_share", {
+    description: "Verify an owner-approved online share with a paid test of its example input and publish it. Active listings reconnect without another test.",
+    inputSchema: { id: z.uuid() },
+  }, safe(async ({ id }) => publishShare(profile, id)));
+
+  s.registerTool("pause_local_share", {
+    description: "Block new sales of this local share until the wallet owner resumes it in settings.",
+    inputSchema: { id: z.uuid() },
+  }, safe(async ({ id }) => changeShare(profile, id, { action: "pause" })));
 
   s.registerTool("search_services", {
     description: "Search paid HTTP services by keyword, endpoint, merchant name, or payout account. Returns serviceId, current price, payee, and input JSON schema. Listings with verified=false come from the facilitator Bazaar: payable, but not test-bought by h4o2.",

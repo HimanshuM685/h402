@@ -127,6 +127,8 @@ async function login() {
       link.focus();
       return;
     }
+    if (location.pathname === "/agent" && target.origin === location.origin && target.pathname === "/agent" &&
+        location.hash.startsWith("#local-") && requestIdPattern.test(location.hash.slice(7))) target.hash = location.hash;
     location.assign(target.href);
   }, confirm);
 }
@@ -410,8 +412,58 @@ if (document.body.dataset.login) {
     }
   }, button);
 }
+type ShareView = ReturnType<typeof import("../src/local-shares.ts").shareView>;
+async function showShares(scroll = false) {
+  const entries = await request<ShareView[]>("/agent/shares");
+  setList("local-shares", entries.map(s => {
+    const c = s.config;
+    const { item, actions } = record(c.name, c.description, s.url);
+    item.id = "local-" + s.id;
+    const info = item.firstElementChild!;
+    const line = (value: string, className = "record-detail") => {
+      const p = document.createElement("p");
+      p.className = className;
+      p.textContent = value;
+      info.append(p);
+      return p;
+    };
+    const label = s.paired ? s.status : "Needs pairing";
+    line(`${label} · ${s.publication === "active" ? "Listed" : "Awaiting verification"}`, "share-state").dataset.state = s.status;
+    line(`POST 127.0.0.1:${c.port}${c.path} · Health GET ${c.health_path}`, "record-route");
+    line(`${money(c.price)} per call on testnet → ${c.payout} wallet ${c.payTo}`);
+    line("Public test input " + JSON.stringify(c.example), "record-route");
+    if (s.expiresAt) line("Permission expires " + new Date(s.expiresAt).toLocaleString());
+    const change = async (name: string, fingerprint?: string) => {
+      await request("/agent/shares/" + s.id, { action: name, fingerprint });
+      await showShares();
+      feedback(name === "pair" ? "Device paired. Ask your agent to publish the endpoint once online." : "Sharing permission updated.", "success");
+    };
+    const download = document.createElement("a");
+    download.href = "/local-connector.mjs";
+    download.download = "local-connector.mjs";
+    download.textContent = "Download connector";
+    actions.append(download, action("Copy command", c.name, () => copy(s.command, "Command copied. Run with Node 22+ in the connector folder.")));
+    if (s.paired) {
+      if (s.status !== "paused") actions.append(action("Pause", c.name, () => change("pause")));
+      else actions.append(action("Resume for 24h", c.name, () => change("resume")));
+      actions.append(action("Revoke device", c.name, () => change("revoke")));
+    } else {
+      const field = document.createElement("input");
+      field.placeholder = "Fingerprint from your terminal";
+      field.setAttribute("aria-label", "Device fingerprint for " + c.name);
+      field.autocomplete = "off";
+      field.spellcheck = false;
+      actions.append(field, action("Pair & allow for 24h", c.name, () => change("pair", field.value.trim())));
+    }
+    return item;
+  }), "Ask your agent to prepare a local share to get started.");
+  if (scroll && location.hash.startsWith("#local-")) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "center" });
+}
+
 if ("dashboard" in document.body.dataset) {
   bindFunding();
+  select<HTMLButtonElement>("shares-refresh").onclick = () => void run(() => showShares());
+  void showShares(true).catch(() => setList("local-shares", [], "Could not load local endpoints. Refresh to retry."));
   void run(async () => {
     feedback("Loading your agent…");
     await showSettings(true);
