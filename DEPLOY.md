@@ -1,117 +1,193 @@
-# Deploy
+# Deploy h402
 
-This runs on one VM that already has Nginx and certbot, using Docker Compose. The database is Neon. The facilitator is ours: https://hedera.007575.xyz.
+**What this is:** how to run your own h402, from an empty VM to verified listings.
+**Who it is for:** operators. To only use h402, see [docs/buying.md](docs/buying.md) or [docs/selling.md](docs/selling.md).
 
-| URL | Container (port bound to localhost) |
-|---|---|
-| `https://DOMAIN` | `web`: frontend (`WEB_PORT`, default 4433) |
-| `https://api.DOMAIN` | `market`: catalog API, `/mcp`, merchant API (`MARKET_PORT`, default 4400) |
-| `https://supplier.DOMAIN` | `supplier`: paid `/search`, `/extract` (`SUPPLIER_PORT`, default 4421) |
-| `https://report.DOMAIN` | `report-agent`: paid `/report` (`REPORT_PORT`, default 4422) |
-| `https://quote.DOMAIN` | `quote-agent`: paid `/quote`, Uniswap swap quotes (`QUOTE_PORT`, default 4423) |
+Everything runs on one VM with Docker Compose, Nginx and certbot. The database is Neon (Postgres). The facilitator is the hosted one: https://hedera.007575.xyz.
 
-## 1. DNS
+## What runs where
 
-Point `DOMAIN` and `*.DOMAIN` (or `api.`, `supplier.`, `report.`, `quote.`) at the VM with A records.
+| URL | Container | Host port (`.env`, default) |
+|---|---|---|
+| `https://DOMAIN` | `web`: the public site | `WEB_PORT`, 4433 |
+| `https://api.DOMAIN` | `market`: catalog API, `/mcp`, merchant API | `MARKET_PORT`, 4400 |
+| `https://supplier.DOMAIN` | `supplier`: paid `/search`, `/extract` | `SUPPLIER_PORT`, 4421 |
+| `https://report.DOMAIN` | `report-agent`: paid `/report` | `REPORT_PORT`, 4422 |
+| `https://quote.DOMAIN` | `quote-agent`: paid `/quote` (Uniswap quotes) | `QUOTE_PORT`, 4423 |
 
-## 2. `.env`
+Ports bind to localhost only. Nginx serves them on the subdomains.
+
+## Before you start
+
+You need:
+
+- A Linux VM with Docker, Nginx and certbot. Missing Nginx or certbot: `sudo apt-get install -y nginx certbot python3-certbot-nginx`.
+- A domain you control.
+- A Hedera testnet account and its ECDSA private key, from [portal.hedera.com](https://portal.hedera.com).
+- A Neon connection string.
+- An OpenRouter API key (for the LLM routes).
+- Optional: a WalletConnect project ID (HashPack sign-in), a Uniswap API key (quote agent).
+
+If `docker compose` says `unknown flag`, your Docker is older: type `docker-compose` wherever this guide says `docker compose`.
+
+## Setup
+
+### 1. Point DNS at the VM
+
+Add A records for `DOMAIN` and `*.DOMAIN` (or each of `api.`, `supplier.`, `report.`, `quote.`) to the VM's IP.
+
+### 2. Fill `.env`
+
+On the VM:
 
 ```bash
-git clone <repo> h402 && cd h402
-cp .env.example .env    # fill the 5 values: DOMAIN, OPERATOR_ID, OPERATOR_KEY, DATABASE_URL, OPENROUTER_API_KEY
+git clone https://github.com/HimanshuM685/h402.git h402 && cd h402
 ```
 
-The bootstrap step writes everything else into `.env`. Back up `.env` afterwards: its `MASTER_KEY` decrypts the agents' wallet keys.
-
-Only `market` reads the whole `.env`. `supplier`, `report-agent` and `quote-agent` get an explicit `environment:` list in `docker-compose.yml`, so they never see `OPERATOR_KEY`, `MASTER_KEY` or the test buyer key. Only `quote-agent` gets `UNISWAP_API_KEY` (from https://hub.uniswap.org); without it `POST /quote` answers 503 and nobody is charged, so its listing cannot be verified until the key is set. If you add a setting one of them reads, add it to that list too, then run `docker compose up -d`.
-
-## 3. Run
-
-If `docker compose` says `unknown flag`, your Docker is older: use `docker-compose` wherever this guide says `docker compose`.
-
 ```bash
-docker compose run --rm market npx tsx scripts/bootstrap.ts          # accounts, DB schema, HCS topic, merchants
+cp .env.example .env
 ```
 
-Fund the two accounts it prints with testnet USDC at https://faucet.circle.com (Hedera Testnet), then:
+Edit `.env` and fill five values: `DOMAIN`, `OPERATOR_ID`, `OPERATOR_KEY`, `DATABASE_URL`, `OPENROUTER_API_KEY`. Bootstrap writes everything else.
+
+Optional, same file:
+
+- `WALLETCONNECT_PROJECT_ID`: turns on HashPack sign-in for the MCP. Allow `https://api.DOMAIN` in the WalletConnect project's origins.
+- `UNISWAP_API_KEY` (from [hub.uniswap.org](https://hub.uniswap.org)): needed by the quote agent. Without it `/quote` answers 503, nobody is charged, and the quote listing cannot be verified.
+
+### 3. Bootstrap
 
 ```bash
-sudo ./deploy/nginx.sh you@email.com                                 # Nginx site + certificates for the 5 hosts
+docker compose run --rm market npx tsx scripts/bootstrap.ts
+```
+
+It creates the Hedera accounts (supplier, report, quote, test buyer), the database schema, the HCS topic, the report agent's wallet and the merchant registrations, and writes them into `.env`. Safe to re-run: it reuses what exists.
+
+**Back up `.env` now.** Its `MASTER_KEY` decrypts every agent wallet key. Lose it and those wallets are lost.
+
+### 4. Fund two accounts
+
+Bootstrap prints two account IDs. Send testnet USDC to both at [faucet.circle.com](https://faucet.circle.com) (pick Hedera Testnet):
+
+- `TESTBUYER`: pays for activation test purchases.
+- `REPORT`: the report agent buys its inputs with it.
+
+### 5. Install the Nginx site and certificates
+
+```bash
+sudo ./deploy/nginx.sh you@email.com
+```
+
+It installs the site for all five hosts and gets TLS certificates. Safe to re-run, for example after changing a port.
+
+### 6. Start everything
+
+```bash
 docker compose up -d --build
-docker compose run --rm market npx tsx scripts/bootstrap.ts verify   # test-buys each route; all must say "active"
 ```
 
-Check with `curl https://api.$DOMAIN/listings`, which should include the 3 built-in routes (`/search`, `/extract`, `/report`) as `verified: true`, or open `https://DOMAIN`. Endpoints imported from the facilitator's Bazaar also show up there, as `verified: false`.
-
-## 4. Connect an agent
-
-Set `WALLETCONNECT_PROJECT_ID` in the market's `.env` to enable wallet sign-in. Allow `https://api.DOMAIN` in the project's WalletConnect origin settings. If the stack is already running, use the upgrade steps below to apply the schema and recreate the containers with the new configuration.
-
-Add `https://api.DOMAIN/mcp` as a remote HTTP MCP URL in your client. Open the browser authorization flow, pair a testnet HashPack account, and approve the sign-in message. Run `wallet_status` to get the spending wallet address and fund it with testnet USDC. Visit `https://api.DOMAIN/agent` to set a budget, approve an endpoint, and manage connections. Run `get_h402_docs` with topic `facilitator` to read the bundled Hedera x402 and HashScan guide.
-
-The [hosted setup guide](https://h402.007575.xyz/docs/mcp) uses [the public h402 MCP](https://api.h402.007575.xyz/mcp). Docker Compose passes the public API configuration to the frontend. For a separate frontend deployment, set `PUBLIC_URL` to the market API's HTTPS origin or set `DOMAIN` to the site domain.
-
-For controlled demos or clients using a preconfigured credential, the original operator-issued token is still available:
+### 7. Verify the built-in routes
 
 ```bash
-docker compose run --rm market npx tsx scripts/issue-token.ts my-agent    # -> {"token":"h402_..."}
+docker compose run --rm market npx tsx scripts/bootstrap.ts verify
+```
+
+It test-buys each built-in route. Every line must say `active`. The quote route only passes once `UNISWAP_API_KEY` is set.
+
+### 8. Check it
+
+```bash
+curl https://api.$DOMAIN/listings
+```
+
+You should see `/search`, `/extract`, `/report` and `/quote` with `verified: true`. Bazaar imports show up too, as `verified: false`. Or open `https://DOMAIN`.
+
+## Connect an agent to your deployment
+
+With `WALLETCONNECT_PROJECT_ID` set:
+
+1. Add `https://api.DOMAIN/mcp` as a remote HTTP MCP in your client.
+2. Approve the browser sign-in with a testnet HashPack account.
+3. Run `wallet_status`, then fund the spending wallet it prints with testnet USDC.
+4. Open `https://api.DOMAIN/agent` to set a budget and manage connections.
+
+Without OAuth (demos, CI), issue a bearer token:
+
+```bash
+docker compose run --rm market npx tsx scripts/issue-token.ts my-agent
+```
+
+```bash
 claude mcp add --transport http h402 https://api.DOMAIN/mcp --header "Authorization: Bearer h402_..."
 ```
 
-For a judge or reviewer, issue a 24-hour token with a $0.10 budget (the budget is its only spending limit: endpoint approvals apply to wallet-owner agents only). It prints the `claude mcp add` command:
+For a judge or reviewer, a 24-hour token with a $0.10 budget (it prints the `claude mcp add` command):
 
 ```bash
 docker compose run --rm market npx tsx scripts/issue-judge-token.ts judge-1
 ```
 
-The read-only MCP at `https://api.DOMAIN/mcp/public` needs no token.
+The read-only MCP at `https://api.DOMAIN/mcp/public` needs no token. The public setup guide is at `https://DOMAIN/docs/mcp`.
 
-In the agent, run `wallet_status`. It shows the agent's own account; fund it from the faucet, then use `search_services` and `call_service`.
+## Who sees which secrets
 
-## Upgrade an existing deployment
+Only `market` reads the whole `.env`. `supplier`, `report-agent` and `quote-agent` get an explicit `environment:` list in `docker-compose.yml`, so they never see `OPERATOR_KEY`, `MASTER_KEY` or the test buyer key. Only `quote-agent` gets `UNISWAP_API_KEY`. The `web` container gets no secrets.
 
-Keep the existing `.env` and its `MASTER_KEY`. Pull fast-forward updates from the deployment branch or check out the release commit, then run:
+If you add a setting one of them reads, add it to that service's list too, then run `docker compose up -d`.
+
+## Upgrade
+
+Keep the existing `.env` and its `MASTER_KEY`. Pull the new code, then:
 
 ```bash
 docker compose build market
+```
+
+```bash
 docker compose run --rm market npx tsx scripts/migrate.ts
+```
+
+```bash
 docker compose up -d
+```
+
+```bash
 docker compose run --rm market npx tsx scripts/bootstrap.ts verify
 ```
 
-The services share the built image. The additive schema update installs wallet funding requests. The market also applies the same schema against its configured database before opening its HTTP port. The final command re-verifies built-in supplier listings that still show the previous prices. Keep the activation buyer funded with testnet USDC. `TEST_PURCHASE_MAX_USD` (default `1`) caps one activation test purchase, and `TEST_PURCHASE_DAILY_CAP_USD` (default `2`) caps the total for outside merchants per 24 hours. Built-in `supplier.DOMAIN` and `report.DOMAIN` routes always allow at least $0.10. If an earlier bootstrap wrote `TEST_PURCHASE_MAX_USD` or `TEST_PURCHASE_DAILY_CAP_USD` into `.env`, remove those lines to use the defaults.
+The schema update is additive. The market also applies it at start-up. The last command re-verifies built-in listings that still show old prices.
 
-### From the earlier Caddy setup (`deploy/docker-compose.yml`)
+Test-purchase limits: `TEST_PURCHASE_MAX_USD` (default 1) caps one activation test purchase; `TEST_PURCHASE_DAILY_CAP_USD` (default 2) caps the daily total for outside merchants. Built-in routes always allow at least $0.10. If an old bootstrap wrote either value into `.env`, delete those lines to use the defaults.
 
-That setup ran its own facilitator and Caddy on ports 80 and 443. Its `.env` has no `DOMAIN` or merchant tokens. Keep `.env` (it holds `MASTER_KEY` and the account keys), then follow these steps in order:
+### From the old Caddy setup (`deploy/docker-compose.yml`)
+
+That setup ran its own facilitator and Caddy on ports 80 and 443. Keep `.env`: it holds `MASTER_KEY` and the account keys.
 
 1. Before pulling, stop the old stack while its compose file still exists:
    ```bash
    docker compose -f deploy/docker-compose.yml --env-file .env down
    ```
 2. Pull the new code.
-3. Edit `.env`: add `DOMAIN`, and delete `FACILITATOR_URL` if it is `http://facilitator:3000` (that service is gone). Delete `LLM_MODEL` if it names a retired model. `MARKET_HOST`, `SUPPLIER_HOST`, `REPORT_HOST`, `FACILITATOR_HOST`, `FEEPAYER_*` and `BUYER_*` are no longer used.
-4. Point DNS for `DOMAIN`, `api.`, `supplier.` and `report.` at the VM (step 1 above). Install Nginx and certbot if the VM does not have them: `sudo apt-get install -y nginx certbot python3-certbot-nginx`.
-5. Run the full setup instead of the upgrade commands. Bootstrap reuses the existing accounts, topic and report agent token, and registers the merchants at the new hostnames:
-   ```bash
-   docker compose build market
-   docker compose run --rm market npx tsx scripts/bootstrap.ts
-   sudo ./deploy/nginx.sh you@email.com
-   docker compose up -d
-   docker compose run --rm market npx tsx scripts/bootstrap.ts verify
-   ```
+3. Edit `.env`: add `DOMAIN`. Delete `FACILITATOR_URL` if it is `http://facilitator:3000`. Delete `LLM_MODEL` if it names a retired model. `MARKET_HOST`, `SUPPLIER_HOST`, `REPORT_HOST`, `FACILITATOR_HOST`, `FEEPAYER_*` and `BUYER_*` are no longer used.
+4. Point DNS (step 1 of Setup).
+5. Run Setup steps 3, 5, 6 and 7. Bootstrap reuses the existing accounts, topic and report agent token.
 
 ## Day to day
 
+Load `.env` into your shell first:
+
 ```bash
-set -a; . ./.env; set +a                       # puts $DOMAIN etc. in this shell
-docker compose logs -f market                  # or supplier, report-agent, web
-docker compose run --rm market npx tsx scripts/pay-once.ts https://supplier.$DOMAIN/search   # one paid call, HashScan link
-docker compose run --rm market npx tsx scripts/verify-hcs.ts                                 # HCS vs mirror check
-docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /out/ledger.json   # report agent ledger
+set -a; . ./.env; set +a
 ```
 
-The ledger and **Agent settings → Agent earnings** use the same `HBAR_USD` (fee conversion, assumed 0.2 if unset) and `OWN_ACCOUNTS` (extra team accounts) from `.env`.
+| Task | Command |
+|---|---|
+| Follow logs | `docker compose logs -f market` (or `supplier`, `report-agent`, `quote-agent`, `web`) |
+| One paid call with a HashScan link | `docker compose run --rm market npx tsx scripts/pay-once.ts https://supplier.$DOMAIN/search` |
+| Check HCS against the mirror node | `docker compose run --rm market npx tsx scripts/verify-hcs.ts` |
+| Report agent ledger | `docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /out/ledger.json` |
+
+The ledger and **Agent settings → Agent earnings** both use `HBAR_USD` (assumed 0.2 if unset) and `OWN_ACCOUNTS` from `.env`.
 
 ## Local development (no Docker)
 
@@ -119,81 +195,116 @@ The ledger and **Agent settings → Agent earnings** use the same `HBAR_USD` (fe
 pnpm install
 ```
 
-Fill `.env` as in step 2. Set `DOMAIN` to a public dev domain or tunnel, because the built-in merchants are registered at `https://supplier.DOMAIN` and `https://report.DOMAIN` and the market only accepts public HTTPS merchants. Then run each in its own terminal:
+Fill `.env` as in step 2. `DOMAIN` must be a public domain or tunnel: built-in merchants register at `https://supplier.DOMAIN` (and `report.`, `quote.`), and the market only accepts public HTTPS merchants. Then run each in its own terminal:
 
 ```bash
 pnpm bootstrap
+```
+
+```bash
 pnpm market
+```
+
+```bash
 pnpm supplier
+```
+
+```bash
 pnpm report
+```
+
+```bash
+pnpm quote
+```
+
+```bash
 pnpm bootstrap verify
 ```
 
-`pnpm test` needs no `.env`. The DB tests run only when `DATABASE_URL` is set.
+`pnpm test` needs no `.env`. Database tests run only when `DATABASE_URL` is set.
 
-## The frontend
+## The frontend on its own
 
-`docker compose` already runs it as `web`. To run it on its own, start the market first (above), then from the repository root:
+Compose already runs it as `web`. To run it separately, start the market first, then from the repository root:
 
 ```bash
-pnpm install --frozen-lockfile
 MARKET_API_URL=http://127.0.0.1:4000 pnpm --filter @h402/frontend dev
 ```
 
-Open `http://localhost:3000` for the landing page, `/marketplace` for the directory, or `/docs` for the public guide. The directory reads the [hosted Bazaar](https://hedera.007575.xyz/bazaar) as well as the market's `GET /listings`, and merges entries with the same network, method, URL and payout account.
+Open `http://localhost:3000`. `/marketplace` reads the market's `GET /listings` and the [hosted Bazaar](https://hedera.007575.xyz/bazaar), merging entries with the same network, method, URL and payout account.
 
-To deploy it elsewhere, use a host that supports Next.js server rendering. Set the project root to `apps/h402-frontend`, keep the pnpm workspace and root lockfile available to the host, and set `MARKET_API_URL` to the market's reachable URL. The variable is read on the server; the frontend needs nothing else from the market. Set `PUBLIC_URL` to the market API's HTTPS origin, or `DOMAIN` to the site domain, so the MCP guide shows the right URLs.
+To host it elsewhere: a Next.js host with server rendering, project root `apps/h402-frontend`, the pnpm workspace and root lockfile available, and `MARKET_API_URL` set to the market's URL (read on the server). Set `PUBLIC_URL` to the market's HTTPS origin, or `DOMAIN` to the site domain, so the MCP guide shows the right URLs.
 
 ```bash
 pnpm --filter @h402/frontend build
+```
+
+```bash
 MARKET_API_URL=https://your-market-host pnpm --filter @h402/frontend start
 ```
 
 ## If something fails
 
-| Symptom | Fix |
+| You see | Fix |
 |---|---|
-| certbot fails | The DNS records don't point at this VM yet, or ports 80/443 are closed in the cloud firewall. On a re-run, the script restores the previous h402 site so TLS keeps working. |
-| `verify`: `challenge not found` | Run `docker compose up -d` again. The supplier, report and quote agents read their challenge from `.env` at start. |
-| `relation "wallet_funding_requests" does not exist` | From the deployed checkout, run `docker compose exec -T market npx tsx scripts/migrate.ts` against the market's configured database. Retry the funding request after the command prints `schema applied`. |
+| certbot fails | DNS does not point at this VM yet, or ports 80/443 are closed in the cloud firewall. On a re-run the script restores the previous site, so TLS keeps working. |
+| `verify`: `challenge not found` | Run `docker compose up -d` again. The agents read their challenge from `.env` at start. |
 | `verify`: `test purchase failed` / `INSUFFICIENT_TOKEN_BALANCE` | Fund TESTBUYER (and REPORT) at the faucet. |
-| `bad_fee_payer` or the facilitator times out | Check `curl https://hedera.007575.xyz/supported`. To use another facilitator, set `FACILITATOR_URL=` in `.env`. |
-| `verify`: `invalid_exact_hedera_payload_preflight_failed` | TESTBUYER has 0 USDC. Fund it at the faucet. |
-| `bind: address already in use` | Another program uses that port. Set a free one in `.env` (e.g. `MARKET_PORT=4500`), then `sudo ./deploy/nginx.sh you@email.com` and `docker compose up -d`. |
-| A container restarts in a loop | Check `docker compose logs <service>`. The usual cause is an empty or wrong value in `.env`. |
-| `Cannot find module '/app/scripts/ens-….ts'` | The image predates the script. Run `git pull && docker-compose up -d --build`, then retry. |
+| `verify`: `invalid_exact_hedera_payload_preflight_failed` | TESTBUYER has 0 USDC. Fund it. |
+| `verify` fails for `/quote` | Set `UNISWAP_API_KEY`, run `docker compose up -d`, verify again. |
+| `relation "wallet_funding_requests" does not exist` | Run `docker compose exec -T market npx tsx scripts/migrate.ts`, wait for `schema applied`, retry. |
+| `bad_fee_payer`, or the facilitator times out | Check `curl https://hedera.007575.xyz/supported`. To use another facilitator, set `FACILITATOR_URL` in `.env`. |
+| `bind: address already in use` | Set a free port in `.env` (e.g. `MARKET_PORT=4500`), then `sudo ./deploy/nginx.sh you@email.com` and `docker compose up -d`. |
+| A container restarts in a loop | Read `docker compose logs <service>`. Usually an empty or wrong value in `.env`. |
+| `Cannot find module '/app/scripts/ens-….ts'` | The image is older than the script. `git pull && docker compose up -d --build`. |
 | Agent page: "Linked to an onchain agent registry" is red | Run `scripts/ens-setup.ts --registry` after the market serves `/ens/agents/<label>.json`. |
 | `ens-set-status` fails with insufficient funds | The agent's EVM alias pays its own gas. Send it about 0.01 Sepolia ETH. |
-| Neon compute hours climb while nobody uses the site | Nothing in h402 polls the database while idle, so Neon suspends it 5 minutes after the last request. Something outside is sending requests: check for uptime monitors or bots hitting `api.DOMAIN`. Also set the compute's max size to 0.25 CU in the Neon console. |
+| Neon compute hours climb while idle | h402 does not poll, so Neon suspends 5 minutes after the last request. Something outside is calling `api.DOMAIN` (uptime monitors, bots). Also cap the compute at 0.25 CU in Neon. |
 
 ## ENS agent names
 
-Optional. Publishes the report and supplier agents under an ENS parent name on Sepolia (see README, "ENS agent names"). Sepolia only: test ETH and MockUSDC, no real funds.
+Optional. Gives the built-in agents (report, supplier, quote) names under your own parent name on Sepolia, and lets the market name every newly verified merchant. Sepolia only: test ETH and MockUSDC. How merchants then claim and verify their names: [docs/ens-names.md](docs/ens-names.md).
 
-1. Get Sepolia ETH for three addresses: the operator wallet (about 0.05 ETH), and the report and supplier EVM aliases (0.01 and 0.005 ETH). The aliases are the `evm_address` of `REPORT_ID` and `SUPPLIER_ID` on the mirror node, and they pay gas for their own status updates.
-2. Set `ENS_PARENT_NAME` (e.g. `myagents.eth`), `ENS_OPERATOR_KEY` (a fresh Sepolia wallet's private key) and optionally `SEPOLIA_RPC_URL` in `.env`, then run `pnpm ens:register` (or `docker-compose run --rm market npx tsx scripts/ens-register.ts`). It mints the MockUSDC fee for free, approves it, commits, waits about a minute and registers. Re-running it is safe.
-3. Rebuild (`docker-compose up -d --build`). The market creates the `ens_names` table at start-up.
-4. Publish (no extra tools: the scripts call the ENSv2 contracts directly):
+The server has no `pnpm`. There, run each script as `docker compose run --rm market npx tsx scripts/<name>.ts`. On a laptop with `.env`, `pnpm ens:<name>` does the same.
+
+1. **Get Sepolia ETH** for: the operator wallet (about 0.05 ETH), and the report, supplier and quote EVM aliases (about 0.01 ETH each). An alias is the `evm_address` of `REPORT_ID` / `SUPPLIER_ID` / `QUOTE_ID` on the mirror node. Aliases pay gas for their own status updates.
+2. **Set `.env`:** `ENS_PARENT_NAME` (e.g. `myagents.eth`), `ENS_OPERATOR_KEY` (a fresh Sepolia wallet's key), optionally `SEPOLIA_RPC_URL`.
+3. **Register the parent name.** It mints the MockUSDC fee, commits, waits about a minute and registers. Safe to re-run.
+   ```bash
+   docker compose run --rm market npx tsx scripts/ens-register.ts
+   ```
+4. **Rebuild** so the market picks up the keys:
+   ```bash
+   docker compose up -d --build
+   ```
+5. **Check the data records round-trip** (once):
+   ```bash
+   docker compose run --rm market npx tsx scripts/ens-spike.ts <parent>
+   ```
+6. **Publish the built-in names**, records, access grants and consent:
+   ```bash
+   docker compose run --rm market npx tsx scripts/ens-setup.ts
+   ```
+7. **Link the ERC-8004 registry** (after the market is deployed):
+   ```bash
+   docker compose run --rm market npx tsx scripts/ens-setup.ts --registry
+   ```
+
+Every step is idempotent and prints each Sepolia transaction hash. Check:
 
 ```bash
-docker-compose run --rm market npx tsx scripts/ens-spike.ts <parent>        # once: data records round-trip
-docker-compose run --rm market npx tsx scripts/ens-setup.ts                 # names, records, EAC grants, consent
-docker-compose run --rm market npx tsx scripts/ens-setup.ts --registry      # ERC-8004 entry + ENSIP-25 record (after deploy)
-docker-compose run --rm market npx tsx scripts/ens-spawn.ts <listingId>     # a name for another verified listing
-docker-compose run --rm market npx tsx scripts/ens-set-status.ts report paused         # the agent's own EAC-limited write
-docker-compose run --rm market npx tsx scripts/ens-set-status.ts report --try-context  # shows the same key cannot edit agent-context
+curl -s "https://api.DOMAIN/ens/agent?name=report.<parent>"
 ```
 
-The server has no `pnpm`, so run scripts there with `docker-compose run --rm market npx tsx scripts/<name>.ts`. On a laptop with `.env`, `pnpm ens:register`, `ens:setup`, `ens:spawn`, `ens:status`, `ens:retire-local` and `ens:spike` do the same.
+You want `"verified": true` and every check `true`. Or open `https://DOMAIN/agents/report.<parent>`: all checks green.
 
-After upgrading a deployment that named payees before local shares were excluded, run `scripts/ens-retire-local.ts` once. It lists names whose payee has no always-on listing; add `--apply` to pause them on chain and retire them. It signs with `ENS_OPERATOR_KEY`, so run it when the market is not creating names.
+Other ENS tasks:
 
-Every step is idempotent and prints each Sepolia transaction hash. Then check:
+| Task | Script |
+|---|---|
+| Name another verified listing now (skips the daily cap wait) | `scripts/ens-spawn.ts <listingId>` |
+| Pause or resume a built-in agent (signed by its own alias) | `scripts/ens-set-status.ts <report\|supplier\|quote> <paused\|active>` |
+| Show the agent key cannot edit `agent-context` | `scripts/ens-set-status.ts report --try-context` |
+| Retire names made for laptop shares before they were excluded | `scripts/ens-retire-local.ts` (lists), then `--apply`. Run it while the market is not creating names. |
 
-```bash
-curl -s https://api.DOMAIN/ens/agent?name=report.<parent>     # "verified": true, all checks true
-curl -s https://api.DOMAIN/ens/agents/report.json | head -c 300  # ERC-8004 registration file
-```
-
-Or open `https://DOMAIN/agents/report.<parent>`, where every check should be green. The registration file is under `/ens/agents/` because `/agents/<account>` on the API is the HCS-14 identity record. If ENS redeploys its Sepolia contracts, set `ENS_UNIVERSAL_RESOLVER`, `ENS_RESOLVER_FACTORY`, `ENS_RESOLVER_IMPL`, `ENS_USER_REGISTRY_IMPL`, `ENS_ETH_REGISTRAR` and `ENS_PAYMENT_TOKEN` from docs.ens.domains/ens-deployments.
-
+The ERC-8004 registration file is at `/ens/agents/<label>.json`; `/agents/<account>` on the API is the separate HCS-14 identity record. If ENS redeploys its Sepolia contracts, set `ENS_UNIVERSAL_RESOLVER`, `ENS_RESOLVER_FACTORY`, `ENS_RESOLVER_IMPL`, `ENS_USER_REGISTRY_IMPL`, `ENS_ETH_REGISTRAR` and `ENS_PAYMENT_TOKEN` from docs.ens.domains/ens-deployments.

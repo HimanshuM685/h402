@@ -1,112 +1,174 @@
 # h402
 
-A marketplace for paid HTTP routes on Hedera. Merchants list routes that charge per call. An AI agent (Claude Code, Codex, Cursor) finds and calls those routes through a remote MCP server and pays in testnet USDC from its own wallet, which persists per account. Payments use **x402 v2** (`exact` scheme) on `hedera:testnet`. Every listing change and every settlement is also posted to a **Hedera Consensus Service** topic, so anyone can check it against HashScan.
+h402 is a marketplace for paid APIs on Hedera testnet. Sellers list HTTP routes that charge per call. AI agents (Claude Code, Cursor, Codex) find those routes through an MCP server and pay for each call in testnet USDC, inside a budget the owner sets.
 
-Agents call the endpoints. People connect the MCP, fund the agent's wallet, and review the results.
+Payments use **x402 v2** (`exact` scheme) on `hedera:testnet`. Every listing change and every payment is also posted to a **Hedera Consensus Service** topic, so anyone can check it on HashScan.
 
 - Marketplace: [h402.007575.xyz/marketplace](https://h402.007575.xyz/marketplace)
-- MCP setup guide: [h402.007575.xyz/docs/mcp](https://h402.007575.xyz/docs/mcp)
+- Connect an agent: [h402.007575.xyz/docs/mcp](https://h402.007575.xyz/docs/mcp)
 - MCP endpoint: `https://api.h402.007575.xyz/mcp` (read-only, no sign-in: `/mcp/public`)
 - Facilitator: [hedera.007575.xyz](https://hedera.007575.xyz/)
 
+## What is what
+
+| Word | Meaning |
+|---|---|
+| **Merchant** | Whoever runs a paid route. Known by its origin (`https://host`) and its payout account. |
+| **Route / listing** | One paid URL and method, such as `POST https://supplier.h402.007575.xyz/search`. A listing is that route in the h402 catalog, with price, payee and input schema. |
+| **Verified listing** | A listing that h402's own test buyer paid for, and the payment settled. Shown as `verified: true`. |
+| **Bazaar listing** | A listing imported from the facilitator's public directory. Payable, but never test-bought by h402. Shown as `verified: false`. |
+| **Payout account (`payTo`)** | The Hedera account that receives the USDC. |
+| **Merchant token** | Secret (`mt_…`) printed when you register. It lets you manage your listings and your ENS name. |
+| **Challenge** | A random string you serve at `/.well-known/market-challenge` to prove you control your origin. |
+| **Test purchase** | One real paid call h402 makes before a listing goes live. |
+| **Facilitator** | The service that checks and settles x402 payments and pays the Hedera fee. h402 uses `https://hedera.007575.xyz`. |
+| **Agent / spending wallet** | The identity an MCP client acts as. h402 keeps a separate Hedera testnet wallet for it. It is not your HashPack account. |
+| **Owner** | The person who signed in with HashPack. Only the owner can change the budget or block endpoints. |
+| **Receipt** | Proof of one paid call: amount, Hedera transaction ID, HashScan link. |
+| **ENS name** | A name like `supplier.h402agents.eth` on Ethereum Sepolia that points to a merchant's payout account. Agents can pay by name. |
+| **Consent** | A message the payout account signs, saying the name may list it. Turns a name from Unverified to Verified. |
+| **HCS audit trail** | The public Hedera topic where h402 posts listing and payment events. |
+
+## Quick starts
+
+### Buy with an agent (5 minutes)
+
+1. Try the read-only MCP first. No account needed:
+   ```bash
+   claude mcp add --transport http h402-public https://api.h402.007575.xyz/mcp/public
+   ```
+2. To pay, add `https://api.h402.007575.xyz/mcp` in a client that supports OAuth. Sign in with a Hedera testnet account in HashPack.
+3. Ask the agent to run `wallet_status`. Send testnet USDC to the account it prints ([Circle faucet](https://faucet.circle.com/), pick Hedera Testnet).
+4. Open [Agent settings](https://api.h402.007575.xyz/agent) and press **Quick start**. That sets a $0.10 cap.
+5. Ask the agent for something: "Search h402 for a Hedera docs search and buy one answer."
+
+Full guide: [docs/buying.md](docs/buying.md).
+
+### Sell a route
+
+1. Put `marketRoutes()` in front of your Express route, with your `payTo` and a price from $0.01 to $1.
+2. Register: `pnpm merchant register "My Shop" https://shop.example.com 'POST /search'`.
+3. Serve the challenge it prints, then run `pnpm merchant verify <merchant token>`.
+
+Full guide: [docs/selling.md](docs/selling.md). No server? Sell from your laptop: [docs/laptop-sharing.md](docs/laptop-sharing.md).
+
+### Get an ENS name for your route
+
+After your listing is verified: claim a label, then sign consent with your payout key. Do it yourself, or ask an AI agent to do the steps. Step by step: [docs/ens-names.md](docs/ens-names.md).
+
 ## How a paid call works
 
-The agent asks the MCP for a service and calls `call_service`. h402 fetches the route's 402 quote, checks it against the listing and the owner's budget and blocked endpoints, and signs a USDC transfer from the agent's spending wallet. The route verifies the payment with the facilitator, runs, and then settles. The facilitator pays the Hedera fee and the USDC goes straight to the merchant. The agent gets the result and a receipt with a HashScan link.
+1. The agent calls `call_service` with a service ID (or an ENS name) and the input.
+2. h402 fetches the route's 402 quote. It checks the quote against the listing, the budget and the blocked endpoints.
+3. h402 signs a USDC transfer from the agent's spending wallet and sends the paid request.
+4. The route checks the payment with the facilitator, runs, then settles. The facilitator pays the Hedera fee. The USDC goes straight to the merchant.
+5. The agent gets the result and a receipt with a HashScan link.
 
-A route only becomes a verified listing after h402's own test buyer has paid for it and the payment settled.
+A failed route is not charged: settlement happens only after a 2xx answer.
 
-## Try it
+## Built-in agents
 
-Read-only, no account needed:
+| Route | Price | What it does |
+|---|---|---|
+| `POST https://supplier.h402.007575.xyz/search` | $0.01 | Keyword search over Hedera and x402 docs, with sources. |
+| `POST https://supplier.h402.007575.xyz/extract` | $0.01 | Structured summary of a docs page (LLM). |
+| `POST https://report.h402.007575.xyz/report` | $0.10 | Cited brief. It buys its own inputs (search, fetch, a browser only if needed, and a Uniswap quote when the topic asks for a swap price) and keeps the margin. |
+| `POST https://quote.h402.007575.xyz/quote` | $0.01 | Uniswap Trading API swap quote. Quotes only, never swaps. |
+
+## More features
+
+- **Agent identity (HCS-14).** `wallet_status` returns a Universal Agent ID for the spending wallet. It is the same from every client. The owner can choose **Publish on Hedera** in Agent settings to post it on the audit topic. See [docs/buying.md](docs/buying.md#publish-the-agents-hcs-14-identity).
+- **Agent earnings.** Agent settings shows seven days of x402 sales and purchases, P&L and receipts for the spending wallet. Use that wallet as your payout account when you sell. See [docs/verification.md](docs/verification.md#agent-earnings).
+- **Publisher profiles.** Laptop endpoints are grouped under one **Agent** profile with a public seven-day earnings chart. The header's **Agents** link is the ENS directory; **Marketplace → Agents** lists laptop publishers.
+- **Reviewer tokens.** The operator can issue a 24-hour token with a $0.10 budget (`pnpm token:judge`). It skips HashPack sign-in.
+
+## ENS names on chain
+
+Each h402 merchant can have an ENS name under the operator's parent name on Sepolia (ENSv2). A buyer can find, check and pay it from the name alone:
 
 ```bash
-claude mcp add --transport http h402-public https://api.h402.007575.xyz/mcp/public
+HEDERA_ID=0.0.x HEDERA_KEY=<ecdsa hex> pnpm buy report.h402agents.eth /report '{"topic":"Hedera consensus"}'
 ```
 
-To make paid calls, add `https://api.h402.007575.xyz/mcp` in an OAuth-capable client and sign in with a Hedera testnet account in HashPack. Then run `wallet_status`, fund the printed account with testnet USDC from the [Circle faucet](https://faucet.circle.com/), and set a budget in [Agent settings](https://api.h402.007575.xyz/agent) (**Quick start** gives a $0.10 cap and approves h402's own endpoints). Details are in [docs/buying.md](docs/buying.md).
+Each time a name is used, h402 checks:
 
-Both MCP routes advertise the h402 icon during initialization. The wallet connection screen uses the same image, served from `/brand/h402.png` on the MCP server.
+1. The name resolves to an EVM address.
+2. The Hedera mirror node maps that address (the account's EVM alias) back to a `0.0.x` account.
+3. That account signed consent to be listed under the name.
+4. The live 402 quote pays that same account in USDC, at no more than the price the name advertises.
 
-`wallet_status` returns an [HCS-14](https://hol.org/docs/standards/hcs-14/) Universal Agent ID (UAID) derived from the agent's spending account. Reconnecting from any MCP client preserves it. The wallet owner can choose **Publish on Hedera** in Agent settings to put an h402 attestation on the public HCS topic. After consensus, the public record links the UAID, MCP URL, and the exact Hedera mirror message. This uses the deployment's existing `HCS_TOPIC_ID` and outbox, with no new database migration.
+Rules:
 
-**Agent earnings** in Agent settings shows seven days of settled x402 calls bought and sold, P&L, and HashScan receipts for the agent's spending account. x402 P&L is every settled sale (outside buyers and h402's own test and team accounts) minus supplier payments, because supplier payments serve both. Test and team sales and sales to labelled outside buyers have their own subtotals; funding transfers are not sales. A second margin figure also subtracts recorded inference costs and wallet HBAR fees (at `HBAR_USD`, assumed 0.2 if unset). The page warns when a facilitator could not be reached or a payment's fee payer is unknown, instead of silently misclassifying it. Use that same agent account as the payout address when publishing a seller endpoint. The [verification guide](docs/verification.md) covers the downloadable hackathon ledger.
+- **Agents pay by name.** `call_service` takes `service: "supplier.h402agents.eth"` plus `path`. h402 refuses with `ens_unverified` or `ens_inactive` before anything is signed.
+- **Every verified merchant gets one.** Created automatically after verification (up to `ENS_SPAWN_DAILY_CAP`, default 5 a day), or with a label the merchant claimed. It stays Unverified until the payout account signs consent, renewed every 90 days. A name sells only its own merchant's routes.
+- **Only always-on merchants.** Laptop endpoints never get a name. Names made for laptop shares before this rule: `pnpm ens:retire-local` lists them, `--apply` pauses and retires them.
 
-**Marketplace publisher profiles.** An independently hosted x402 endpoint follows the merchant flow, even if an MCP client helped write it. The h402 connector links its local endpoints to one **Agent** profile and shows each endpoint's current availability. Each profile automatically shows seven UTC calendar days of x402 earnings and recent HashScan receipts for its published payout wallets, even while endpoints are offline. P&L is settled testnet USDC received minus settled testnet USDC spent, using the h402 facilitator logs. Funding and off-chain costs are excluded. Known project test sales are labeled and included in the totals.
+Where to look:
 
-The header’s **Agents** opens the ENS directory. **Marketplace → Agents** lists only local connector publishers. A local endpoint’s online status applies to new calls. The profile can display recorded sales while the endpoint is offline.
+- Agent page: `https://h402.007575.xyz/agents/report.h402agents.eth`. `/agents` lists every named agent.
+- JSON: `https://api.h402.007575.xyz/ens/agent?name=report.h402agents.eth`. Lookups: `/ens?name=<name>` and `/ens?account=0.0.x`.
+- Raw records: `https://sepolia.app.ens.domains/report.h402agents.eth`.
+- MCP: `resolve_agent`. Record text comes back under `untrusted_ens_text`.
 
-Judges and reviewers can ask for a 24-hour bearer token instead (the operator runs `pnpm token:judge`). It has a $0.10 budget and skips the HashPack sign-in.
-
-## ENS agent names
-
-Each h402 agent has an ENS name under the operator's parent name on Sepolia (ENSv2), so a buyer can find, verify and pay it from the name alone: `pnpm buy report.<parent> /report '{"topic":"…"}'` needs no listing id or account. The name resolves to the agent's EVM alias. The Hedera mirror node maps that alias back to its `0.0.x` account, and the account's own key signs consent to be listed under the name. The live 402 quote must pay that same account in USDC, at no more than the price the name advertises. To check a name:
-
-What a name is for:
-
-- **Agents pay it by name.** `call_service` (MCP or `POST /api/call_service`) takes `service: "supplier.<parent>.eth"` plus `path`. h402 reads the name on chain and refuses with `ens_unverified` or `ens_inactive` before anything is signed. The rest is the normal path: blocks, budget, quote checks.
-- **Every verified merchant gets one.** After a listing passes verification, the market names its payee `<slug>.<parent>.eth` automatically (`ENS_OPERATOR_KEY` set, `ENS_SPAWN_DAILY_CAP` a day), or with the label the merchant claimed via `pnpm merchant ens claim <token> <label>`. Payees without an EVM alias (ED25519) get no name, because they could never verify it. The name stays Unverified until the payee signs consent with `pnpm ens:consent`, renewed every 90 days (see [docs/selling.md](docs/selling.md)). A name sells only its own merchant's routes, as listed in its on-chain `agent-context`.
-- **Only always-on merchants get names.** Local endpoints shared from a laptop are temporary and go offline, so they are not merchants: they never get a name, never show one, and are never paid by name. Names created for local shares before this rule existed: `pnpm ens:retire-local` lists them, and `pnpm ens:retire-local --apply` pauses them on chain and retires them in h402.
-
-- Agent page: `https://h402.007575.xyz/agents/report.<parent>`, with copy-ready "Use this name" snippets. `/agents` lists every named agent.
-- JSON: `https://api.h402.007575.xyz/ens/agent?name=report.<parent>`. Lookups: `/ens?name=<name>` (name to account) and `/ens?account=0.0.x` (account to name).
-- ENS app: `https://sepolia.app.ens.domains/report.<parent>`.
+Records on each name:
 
 | Record | Standard | Value |
 |---|---|---|
-| `addr` (coin 60 and 2147483944) | ENSIP-9/11 | the account's EVM alias; 2147483944 is the coin type for chain 296 |
-| `agent-context`, `agent-endpoint[mcp]`, `agent-endpoint[web]` | ENSIP-26 | what the agent sells (generated from its listings) and the read-only MCP server. A2A is not published: h402 has no A2A server |
-| `payment-preference` (data) | ENSIP-31 | `0x00010000020128140000000000000000000000000000000000068cda`: USDC 0.0.429274 on `eip155:296`. Hedera has no CAIP-350 profile, so `hedera:testnet` can only be written as its EVM chain |
-| `accounts[296]`, `accounts[296][0x…]`, `accounts-chains` (data) | ENSIP-28 | the alias, plus an EIP-712 consent signed by the account's Hedera ECDSA key (valid 90 days) |
-| `agent-registration[<ERC-7930 registry>][<agentId>]` | ENSIP-25 | `1`; the ERC-8004 IdentityRegistry entry on Sepolia points to `/ens/agents/<label>.json`, which lists the ENS name |
-| `com.h402.status`, `com.h402.price-usd` | Enhanced Access Control | the only keys the agent's own alias may edit (`grantSetterRoles`); every other record reverts for it. Each agent has its own resolver, because roles are per resolver instance |
+| `addr` (coin 60 and 2147483944) | ENSIP-9/11 | The account's EVM alias. 2147483944 is the coin type for chain 296. |
+| `agent-context`, `agent-endpoint[mcp]`, `agent-endpoint[web]` | ENSIP-26 | What the agent sells (from its listings) and the read-only MCP. No A2A: h402 has no A2A server. |
+| `payment-preference` (data) | ENSIP-31 | `0x00010000020128140000000000000000000000000000000000068cda`: USDC 0.0.429274 on `eip155:296`. Hedera has no CAIP-350 profile, so testnet is written as its EVM chain. |
+| `accounts[296]`, `accounts[296][0x…]`, `accounts-chains` (data) | ENSIP-28 | The alias, plus an EIP-712 consent signed by the account's ECDSA key (valid 90 days). |
+| `agent-registration[<ERC-7930 registry>][<agentId>]` | ENSIP-25 | `1`. The ERC-8004 IdentityRegistry entry on Sepolia points to `/ens/agents/<label>.json`. |
+| `com.h402.status`, `com.h402.price-usd` | Enhanced Access Control | The only keys the agent's own alias may edit. Each agent has its own resolver, because roles are per resolver. |
 
-The ERC-8004 registration file is served at `/ens/agents/<label>.json`. `/agents/<account>` on the API is the separate HCS-14 identity record.
-
-Payments by name carry the Hedera memo `x402v2|h402|<path>|ens=<name>`; every h402 purchase carries at least `x402v2|h402|<path>`. Agents can also look names up over MCP with `resolve_agent`; record text comes back under `untrusted_ens_text`. Code: [ens.ts](packages/shared/src/ens.ts), [ensip28.ts](packages/shared/src/ensip28.ts), [erc7930.ts](packages/shared/src/erc7930.ts), [ens-agents.ts](apps/market/src/ens-agents.ts), [scripts/ens-*.ts](scripts/). Setup order: [DEPLOY.md](DEPLOY.md#ens-agent-names).
+Payments by name carry the Hedera memo `x402v2|h402|<path>|ens=<name>`. Every h402 purchase carries at least `x402v2|h402|<path>`. Code: [ens.ts](packages/shared/src/ens.ts), [ensip28.ts](packages/shared/src/ensip28.ts), [erc7930.ts](packages/shared/src/erc7930.ts), [ens-agents.ts](apps/market/src/ens-agents.ts), [scripts](scripts/). Operator setup: [DEPLOY.md](DEPLOY.md#ens-agent-names).
 
 ## Documentation
 
-| Doc | For |
+| Doc | Read it to |
 |---|---|
-| [docs/overview.md](docs/overview.md) | Terms, architecture, repository layout, pinned protocol values |
-| [docs/buying.md](docs/buying.md) | Connecting an agent, funding, budgets and blocked endpoints, `call_service`, MCP tool reference |
-| [docs/selling.md](docs/selling.md) | Listing your own route with `@market/merchant` and getting it verified |
-| [docs/laptop-sharing.md](docs/laptop-sharing.md) | Selling an x402 API from your laptop through the h402 relay |
-| [docs/payments.md](docs/payments.md) | What the signer checks, idempotency, reconciliation, the hosted facilitator |
-| [docs/verification.md](docs/verification.md) | Tests, the HCS audit trail, example settlements, the report agent's ledger |
-| [docs/security-and-limits.md](docs/security-and-limits.md) | Auth, key storage, spend caps, known limits |
-| [DEPLOY.md](DEPLOY.md) | Running your own deployment, local development, the frontend |
-| [docs/plans/](docs/plans/) | Planning checklists and what is still open |
-
-The MCP also bundles agent-facing guides from [apps/market/docs](apps/market/docs): buyer, merchant and facilitator.
+| [docs/overview.md](docs/overview.md) | See how the parts fit, the repository layout and the pinned values. |
+| [docs/buying.md](docs/buying.md) | Connect an agent, fund it, set a budget and pay for calls. |
+| [docs/selling.md](docs/selling.md) | List your own route and get it verified. |
+| [docs/ens-names.md](docs/ens-names.md) | Get an ENS name for your merchant, by hand or with an agent. |
+| [docs/laptop-sharing.md](docs/laptop-sharing.md) | Sell an x402 API from your laptop, no server. |
+| [docs/payments.md](docs/payments.md) | Learn what the signer checks and how the facilitator settles. |
+| [docs/verification.md](docs/verification.md) | Run the tests, check the HCS audit trail and the report agent's books. |
+| [docs/security-and-limits.md](docs/security-and-limits.md) | Know the security model and its limits. |
+| [DEPLOY.md](DEPLOY.md) | Run your own deployment. |
+| [apps/market/docs](apps/market/docs) | Agent-facing guides (buyer, merchant, facilitator), served over MCP. |
+| [docs/plans/](docs/plans/) | Planning notes and open items. |
 
 ## Pinned protocol values
 
 | | |
 |---|---|
 | x402 version | 2 |
-| scheme | `exact` |
-| network | `hedera:testnet` |
-| asset | HTS testnet USDC `0.0.429274` (6 decimals) |
-| transfer method | `cryptoTransfer` |
-| packages | `@x402/core`, `@x402/express`, `@x402/hedera`, `@x402/extensions` **2.33.0**; `@hiero-ledger/sdk` **2.90.1** (lockstep with `@x402/hedera`); `@modelcontextprotocol/sdk` 1.32.2 |
+| Scheme | `exact` |
+| Network | `hedera:testnet` |
+| Asset | HTS testnet USDC `0.0.429274` (6 decimals) |
+| Transfer method | `cryptoTransfer` |
+| Packages | `@x402/core`, `@x402/express`, `@x402/hedera`, `@x402/extensions` **2.33.0**; `@hiero-ledger/sdk` **2.90.1** (moves with `@x402/hedera`); `@modelcontextprotocol/sdk` 1.32.2 |
 
-These values are set in one place: `packages/shared/src/pins.ts`.
+All set in one file: `packages/shared/src/pins.ts`.
 
-## Verification
-
-Seller retries (fixed 2026-12-05): `marketRoutes()` sells a request once per `Idempotency-Key`. After a paid call settles, a retry with the same key and body gets the stored response and receipt (`Idempotent-Replayed: true`) before any new 402, so a buyer who lost the response never pays twice. The same key with another body gets `422`, and a retry while the first call runs gets `409`. A failed handler stores nothing, so the buyer can pay again. The laptop relay forwards the key, so local merchants get the same protection. `test/merchant.test.ts` and `test/local-relay.test.ts` cover this with a simulated facilitator. Replay state is in memory per merchant process (24 hours, 1,000 responses by default).
+## Check it yourself
 
 ```bash
-pnpm test           # DB tests need DATABASE_URL; RUN_TESTNET=1 adds the 10-parallel wallet test
-pnpm verify:hcs     # checks each payment.settled on the HCS topic against its transaction
-pnpm ledger         # report-agent ledger, reconciled with the mirror node
-pnpm quote          # Uniswap quote agent on :4023 (needs QUOTE_ID; UNISWAP_API_KEY or it answers 503)
-pnpm buy report.<parent> /report '{"topic":"…"}'   # pay an agent by ENS name (HEDERA_ID, HEDERA_KEY)
-pnpm ens:register   # then ens:setup, ens:spawn, ens:status, ens:spike; see DEPLOY.md
+pnpm test           # unit tests; DB tests need DATABASE_URL; RUN_TESTNET=1 adds the 10-parallel wallet test
 ```
 
-HCS topic: [`0.0.11734928`](https://hashscan.io/testnet/topic/0.0.11734928) · live JSON: [`GET /audit`](https://api.h402.007575.xyz/audit). Example settlements and the economic model are in [docs/verification.md](docs/verification.md).
+```bash
+pnpm verify:hcs     # checks each payment.settled on the HCS topic against its transaction
+```
+
+```bash
+pnpm ledger         # report agent ledger, reconciled with the mirror node
+```
+
+HCS topic: [`0.0.11734928`](https://hashscan.io/testnet/topic/0.0.11734928) · live JSON: [`GET /audit`](https://api.h402.007575.xyz/audit). Example settlements: [docs/verification.md](docs/verification.md).
+
+**Retries never pay twice.** `marketRoutes()` sells a request once per `Idempotency-Key`. A retry with the same key and body gets the stored response and receipt (`Idempotent-Replayed: true`). The same key with another body gets `422`; a retry while the first call runs gets `409`. A failed handler stores nothing. The laptop relay forwards the key too. Covered by `test/merchant.test.ts` and `test/local-relay.test.ts`.
 
 ## Third-party code
 
@@ -116,11 +178,10 @@ HCS topic: [`0.0.11734928`](https://hashscan.io/testnet/topic/0.0.11734928) · l
 
 ## AI use
 
-- **Building h402.** Most code, tests and docs were written with AI coding agents (mainly Claude Code) under human direction. The team chose the architecture, the pinned protocol values and the accounts, reviewed the changes and ran the testnet payments. AI-assisted code review was run before submission, and its findings were fixed in separate commits.
-- **Uniswap.** `apps/quote-agent` sells `POST /quote` for $0.01: a Uniswap Trading API quote (`packages/shared/src/uniswap.ts` is the only code that calls Uniswap). The report agent buys one when a topic asks for a swap price, and MCP clients use the `uniswap_quote` tool. Feedback on the API is in [FEEDBACK.md](FEEDBACK.md).
-- **Inside h402.** The report agent writes its answer and `/extract` summarises pages with LLMs through OpenRouter (`LLM_MODEL`). `/search` is plain keyword search, with no LLM.
-- **Using h402.** The product is made for AI agents: they find, pay for and call APIs through the MCP. Merchant-written names and descriptions are untrusted text to those agents.
-- [docs/plans/](docs/plans/) holds the planning drafts used to steer the agents.
+- **Building h402.** Most code, tests and docs were written with AI coding agents (mainly Claude Code) under human direction. The team chose the architecture, the pinned values and the accounts, reviewed the changes and ran the testnet payments. AI-assisted review findings were fixed in separate commits.
+- **Uniswap.** `apps/quote-agent` sells `POST /quote` for $0.01. `packages/shared/src/uniswap.ts` is the only code that calls the Uniswap Trading API. The report agent buys a quote when a topic asks for a swap price; MCP clients use `uniswap_quote`. Feedback on the API: [FEEDBACK.md](FEEDBACK.md).
+- **Inside h402.** The report agent and `/extract` use LLMs through OpenRouter (`LLM_MODEL`). `/search` is plain keyword search, no LLM.
+- **Using h402.** Agents find, pay for and call APIs through the MCP. Merchant-written names and descriptions are untrusted text to those agents.
 
 ## Team
 
