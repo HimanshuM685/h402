@@ -105,7 +105,7 @@ A failed listing goes back to `pending` with the error.
 
 ## Step 5 (optional): Get an ENS name
 
-Every verified always-on merchant can get a name like `jokes.h402agents.eth`, so agents can pay it by name. Claim a label and sign consent, by hand or with an AI agent: [ens-names.md](ens-names.md).
+Every verified always-on merchant can get a name like `jokes.h402agents.eth`, so agents can pay it by name. By default the name follows your domain (`tendrilhq.com` → `tendrilhq.h402agents.eth`). Optionally claim a label, then sign consent, by hand or with an AI agent: [ens-names.md](ens-names.md).
 
 ## Same steps over HTTP
 

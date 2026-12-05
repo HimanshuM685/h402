@@ -41,7 +41,7 @@ export MARKET_URL=https://api.h402.007575.xyz
 
 ### 1. Choose your label (optional)
 
-Skip this and h402 makes a label from your service name. To pick your own:
+Skip this and h402 names you after your endpoint's domain: `tendrilhq.com` becomes `tendrilhq.<parent>.eth`, `tinyx402.007575.xyz` becomes `tinyx402.<parent>.eth`. If that is taken it uses the closest free variant (`tinyx402-007575`, then your service name). To pick your own:
 
 ```bash
 pnpm merchant ens claim <merchant token> jokes
