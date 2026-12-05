@@ -110,6 +110,8 @@ docker compose run --rm market npx tsx scripts/verify-hcs.ts                    
 docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /out/ledger.json   # report agent ledger
 ```
 
+The ledger and **Agent settings → Agent earnings** use the same `HBAR_USD` (fee conversion, assumed 0.2 if unset) and `OWN_ACCOUNTS` (extra team accounts) from `.env`.
+
 ## Local development (no Docker)
 
 ```bash
@@ -158,6 +160,9 @@ MARKET_API_URL=https://your-market-host pnpm --filter @h402/frontend start
 | `verify`: `invalid_exact_hedera_payload_preflight_failed` | TESTBUYER has 0 USDC. Fund it at the faucet. |
 | `bind: address already in use` | Another program uses that port. Set a free one in `.env` (e.g. `MARKET_PORT=4500`), then `sudo ./deploy/nginx.sh you@email.com` and `docker compose up -d`. |
 | A container restarts in a loop | Check `docker compose logs <service>`. The usual cause is an empty or wrong value in `.env`. |
+| `Cannot find module '/app/scripts/ens-….ts'` | The image predates the script. Run `git pull && docker-compose up -d --build`, then retry. |
+| Agent page: "Linked to an onchain agent registry" is red | Run `scripts/ens-setup.ts --registry` after the market serves `/ens/agents/<label>.json`. |
+| `ens-set-status` fails with insufficient funds | The agent's EVM alias pays its own gas. Send it about 0.01 Sepolia ETH. |
 | Neon compute hours climb while nobody uses the site | Nothing in h402 polls the database while idle, so Neon suspends it 5 minutes after the last request. Something outside is sending requests: check for uptime monitors or bots hitting `api.DOMAIN`. Also set the compute's max size to 0.25 CU in the Neon console. |
 
 ## ENS agent names
@@ -178,5 +183,14 @@ docker-compose run --rm market npx tsx scripts/ens-set-status.ts report paused  
 docker-compose run --rm market npx tsx scripts/ens-set-status.ts report --try-context  # shows the same key cannot edit agent-context
 ```
 
-Every step is idempotent and prints each Sepolia transaction hash. Then open `https://DOMAIN/agents/report.<parent>`: every check should be green. If ENS redeploys its Sepolia contracts, set `ENS_UNIVERSAL_RESOLVER`, `ENS_RESOLVER_FACTORY`, `ENS_RESOLVER_IMPL`, `ENS_USER_REGISTRY_IMPL`, `ENS_ETH_REGISTRAR` and `ENS_PAYMENT_TOKEN` from docs.ens.domains/ens-deployments.
+The server has no `pnpm`, so run scripts there with `docker-compose run --rm market npx tsx scripts/<name>.ts`. On a laptop with `.env`, `pnpm ens:register`, `ens:setup`, `ens:spawn`, `ens:status` and `ens:spike` do the same.
+
+Every step is idempotent and prints each Sepolia transaction hash. Then check:
+
+```bash
+curl -s https://api.DOMAIN/ens/agent?name=report.<parent>     # "verified": true, all checks true
+curl -s https://api.DOMAIN/ens/agents/report.json | head -c 300  # ERC-8004 registration file
+```
+
+Or open `https://DOMAIN/agents/report.<parent>`, where every check should be green. The registration file is under `/ens/agents/` because `/agents/<account>` on the API is the HCS-14 identity record. If ENS redeploys its Sepolia contracts, set `ENS_UNIVERSAL_RESOLVER`, `ENS_RESOLVER_FACTORY`, `ENS_RESOLVER_IMPL`, `ENS_USER_REGISTRY_IMPL`, `ENS_ETH_REGISTRAR` and `ENS_PAYMENT_TOKEN` from docs.ens.domains/ens-deployments.
 
