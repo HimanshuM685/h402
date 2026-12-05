@@ -27,7 +27,7 @@ h402 is a marketplace for HTTP routes that charge per call on Hedera testnet. Me
                      signer signs USDC transfer ──► merchant route (402 quote → paid retry)
  merchant routes use @market/merchant (x402 middleware + Bazaar metadata + /.well-known/market-challenge)
    ├─ apps/supplier       POST /search ($0.01), POST /extract ($0.01)
-   └─ apps/report-agent   POST /report ($0.05): buys /search with the same account it earns into, writes a cited report
+   └─ apps/report-agent   POST /report ($0.10 default): package agent buys tinyx402 search/fetch (browser if needed), writes a cited report
  facilitator (https://hedera.007575.xyz) ── /verify /settle on Hedera, pays settlement fees
  scripts/verify-hcs.ts, scripts/ledger.ts ── read the mirror node and reconcile
 ```

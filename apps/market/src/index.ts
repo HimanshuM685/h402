@@ -13,7 +13,7 @@ import { mountOAuth } from "./oauth.ts";
 import { PolicyError } from "./policy.ts";
 import { perIp } from "./limit.ts";
 import { assertPublicHttps, merchantText } from "./net.ts";
-import { callService, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
+import { callService, callUrl, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 import { normalize } from "viem/ens";
@@ -87,7 +87,23 @@ const agent = (fn: Handler) => wrap((req, res) => fn(req, res).catch(e => {
   throw e instanceof PolicyError ? Object.assign(new Error(`${e.code}: ${e.message}`), { status: e.code === "over_budget" ? 402 : 409 }) : e;
 }));
 app.post("/api/call_service", agent(async req => callService(await agentAuth(req), String(req.body.service_id), req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key)));
+app.post("/api/call_url", agent(async req => callUrl(
+  await agentAuth(req), String(req.body.url ?? ""), String(req.body.method ?? "POST"),
+  req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key,
+)));
 app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(req))));
+// Package-agent per-job books (same DB as report-agent). Public read for the marketplace UI.
+app.get("/books", publicCors, wrap(async req => {
+  const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : 20;
+  const rows = await sql`SELECT books, created_at FROM report_jobs
+    WHERE books IS NOT NULL ORDER BY created_at DESC LIMIT ${Math.min(50, Math.max(1, Number.isFinite(limit) ? limit : 20))}`;
+  return rows.map(r => ({ ...(r.books as object), createdAt: new Date(r.created_at).toISOString() }));
+}));
+app.get("/books/:jobId", publicCors, wrap(async req => {
+  const [row] = await sql`SELECT books, created_at FROM report_jobs WHERE job_id = ${String(req.params.jobId)} AND books IS NOT NULL`;
+  if (!row) throw Object.assign(new Error("job not found"), { status: 404 });
+  return { ...(row.books as object), createdAt: new Date(row.created_at).toISOString() };
+}));
 // Each sign-in page view stores a login row, and each new wallet costs the operator HBAR: limit both per IP.
 app.get(["/agent", "/authorize"], perIp(60, 600_000));
 app.post("/agent/wallet", perIp(5, 3_600_000, "Too many wallet requests from this address. Try again in an hour."));

@@ -11,7 +11,9 @@ services:
     command: npx tsx apps/market/src/index.ts
     env_file: .env
     ports: ["127.0.0.1:${MARKET_PORT:-4400}:4000"]
-    environment: { MARKET_PORT: "4000" }   # *_PORT in .env are host ports; containers listen on fixed ones
+    environment:
+      MARKET_PORT: "4000"   # *_PORT in .env are host ports; containers listen on fixed ones
+      EXTERNAL_BUY_ORIGINS: "${EXTERNAL_BUY_ORIGINS:-}"
     volumes: ["./.env:/app/.env"]   # bootstrap writes generated values here
   # The supplier and report agent face the internet with LLM-backed routes: they get only the values they use,
   # never the operator key, MASTER_KEY or the test buyer key. Compose fills ${...} from .env in this folder.
@@ -39,6 +41,22 @@ services:
       REPORT_ID: "${REPORT_ID:-}"
       REPORT_AGENT_TOKEN: "${REPORT_AGENT_TOKEN:-}"
       REPORT_SUPPLY_MAX_USD: "${REPORT_SUPPLY_MAX_USD:-}"
+      REPORT_PRICE_USD: "${REPORT_PRICE_USD:-}"
+      REPORT_INFERENCE_RESERVE_USD: "${REPORT_INFERENCE_RESERVE_USD:-}"
+      PACKAGE_SEARCH_URL: "${PACKAGE_SEARCH_URL:-}"
+      PACKAGE_SEARCH_METHOD: "${PACKAGE_SEARCH_METHOD:-}"
+      PACKAGE_SEARCH_MAX_USD: "${PACKAGE_SEARCH_MAX_USD:-}"
+      PACKAGE_SEARCH_SERVICE_ID: "${PACKAGE_SEARCH_SERVICE_ID:-}"
+      PACKAGE_FETCH_URL: "${PACKAGE_FETCH_URL:-}"
+      PACKAGE_FETCH_METHOD: "${PACKAGE_FETCH_METHOD:-}"
+      PACKAGE_FETCH_MAX_USD: "${PACKAGE_FETCH_MAX_USD:-}"
+      PACKAGE_FETCH_SERVICE_ID: "${PACKAGE_FETCH_SERVICE_ID:-}"
+      PACKAGE_BROWSER_URL: "${PACKAGE_BROWSER_URL:-}"
+      PACKAGE_BROWSER_METHOD: "${PACKAGE_BROWSER_METHOD:-}"
+      PACKAGE_BROWSER_MAX_USD: "${PACKAGE_BROWSER_MAX_USD:-}"
+      PACKAGE_BROWSER_SERVICE_ID: "${PACKAGE_BROWSER_SERVICE_ID:-}"
+      PACKAGE_BROWSER_ENABLED: "${PACKAGE_BROWSER_ENABLED:-}"
+      EXTERNAL_BUY_ORIGINS: "${EXTERNAL_BUY_ORIGINS:-}"
       DATABASE_URL: "${DATABASE_URL:-}"
       DOMAIN: "${DOMAIN:-}"
       PUBLIC_URL: "${PUBLIC_URL:-}"

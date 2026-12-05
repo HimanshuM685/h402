@@ -20,6 +20,13 @@ export const ledgerEvent = (p: { periodStart: string; periodEnd: string; ledgerH
   v: 1, type: "ledger.summary", eventId: sha256(`ledger.summary|${p.ledgerHash}`), ...p, ts: new Date().toISOString(),
 });
 
+/** Compact per-job P&L for the package (report) agent. Keep well under the 1 KiB HCS cap. */
+export const jobSummaryEvent = (p: {
+  jobId: string; revenueUsd: number; inputCostUsd: number; inferenceUsd: number; marginUsd: number;
+}): HcsEvent => ({
+  v: 1, type: "job.summary", eventId: sha256(`job.summary|${p.jobId}`), ...p, ts: new Date().toISOString(),
+});
+
 export const encodeEvent = (e: HcsEvent) => {
   const s = canonical(e);
   if (Buffer.byteLength(s) > 1024) throw new Error(`HCS event too large: ${Buffer.byteLength(s)} bytes`);

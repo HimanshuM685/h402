@@ -55,7 +55,7 @@ For a wallet-connected agent, open **Agent settings → Agent earnings**. It rea
 
 The dashboard shows the last seven days, up to 300 Hedera transactions. Counts are settled x402 calls sold (excluding known team and test sales) and bought. x402 P&L subtracts supplier payments from sales. Funding transfers are separate. Margin after recorded costs also subtracts entries in `agent_costs`. Set `HBAR_USD` to convert wallet-paid network fees for that figure. The dashboard shows the actual fee in HBAR. Partial history omits both calculations.
 
-The report agent (`apps/report-agent`) sells `/report` for $0.05. For each job it buys `/search` from the cheapest verified supplier, paying from the same account it earns into, then writes a cited brief with an LLM. Its supplier budget per job is `REPORT_SUPPLY_MAX_USD` (default $0.01).
+The report agent (`apps/report-agent`) is a package agent: it sells `/report` for `REPORT_PRICE_USD` (default **$0.10**), buys tinyx402 search + fetch (and browser only if fetch fails or looks like a JS shell) from its own earnings, then writes a cited brief with an LLM. Per-job input spend is capped at `min(REPORT_SUPPLY_MAX_USD?, price − inference reserve)` so books stay profitable by default. Job P&amp;L is at `GET /books` (market and report-agent).
 
 ```bash
 pnpm ledger [--from ISO] [--to ISO] [--out ledger.json] [--publish]
