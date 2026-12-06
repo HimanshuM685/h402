@@ -2,7 +2,7 @@
 import { ensNamesForAccounts, resolveEnsNames } from "./ens";
 
 const facilitator = process.env.FACILITATOR_URL || "https://hedera.007575.xyz";
-// Built-in supplier, report agent and activation test buyer. OWN_ACCOUNTS adds more (comma list).
+// Built-in supplier, report agent and activation test buyer. OWN_ACCOUNTS adds more (comma list): add QUOTE_ID there.
 const builtInAccounts = ["0.0.11734922", "0.0.11734926", "0.0.11734927"];
 
 export type LogRow = { created_at: string; ok: boolean; kind?: string; payer: string; pay_to: string; amount: string; resource: string; tx_hash: string; txUrl: string };
@@ -13,6 +13,9 @@ export type Settlement = {
 export type Activity = { settlements: Settlement[]; count: number; revenueOutsideUsd: number; revenueOursUsd: number };
 
 export const ownAccounts = () => new Set([...builtInAccounts, ...(process.env.OWN_ACCOUNTS ?? "").split(",").map(a => a.trim()).filter(Boolean)]);
+/** Agents h402 runs itself: the built-in names under the h402 parent, or a payout account in ownAccounts(). */
+export const isOurs = (name: string, account?: string | null) =>
+  /^(report|supplier|quote)\.h402agents\.eth$/.test(name) || (!!account && ownAccounts().has(account));
 
 /**
  * Successful settlements paid to h402 accounts (the facilitator log is shared with other merchants). Revenue is split

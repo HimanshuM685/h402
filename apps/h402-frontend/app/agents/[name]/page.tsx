@@ -1,11 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { AgentEarnings } from "../../../components/agent-pnl";
+import { Endpoint } from "../../../components/endpoint";
 import { Header } from "../../../components/header";
 import { SparkIcon } from "../../../components/icons";
 import { CopyButton } from "../../../components/copy-button";
 import { CodeExample } from "../../../components/code-example";
 import { ArrowLink, SiteFooter } from "../../../components/ui";
+import { isOurs } from "../../../lib/activity";
+import { getCatalog } from "../../../lib/catalog";
+import { getPublicEarnings } from "../../../lib/local-agents";
 import { marketApiUrl } from "../../../lib/market";
 import {
   aliasEtherscanUrl, ensAppUrl, ensEtherscanUrl, hashscanAccountUrl, shortId,
@@ -150,6 +156,21 @@ function UseThisName({ agent: a }: { agent: AgentView }) {
   );
 }
 
+async function Earnings({ account }: { account: string }) {
+  const data = await getPublicEarnings(account);
+  return data === null ? null : <AgentEarnings data={data} />;
+}
+
+async function Listings({ account }: { account: string }) {
+  const listings = (await getCatalog())?.filter(l => l.payTo === account);
+  return <section className="merchant-profile-section" aria-labelledby="agent-listings">
+    <h2 id="agent-listings">What it is doing</h2>
+    {listings === undefined ? <p className="empty-state">The marketplace catalog is temporarily unavailable.</p>
+      : listings.length ? <div className="catalog-list">{listings.map(l => <Endpoint key={l.serviceId} listing={l} showMerchant={false} />)}</div>
+      : <p className="empty-state">No published endpoints in the marketplace right now.</p>}
+  </section>;
+}
+
 function AgentBody({ agent: a }: { agent: AgentView }) {
   const proof = a.accounts.find(x => x.address === a.alias);
   const pref = a.paymentPreference.entries?.map(e => `${e.address ? (e.address === "0x0000000000000000000000000000000000068cda" ? "USDC 0.0.429274" : e.address) : "native"} on ${chainName(e.chainId)}`);
@@ -168,6 +189,7 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
           <div>
             <p className="page-label"><SparkIcon width="12" height="12" />ENS agent</p>
             <h1 id="agent-title">{a.name}</h1>
+            {isOurs(a.name, a.accountId) && <p className="agent-badge ok">Built by h402</p>}
             {a.verified
               ? <p className="agent-badge ok">Verified: name, Hedera account and signed consent agree</p>
               : a.incomplete
@@ -183,6 +205,11 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
         </div>
       </div>
     </section>
+
+    {a.accountId && <Suspense fallback={<p className="agent-note">Checking for public earnings…</p>}>
+      <Earnings account={a.accountId} />
+    </Suspense>}
+    {a.accountId && <Suspense fallback={null}><Listings account={a.accountId} /></Suspense>}
 
     <UseThisName agent={a} />
 

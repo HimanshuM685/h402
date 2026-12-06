@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { mountLocalRelay } from "./local-relay.ts";
 import { mountLocalAgents } from "./local-agents.ts";
+import { ensNameParam, mountPublicEarnings } from "./public-agent-earnings.ts";
 import express from "express";
 import { applySchema, sql } from "../../../packages/shared/src/db.ts";
 import { mountAgentPages } from "./agent.ts";
@@ -16,8 +17,7 @@ import { perIp } from "./limit.ts";
 import { assertPublicHttps, merchantText } from "./net.ts";
 import { callByService, callUrl, kickReconciler, profileByToken, walletStatus } from "./signer.ts";
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
-import { looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
-import { normalize } from "viem/ens";
+import { resolveAgentCached } from "../../../packages/shared/src/ens.ts";
 import { backfillNames, claimLabel, enableSpawns, merchantEns, registrationFile, saveConsent } from "./ens-agents.ts";
 
 const app = express();
@@ -110,17 +110,19 @@ app.post("/api/call_url", agent(async req => callUrl(
   req.body.input ?? {}, Number(req.body.max_price), req.body.idempotency_key,
 )));
 app.get("/api/wallet_status", agent(async req => walletStatus(await agentAuth(req))));
+// paymentKey is the buyer transaction id: public on HashScan, but not something this API needs to echo.
+const withoutKey = ({ paymentKey: _, ...books }: { paymentKey?: unknown }) => books;
 // Package-agent per-job books (same DB as report-agent). Public read for the marketplace UI.
 app.get("/books", publicCors, wrap(async req => {
   const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : 20;
   const rows = await sql`SELECT books, created_at FROM report_jobs
     WHERE books IS NOT NULL ORDER BY created_at DESC LIMIT ${Math.min(50, Math.max(1, Number.isFinite(limit) ? limit : 20))}`;
-  return rows.map(r => ({ ...(r.books as object), createdAt: new Date(r.created_at).toISOString() }));
+  return rows.map(r => ({ ...withoutKey(r.books), createdAt: new Date(r.created_at).toISOString() }));
 }));
 app.get("/books/:jobId", publicCors, wrap(async req => {
   const [row] = await sql`SELECT books, created_at FROM report_jobs WHERE job_id = ${String(req.params.jobId)} AND books IS NOT NULL`;
   if (!row) throw Object.assign(new Error("job not found"), { status: 404 });
-  return { ...(row.books as object), createdAt: new Date(row.created_at).toISOString() };
+  return { ...withoutKey(row.books), createdAt: new Date(row.created_at).toISOString() };
 }));
 // Each sign-in page view stores a login row, and each new wallet costs the operator HBAR: limit both per IP.
 app.get(["/agent", "/authorize"], perIp(60, 600_000));
@@ -142,6 +144,7 @@ app.get("/health", async (req, res) => {
 // Public catalog
 mountIdentityResolver(app);
 mountLocalAgents(app);
+mountPublicEarnings(app);
 // Public audit trail: the HCS topic every listing change and settlement is posted to.
 // Cached so judges and monitors polling it do not keep Neon awake.
 let audit: { at: number; value: unknown } | undefined;
@@ -179,11 +182,6 @@ app.get("/listings", (_req, res, next) => {
 
 // ENS agent names (Sepolia, ENSv2). Read live from chain; ens_names is only a hint (agentId) and a reverse index.
 app.use("/ens", publicCors, perIp(120, 60_000));
-const ensNameParam = (v: unknown) => {
-  const name = typeof v === "string" ? v.trim().toLowerCase() : "";
-  if (!looksLikeEnsName(name) || name.length > 255) throw Object.assign(new Error("name must be an ENS name such as agent.example.eth"), { status: 400 });
-  try { return normalize(name); } catch { throw Object.assign(new Error("name is not a valid ENS name"), { status: 400 }); }
-};
 const agentIdHint = async (name: string) => (await sql`SELECT agent_id FROM ens_names WHERE name = ${name}`)[0]?.agent_id ?? null;
 app.get("/ens/agent", wrap(async req => {
   const name = ensNameParam(req.query.name);
