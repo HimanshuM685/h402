@@ -132,7 +132,7 @@ The read-only MCP at `https://api.DOMAIN/mcp/public` needs no token. The public 
 
 ## Who sees which secrets
 
-Only `market` reads the whole `.env`. `supplier`, `report-agent` and `quote-agent` get an explicit `environment:` list in `docker-compose.yml`, so they never see `OPERATOR_KEY`, `MASTER_KEY` or the test buyer key. Only `quote-agent` gets `UNISWAP_API_KEY`. The `web` container gets no secrets.
+Only `market` reads the whole `.env`. `supplier`, `report-agent`, `pack-agent` and `quote-agent` get an explicit `environment:` list in `docker-compose.yml`, so they never see `OPERATOR_KEY`, `MASTER_KEY` or the test buyer key. Only `quote-agent` gets `UNISWAP_API_KEY`. The `web` container gets no secrets.
 
 If you add a setting one of them reads, add it to that service's list too, then run `docker compose up -d`.
 
@@ -183,7 +183,7 @@ set -a; . ./.env; set +a
 
 | Task | Command |
 |---|---|
-| Follow logs | `docker compose logs -f market` (or `supplier`, `report-agent`, `quote-agent`, `web`) |
+| Follow logs | `docker compose logs -f market` (or `supplier`, `report-agent`, `pack-agent`, `quote-agent`, `web`) |
 | One paid call with a HashScan link | `docker compose run --rm market npx tsx scripts/pay-once.ts https://supplier.$DOMAIN/search` |
 | Check HCS against the mirror node | `docker compose run --rm market npx tsx scripts/verify-hcs.ts` |
 | Report agent ledger | `docker compose run --rm -v "$PWD:/out" market npx tsx scripts/ledger.ts --out /out/ledger.json` |

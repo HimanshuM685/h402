@@ -1,6 +1,9 @@
 // Uniswap Trading API client: the only code that calls Uniswap. Used by apps/quote-agent.
 // Nothing here signs, broadcasts or writes on chain: it returns quotes, data and unsigned calldata. Never log the API key.
-export const UNISWAP_QUOTE_URL = "https://trade-api.gateway.uniswap.org/v1/quote";
+import { randomBytes } from "node:crypto";
+
+export const UNISWAP_API = "https://trade-api.gateway.uniswap.org/v1";
+export const UNISWAP_QUOTE_URL = `${UNISWAP_API}/quote`;
 const NATIVE = "0x0000000000000000000000000000000000000000";
 // Placeholder swapper: a quote needs one, and we never build a swap from it. A plain address, not 0x…01 (a precompile).
 export const QUOTE_SWAPPER = "0x000000000000000000000000000000000000dEaD";
@@ -66,8 +69,11 @@ export type QuoteResult = {
 
 const bad = (message: string, status = 422) => Object.assign(new Error(message), { status });
 
+/** Own-property lookup: a topic or input word like "constructor" must never find Object.prototype members. */
+const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
+
 function token(chain: Chain, ref: string): Token | { address: string; decimals?: undefined } {
-  const known = chain.tokens[ref.toUpperCase()];
+  const known = own(chain.tokens, ref.toUpperCase());
   if (known) return known;
   if (/^0x[0-9a-fA-F]{40}$/.test(ref)) return { address: ref };
   throw bad(`unknown token ${ref}: use ${Object.keys(chain.tokens).join(", ")} or a 0x address`);
@@ -77,7 +83,7 @@ function token(chain: Chain, ref: string): Token | { address: string; decimals?:
 export function resolveQuote(input: unknown) {
   const i = (input ?? {}) as Partial<QuoteInput>;
   const chainName = i.chain ?? DEFAULT_CHAIN;
-  const chain = CHAINS[chainName];
+  const chain = typeof chainName === "string" ? own(CHAINS, chainName) : undefined;
   if (!chain) throw bad(`chain must be one of ${Object.keys(CHAINS).join(", ")}`);
   if (typeof i.tokenIn !== "string" || typeof i.tokenOut !== "string") throw bad("tokenIn and tokenOut required");
   if (typeof i.amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(i.amount)) throw bad("amount must be a positive integer string in atomic units");
@@ -118,7 +124,8 @@ export function appUrl(r: ReturnType<typeof resolveQuote>) {
 
 /** Map a CLASSIC QuoteResponse to our public shape. Other routings (UniswapX, bridges) are refused. */
 export function mapClassicQuote(resp: any, r: ReturnType<typeof resolveQuote>): QuoteResult {
-  if (resp?.routing !== "CLASSIC" || !resp.quote) throw bad(`unsupported routing ${resp?.routing ?? "none"}; only CLASSIC quotes are returned`, 502);
+  // We ask for V2/V3/V4 only, so anything else (or an unreadable body) is an upstream fault: 502, logged, not charged.
+  if (resp?.routing !== "CLASSIC" || !resp.quote) throw bad(`uniswap returned ${resp?.routing ?? "no"} routing, not CLASSIC`, 502);
   const q = resp.quote;
   const impact = q.priceImpact === undefined || q.priceImpact === null ? null : Number(q.priceImpact);
   return {
@@ -140,34 +147,9 @@ export function mapClassicQuote(resp: any, r: ReturnType<typeof resolveQuote>): 
 }
 
 /** POST /v1/quote. Upstream 4xx becomes 422 with Uniswap's message; anything else 502. */
-export async function uniswapQuote(input: unknown, opts: { apiKey: string; fetchFn?: typeof fetch }): Promise<QuoteResult> {
+export async function uniswapQuote(input: unknown, deps: UniswapDeps): Promise<QuoteResult> {
   const r = resolveQuote(input);
-  const res = await (opts.fetchFn ?? fetch)(UNISWAP_QUOTE_URL, {
-    method: "POST",
-    headers: {
-      "x-api-key": opts.apiKey,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "x-universal-router-version": "2.1.2",
-    },
-    body: JSON.stringify({
-      type: r.type,
-      amount: r.amount,
-      tokenInChainId: r.chain.id,
-      tokenOutChainId: r.chain.id,
-      tokenIn: r.tokenIn.address,
-      tokenOut: r.tokenOut.address,
-      swapper: r.swapper,
-      protocols: QUOTE_PROTOCOLS,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const body: any = await res.json().catch(() => null);
-  if (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 403 && res.status !== 429) {
-    throw bad(`uniswap: ${String(body?.detail ?? body?.errorCode ?? res.status).slice(0, 200)}`);
-  }
-  if (!res.ok) throw bad(`uniswap quote failed (${res.status})`, 502);
-  return mapClassicQuote(body, r);
+  return mapClassicQuote(await call("quote", deps, { body: quoteBody(r) }), r);
 }
 
 /**
@@ -178,7 +160,7 @@ export function topicToQuote(topic: string): QuoteInput | null {
   const m = topic.match(/\b(\d+(?:\.\d+)?)\s*(ETH|WETH|USDC)\s+(?:to|for|in|into|->)\s+(ETH|WETH|USDC)\b(?:.*?\bon\s+([a-z-]+))?/i);
   if (!m || !/\b(swap|quote|price|convert|worth|rate|uniswap)\b/i.test(topic)) return null;
   const [, num, from, to, onChain] = m;
-  const chainName = onChain && CHAINS[onChain.toLowerCase()] ? onChain.toLowerCase() : DEFAULT_CHAIN;
+  const chainName = onChain && own(CHAINS, onChain.toLowerCase()) ? onChain.toLowerCase() : DEFAULT_CHAIN;
   const t = CHAINS[chainName].tokens[from.toUpperCase()];
   if (from.toUpperCase() === to.toUpperCase()) return null;
   if (/^W?ETH$/i.test(from) && /^W?ETH$/i.test(to)) return null; // wraps 1:1, nothing to quote
@@ -196,15 +178,27 @@ export function parseUnits(value: string, decimals: number): string | null {
   return amount === "0" ? null : amount;
 }
 
-export const formatUnits = (atomic: string, decimals: number) => human(atomic, decimals)!;
+/** Atomic units from Uniswap to human units. Anything but plain digits is an upstream fault (502). */
+export function formatUnits(atomic: string, decimals: number) {
+  if (!/^\d{1,80}$/.test(atomic)) throw bad(`uniswap returned an unreadable amount ${atomic.slice(0, 40)}`, 502);
+  return human(atomic, decimals)!;
+}
 
 // ---- Paid routes beyond /quote: /depth, /tokens, /swap-plan, /swap-tx, /swap-status ----
 
-export const UNISWAP_API = "https://trade-api.gateway.uniswap.org/v1";
 export type UniswapDeps = { apiKey: string; fetchFn?: typeof fetch };
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-/** One Trading API call, 8 s timeout. Upstream 4xx (but 401/403/429) becomes 422 with Uniswap's message; anything else 502. */
+const quoteBody = (r: ReturnType<typeof resolveQuote>, slippagePct?: number) => ({
+  type: r.type, amount: r.amount, tokenInChainId: r.chain.id, tokenOutChainId: r.chain.id,
+  tokenIn: r.tokenIn.address, tokenOut: r.tokenOut.address, swapper: r.swapper, protocols: QUOTE_PROTOCOLS,
+  ...(slippagePct === undefined ? {} : { slippageTolerance: slippagePct }),
+});
+
+/**
+ * One Trading API call, 15 s timeout. Upstream 4xx (but 401/403/429) becomes 422 with Uniswap's message and
+ * `upstream` set, so the app can limit unpaid upstream rejections; anything else 502.
+ */
 async function call(path: string, deps: UniswapDeps, init: { body?: unknown; query?: Record<string, string> } = {}): Promise<any> {
   const url = new URL(`${UNISWAP_API}/${path}`);
   for (const [k, v] of Object.entries(init.query ?? {})) url.searchParams.set(k, v);
@@ -217,7 +211,7 @@ async function call(path: string, deps: UniswapDeps, init: { body?: unknown; que
       "x-universal-router-version": "2.1.2", // must match across /quote and /swap
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(15_000),
   });
   const body: any = await res.json().catch(() => null);
   if (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 403 && res.status !== 429) {
@@ -241,13 +235,15 @@ function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<
   if (hit) return hit.value as Promise<T>;
   const value = load();
   cache.set(key, { expires: now + ttl, value });
-  value.catch(() => cache.delete(key));
+  value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); }); // never a newer load's entry
   return value;
 }
+/** Tests: forget every cached answer. */
+export const clearUniswapCache = () => cache.clear();
 
-/** chainId (number or numeric string) to one of CHAINS. Defaults to Base. */
+/** chainId (an integer, or a string of digits from a query) to one of CHAINS. Defaults to Base. */
 export function chainById(id: unknown = CHAINS[DEFAULT_CHAIN].id) {
-  const n = Number(id);
+  const n = Number.isInteger(id) ? id as number : typeof id === "string" && /^\d{1,10}$/.test(id) ? Number(id) : NaN;
   const chainName = Object.keys(CHAINS).find(k => CHAINS[k].id === n);
   if (!chainName) throw bad(`chainId must be one of ${Object.values(CHAINS).map(c => c.id).join(", ")}`);
   return { chainName, chain: CHAINS[chainName] };
@@ -261,7 +257,8 @@ function tokenList(deps: UniswapDeps): Promise<ListedToken[]> {
     const body = await call("tokens", deps, { query: { sort: "default" } });
     if (!Array.isArray(body?.tokens)) throw bad("uniswap tokens: unexpected response", 502);
     return body.tokens
-      .filter((t: any) => typeof t?.address === "string" && Number.isInteger(Number(t.decimals)))
+      .filter((t: any) => typeof t?.address === "string" && ADDRESS.test(t.address)
+        && Number.isInteger(t.decimals) && t.decimals >= 0 && t.decimals <= 36)
       .map((t: any) => ({ symbol: String(t.symbol ?? ""), address: t.address, decimals: Number(t.decimals), chainId: Number(t.chainId) }));
   });
 }
@@ -279,27 +276,27 @@ async function pair(i: { chainId?: unknown; tokenIn?: unknown; tokenOut?: unknow
   const { chainName, chain } = chainById(i.chainId);
   const tok = async (ref: unknown) => {
     if (typeof ref !== "string") throw bad("tokenIn and tokenOut required");
-    const known = chain.tokens[ref.toUpperCase()];
-    if (known) return { symbol: ref.toUpperCase(), ...known };
-    if (!ADDRESS.test(ref)) throw bad(`unknown token ${ref}: use ${Object.keys(chain.tokens).join(", ")} or a 0x address`);
-    const hit = (await tokenList(deps)).find(t => t.chainId === chain.id && t.address.toLowerCase() === ref.toLowerCase());
+    const t = token(chain, ref); // CHAINS symbol, or a 0x address whose decimals come from Uniswap's list
+    if (t.decimals !== undefined) return { symbol: ref.toUpperCase(), address: t.address, decimals: t.decimals };
+    const hit = (await tokenList(deps)).find(l => l.chainId === chain.id && l.address.toLowerCase() === ref.toLowerCase());
     if (!hit) throw bad(`token ${ref} is not in Uniswap's token list for chain ${chain.id}, so its decimals are unknown; see GET /tokens`);
     return { symbol: hit.symbol, address: hit.address, decimals: hit.decimals };
   };
-  const tIn = await tok(i.tokenIn), tOut = await tok(i.tokenOut);
+  const [tIn, tOut] = await Promise.all([tok(i.tokenIn), tok(i.tokenOut)]);
   return { chainName, chain, tIn, tOut };
 }
 
-/** CLASSIC (V2/V3/V4) quote, raw upstream response. Any other routing is refused with 422. */
+/** CLASSIC (V2/V3/V4) quote, raw upstream response. Anything else is an upstream fault (502), as in mapClassicQuote. */
 async function classicQuote(r: ReturnType<typeof resolveQuote>, deps: UniswapDeps, slippagePct?: number): Promise<any> {
-  const resp = await call("quote", deps, { body: {
-    type: r.type, amount: r.amount, tokenInChainId: r.chain.id, tokenOutChainId: r.chain.id,
-    tokenIn: r.tokenIn.address, tokenOut: r.tokenOut.address, swapper: r.swapper, protocols: QUOTE_PROTOCOLS,
-    ...(slippagePct === undefined ? {} : { slippageTolerance: slippagePct }),
-  } });
-  if (resp?.routing !== "CLASSIC" || !resp.quote) throw bad("non-classic route, not supported");
+  const resp = await call("quote", deps, { body: quoteBody(r, slippagePct) });
+  if (resp?.routing !== "CLASSIC" || !resp.quote) throw bad(`uniswap returned ${resp?.routing ?? "no"} routing, not CLASSIC`, 502);
   return resp;
 }
+
+// /swap-plan quotes waiting for their permit signature (/swap-tx), by quoteId.
+// ponytail: per-process map, swept on each plan; a second quote-agent replica would need a shared store.
+const PLAN_TTL_MS = 120_000;
+const plans = new Map<string, { quote: unknown; permitData: unknown; expires: number }>();
 
 const pct = (v: unknown) => (v === undefined || v === null || !Number.isFinite(Number(v)) ? null : Number(v));
 
@@ -312,9 +309,17 @@ export async function depth(input: unknown, deps: UniswapDeps) {
   }
   const { chainName, chain, tIn, tOut } = await pair(i, deps);
   const amounts = sizes.map(s => parseUnits(s, tIn.decimals) ?? (() => { throw bad(`size ${s} must be a positive number with at most ${tIn.decimals} decimals`); })());
+  // A size the pools cannot fill is an answer, not a failure: that row carries Uniswap's error and the rest still sell.
+  // Upstream outages (502) still fail the whole call, unsettled.
   const rows = await Promise.all(sizes.map(async (sizeIn: string, n) => {
     const r = resolveQuote({ chain: chainName, tokenIn: tIn.address, tokenOut: tOut.address, amount: amounts[n] });
-    const resp = await cached(`depth:${chain.id}:${r.tokenIn.address}:${r.tokenOut.address}:${amounts[n]}`.toLowerCase(), 15_000, () => classicQuote(r, deps));
+    let resp: any;
+    try {
+      resp = await cached(`depth:${chain.id}:${r.tokenIn.address}:${r.tokenOut.address}:${amounts[n]}`.toLowerCase(), 15_000, () => classicQuote(r, deps));
+    } catch (e) {
+      if ((e as { upstream?: number }).upstream === undefined) throw e;
+      return { sizeIn, amountOut: null, effectivePrice: null, priceImpactPct: null, gasUsd: null, route: null, error: (e as Error).message };
+    }
     const q = resp.quote;
     const amountOut = formatUnits(String(q.output?.amount ?? "0"), tOut.decimals);
     return {
@@ -325,6 +330,8 @@ export async function depth(input: unknown, deps: UniswapDeps) {
       route: q.routeString ?? null,
     };
   }));
+  // Nothing quoted at all: refuse (422, unsettled) with Uniswap's first reason.
+  if (rows.every(r => r.amountOut === null)) throw Object.assign(bad(String((rows[0] as { error?: string }).error)), { upstream: 404 });
   const ok = rows.filter(r => r.priceImpactPct !== null && r.priceImpactPct < 0.5).sort((a, b) => Number(b.sizeIn) - Number(a.sizeIn));
   return { pair: `${tIn.symbol}/${tOut.symbol}`, chainId: chain.id, rows, bestSize: ok[0]?.sizeIn ?? null, quotedAt: new Date().toISOString() };
 }
@@ -353,14 +360,18 @@ export async function swapPlan(input: unknown, deps: UniswapDeps) {
   if (approval?.cancel) steps.push({ type: "approve", tx: approval.cancel, note: "reset the existing allowance first" });
   if (approval?.approval) steps.push({ type: "approve", tx: approval.approval });
 
-  let expiresAt = new Date(Date.now() + 60_000).toISOString();
+  // The route and minOut go stale in seconds, so the plan expires long before the permit's own sigDeadline.
+  let expires = Date.now() + PLAN_TTL_MS;
   if (resp.permitData) {
+    const deadline = Number(resp.permitData.values?.sigDeadline);
+    if (Number.isFinite(deadline) && deadline > 0) expires = Math.min(expires, deadline * 1000);
+    const quoteId = randomBytes(16).toString("hex");
+    for (const [k, v] of plans) if (v.expires <= Date.now()) plans.delete(k);
+    plans.set(quoteId, { quote: resp.quote, permitData: resp.permitData, expires });
     steps.push({
       type: "sign_permit", typedData: resp.permitData,
-      next: { method: "POST", path: "/swap-tx", body: { quote: resp.quote, permitData: resp.permitData, signature: "<your EIP-712 signature of typedData>" } },
+      next: { method: "POST", path: "/swap-tx", body: { quoteId, signature: "<your EIP-712 signature of typedData>" } },
     });
-    const deadline = Number(resp.permitData.values?.sigDeadline);
-    if (Number.isFinite(deadline) && deadline > 0) expiresAt = new Date(deadline * 1000).toISOString();
   } else {
     const swap = await call("swap", deps, { body: { quote: resp.quote } });
     if (!swap?.swap) throw bad("uniswap swap: no transaction returned", 502);
@@ -377,19 +388,24 @@ export async function swapPlan(input: unknown, deps: UniswapDeps) {
       gasUsd: q.gasFeeUSD == null ? null : String(q.gasFeeUSD),
       route: q.routeString ?? null,
     },
-    expiresAt,
+    expiresAt: new Date(expires).toISOString(),
   };
 }
 
-/** POST /swap-tx: the swap tx for a quote whose permit the agent has signed. Unsigned; we never broadcast. */
+export const SIGNATURE = /^0x([0-9a-fA-F]{128}|[0-9a-fA-F]{130})$/;
+
+/**
+ * POST /swap-tx: the swap tx for a /swap-plan quote whose permit the agent has signed. Unsigned; we never broadcast.
+ * The quote never leaves this server: the buyer sends the quoteId, so nobody can push their own body to Uniswap.
+ */
 export async function swapTx(input: unknown, deps: UniswapDeps) {
-  const i = (input ?? {}) as { quote?: any; signature?: unknown; permitData?: unknown };
-  if (!i.quote || typeof i.quote !== "object") throw bad("quote required: the next.body.quote from /swap-plan's sign_permit step");
-  if (!i.permitData || typeof i.permitData !== "object") throw bad("permitData required: the typedData from /swap-plan");
-  if (typeof i.signature !== "string" || !/^0x([0-9a-fA-F]{128}|[0-9a-fA-F]{130})$/.test(i.signature)) throw bad("signature must be the 0x hex EIP-712 signature of permitData");
-  if (i.quote.chainId !== undefined) chainById(i.quote.chainId);
-  const body = await call("swap", deps, { body: { quote: i.quote, signature: i.signature, permitData: i.permitData } });
+  const i = (input ?? {}) as { quoteId?: unknown; signature?: unknown };
+  if (typeof i.signature !== "string" || !SIGNATURE.test(i.signature)) throw bad("signature must be the 0x hex EIP-712 signature of the permit's typedData");
+  const plan = typeof i.quoteId === "string" ? plans.get(i.quoteId) : undefined;
+  if (!plan || plan.expires <= Date.now()) throw bad("quoteId is unknown or expired; call /swap-plan again for a fresh quote");
+  const body = await call("swap", deps, { body: { quote: plan.quote, signature: i.signature, permitData: plan.permitData } });
   if (!body?.swap) throw bad("uniswap swap: no transaction returned", 502);
+  plans.delete(i.quoteId as string); // one swap tx per plan
   return { tx: body.swap };
 }
 
@@ -406,7 +422,8 @@ export async function swapStatus(q: { chainId?: unknown; txHash?: unknown }, dep
       if ((e as { upstream?: number }).upstream !== 404) throw e;
     }
     const swaps: any[] = Array.isArray(body?.swaps) ? body.swaps : [];
-    const s = swaps.find(x => String(x?.txHash ?? "").toLowerCase() === txHash.toLowerCase()) ?? swaps[0];
+    // Only a swap with this exact hash counts: never report another transaction's status under the caller's hash.
+    const s = swaps.find(x => String(x?.txHash ?? "").toLowerCase() === txHash.toLowerCase());
     return { status: String(s?.status ?? "NOT_FOUND"), txHash, chainId: chain.id };
   });
 }

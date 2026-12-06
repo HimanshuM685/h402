@@ -26,8 +26,8 @@ Notes from building `/swap-plan` and `/swap-tx`, which return unsigned approval,
 - `permitData` is at the top level of the `/quote` response, next to `quote`, not inside it. It can be null even on a CLASSIC quote. We only found out from the response schema that its presence decides whether `/swap` needs a signature.
 - `/swap` takes `signature` and `permitData` together, or neither. The docs list both as optional and never say they come as a pair, or what happens if only one is sent.
 - `/swap` must use the same `x-universal-router-version` as the `/quote` it builds on ("MUST be consistent"). We pin `2.1.2` on every call. A version mismatch should get a clear error.
-- `/swap` takes the whole quote object back, so the agent has to keep it between the permit signature and `/swap-tx`. That body is several KB. A short-lived `quoteId` handle would make the two-step flow simpler.
-- How long a quote and its calldata stay valid is not stated. We use the permit's `sigDeadline` when there is one, otherwise 60 seconds.
+- `/swap` takes the whole quote object back, so the agent has to keep it between the permit signature and `/swap-tx`. That body is several KB. We now keep it on our server and hand the agent a short-lived `quoteId`; an upstream handle would make that unnecessary.
+- How long a quote and its calldata stay valid is not stated. The permit's `sigDeadline` is about 30 minutes, but the route and minimum output go stale in seconds, so our plans expire after 2 minutes.
 - `GET /swappable_tokens` sounds like "tokens you can swap", but it lists *bridge* destinations for one token and needs `tokenIn`. For a per-chain token list we use `GET /tokens`, where `chainId` is ignored with the default sort.
 
 ## How we keep the key safe

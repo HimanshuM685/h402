@@ -76,7 +76,8 @@ function idempotentReplay(routeKeys: string[], opts: MarketRoutesConfig["idempot
       return;
     }
     const id = sha256(`${req.method} ${req.path}\n${key}`);
-    const body = sha256(canonical(req.body ?? null));
+    // The query is part of the request: GET /swap-status?txHash=B must not replay the answer for txHash=A.
+    const body = sha256(canonical({ body: req.body ?? null, query: req.query ?? {} }));
     const now = Date.now();
     for (const [k, v] of store) if (v.expires <= now) drop(k); else break;
     const entry = store.get(id);

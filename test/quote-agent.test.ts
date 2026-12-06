@@ -1,5 +1,5 @@
 // Quote agent routes over x402 with a fake facilitator and a stubbed Uniswap API: no network, no keys, no chain.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 import { PrivateKey } from "@hiero-ledger/sdk";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
@@ -8,6 +8,7 @@ import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { NETWORK } from "../packages/shared/src/pins.ts";
 import { bazaarOf } from "../packages/shared/src/x402buy.ts";
 import { createApp } from "../apps/quote-agent/src/app.ts";
+import { chainById, clearUniswapCache, topicToQuote, resolveQuote } from "../packages/shared/src/uniswap.ts";
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const SWAPPER = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
@@ -15,7 +16,6 @@ const TX_HASH = `0x${"ab".repeat(32)}`;
 const unsigned = { to: "0xrouter", from: SWAPPER, data: "0xdeadbeef", value: "0", chainId: 8453, gasLimit: "200000" };
 const permitData = { domain: { name: "Permit2", chainId: 8453 }, types: { PermitSingle: [] }, values: { sigDeadline: "1900000000" } };
 
-beforeAll(() => { process.env.QUOTE_CACHE_TTL_MS = "0"; });
 
 type Upstream = (path: string, url: URL, body: any) => [number, unknown];
 const classic = (amountOut: string, priceImpact: number, extra: Record<string, unknown> = {}) => ({
@@ -29,6 +29,7 @@ let servers: Server[] = [];
 afterEach(() => { servers.forEach(s => s.close()); servers = []; });
 
 async function start(upstream: Upstream) {
+  clearUniswapCache(); // the cache is module-wide; each test starts with its own stubbed upstream
   const calls = { verify: 0, settle: 0 };
   const facilitator = {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: NETWORK, extra: { feePayer: "0.0.9510357" } }], extensions: ["bazaar"], signers: {} }),
@@ -112,6 +113,35 @@ describe("quote agent routes", () => {
     expect(calls.settle).toBe(1);
   });
 
+  it("/depth: a size Uniswap cannot fill is a row error; the other rows still sell", async () => {
+    const { url, calls } = await start((path, _u, body) => (path !== "quote" ? [500, {}]
+      : body.amount === "1000000000000000000" ? [200, classic("3500000000", 0.1)] : [404, { errorCode: "QUOTE_ERROR", detail: "No quotes available" }]));
+    const { status, body } = await buy(url, "POST", "/depth", { tokenIn: "ETH", tokenOut: "USDC", sizes: ["1", "100000"] });
+    expect(status).toBe(200);
+    expect(body.rows[1]).toMatchObject({ sizeIn: "100000", amountOut: null, error: "uniswap: No quotes available" });
+    expect(body.bestSize).toBe("1");
+    expect(calls.settle).toBe(1);
+  });
+
+  it("caches Uniswap answers: a second /tokens buy makes no upstream call", async () => {
+    const list = { tokens: [{ symbol: "USDC", address: BASE_USDC, decimals: 6, chainId: 8453 }, { symbol: "BAD", address: BASE_USDC, decimals: null, chainId: 8453 }] };
+    const { url, seen } = await start(path => (path === "tokens" ? [200, list] : [500, {}]));
+    for (let n = 0; n < 2; n++) {
+      const { body } = await buy(url, "GET", "/tokens", { chainId: "8453" });
+      expect(body.tokens.map((t: any) => t.symbol)).toEqual(["USDC"]); // decimals: null is dropped, never read as 0
+    }
+    expect(seen).toHaveLength(1);
+  });
+
+  it("refuses an IP after 10 inputs Uniswap rejected, before calling Uniswap again", async () => {
+    const { url, seen, calls } = await start(() => [400, { detail: "bad request" }]);
+    for (let n = 0; n < 10; n++) expect((await buy(url, "POST", "/quote", { tokenIn: "ETH", tokenOut: "USDC", amount: "1" })).status).toBe(422);
+    const last = await buy(url, "POST", "/quote", { tokenIn: "ETH", tokenOut: "USDC", amount: "1" });
+    expect(last.status).toBe(429);
+    expect(seen).toHaveLength(10);
+    expect(calls.settle).toBe(0);
+  });
+
   it("/depth: upstream 5xx is a 502 and is not settled", async () => {
     const { url, calls } = await start(() => [500, { detail: "boom" }]);
     const { status, body } = await buy(url, "POST", "/depth", { chainId: 8453, tokenIn: "ETH", tokenOut: "USDC", sizes: ["1"] });
@@ -152,46 +182,70 @@ describe("quote agent routes", () => {
     }
   });
 
-  it("/swap-plan: permitData means sign_permit, and /swap is not called yet", async () => {
+  it("/swap-plan: permitData means sign_permit with a quoteId; /swap-tx then swaps the stored quote once", async () => {
     const { url, seen } = await start(path => (
       path === "check_approval" ? [200, { approval: null, cancel: null }]
-        : path === "quote" ? [200, classic("2850000000000000", 0.05, { permitData })] : [500, {}]));
+        : path === "quote" ? [200, classic("2850000000000000", 0.05, { permitData })]
+          : path === "swap" ? [200, { swap: unsigned }] : [500, {}]));
+    const before = Date.now();
     const { status, body } = await buy(url, "POST", "/swap-plan", { tokenIn: "USDC", tokenOut: "ETH", amount: "10", swapper: SWAPPER });
     expect(status).toBe(200);
     expect(body.steps.map((s: any) => s.type)).toEqual(["sign_permit"]);
-    expect(body.steps[0]).toMatchObject({ typedData: permitData, next: { method: "POST", path: "/swap-tx", body: { permitData } } });
-    expect(body.steps[0].next.body.quote).toMatchObject({ chainId: 8453 });
-    expect(body.expiresAt).toBe(new Date(1_900_000_000_000).toISOString());
+    const next = body.steps[0].next;
+    expect(body.steps[0]).toMatchObject({ typedData: permitData, next: { method: "POST", path: "/swap-tx" } });
+    expect(Object.keys(next.body).sort()).toEqual(["quoteId", "signature"]); // the quote stays on the server
+    // The quote goes stale in seconds: the plan expires in 2 minutes, not at the permit's sigDeadline.
+    expect(Date.parse(body.expiresAt) - before).toBeLessThanOrEqual(121_000);
     expect(seen.some(s => s.path === "swap")).toBe(false);
+
+    const signature = `0x${"1".repeat(130)}`;
+    const tx = await buy(url, "POST", "/swap-tx", { quoteId: next.body.quoteId, signature });
+    expect(tx).toEqual({ status: 200, body: { tx: unsigned } });
+    expect(seen.find(s => s.path === "swap")!.body).toEqual({ quote: classic("2850000000000000", 0.05).quote, permitData, signature });
+    const again = await buy(url, "POST", "/swap-tx", { quoteId: next.body.quoteId, signature });
+    expect(again.status).toBe(422); // one swap tx per plan
   });
 
-  it("/swap-plan: non-CLASSIC routing is a 422 and upstream 5xx a 502, neither settled", async () => {
-    for (const [quote, want] of [[[200, { routing: "DUTCH_V2", quote: {} }], 422], [[503, {}], 502]] as const) {
+  it("/swap-plan: non-CLASSIC routing, an unreadable body and upstream 5xx are all 502s, none settled", async () => {
+    for (const quote of [[200, { routing: "DUTCH_V2", quote: {} }], [200, null], [503, {}]] as const) {
       const { url, calls } = await start(path => (path === "quote" ? quote as [number, unknown] : [200, { approval: null, cancel: null }]));
-      const { status, body } = await buy(url, "POST", "/swap-plan", { tokenIn: "USDC", tokenOut: "ETH", amount: "1", swapper: SWAPPER });
-      expect(status).toBe(want);
-      if (want === 422) expect(body.error).toBe("non-classic route, not supported");
+      const { status } = await buy(url, "POST", "/swap-plan", { tokenIn: "USDC", tokenOut: "ETH", amount: "1", swapper: SWAPPER });
+      expect(status).toBe(502);
       expect(calls.settle).toBe(0);
     }
   });
 
-  it("/swap-tx sends the signed permit to /swap and returns the unsigned tx", async () => {
-    const { url, seen, calls } = await start(path => (path === "swap" ? [200, { swap: unsigned }] : [500, {}]));
-    const input = { quote: classic("1", 0).quote, permitData, signature: `0x${"1".repeat(130)}` };
-    const { status, body } = await buy(url, "POST", "/swap-tx", input);
-    expect(status).toBe(200);
-    expect(body).toEqual({ tx: unsigned });
-    expect(seen[0].body).toEqual(input);
-    expect(calls.settle).toBe(1);
+  it("/swap-tx refuses an unknown quoteId without calling Uniswap", async () => {
+    const { url, seen, calls } = await start(never);
+    const { status } = await buy(url, "POST", "/swap-tx", { quoteId: "f".repeat(32), signature: `0x${"1".repeat(130)}` });
+    expect(status).toBe(422);
+    expect(seen).toHaveLength(0);
+    expect(calls.settle).toBe(0);
   });
 
   it("/swap-status returns Uniswap's status, or NOT_FOUND for an unknown hash", async () => {
-    for (const [reply, want] of [[[200, { swaps: [{ status: "SUCCESS", txHash: TX_HASH }] }], "SUCCESS"], [[200, { swaps: [] }], "NOT_FOUND"], [[404, {}], "NOT_FOUND"]] as const) {
+    const other = { status: "SUCCESS", txHash: `0x${"cd".repeat(32)}` }; // another tx's status is never ours
+    for (const [reply, want] of [[[200, { swaps: [{ status: "SUCCESS", txHash: TX_HASH }] }], "SUCCESS"], [[200, { swaps: [] }], "NOT_FOUND"],
+      [[200, { swaps: [other] }], "NOT_FOUND"], [[404, {}], "NOT_FOUND"]] as const) {
       const { url, seen } = await start(path => (path === "swaps" ? reply as [number, unknown] : [500, {}]));
       const { status, body } = await buy(url, "GET", "/swap-status", { chainId: "8453", txHash: TX_HASH });
       expect(status).toBe(200);
       expect(body).toEqual({ status: want, txHash: TX_HASH, chainId: 8453 });
       expect(Object.fromEntries(seen[0].url.searchParams)).toEqual({ txHashes: TX_HASH, chainId: "8453" });
     }
+  });
+});
+
+describe("uniswap input parsing", () => {
+  it("never finds Object.prototype members as chains or tokens", () => {
+    expect(topicToQuote("price of 1 ETH in USDC on constructor")).toMatchObject({ chain: "base", tokenIn: "ETH" });
+    expect(() => resolveQuote({ chain: "constructor", tokenIn: "ETH", tokenOut: "USDC", amount: "1" })).toThrow(/chain must be one of/);
+    expect(() => resolveQuote({ tokenIn: "constructor", tokenOut: "USDC", amount: "1" })).toThrow(/unknown token/);
+  });
+
+  it("chainById takes integers or digit strings only", () => {
+    expect(chainById(8453).chain.id).toBe(8453);
+    expect(chainById("1").chain.id).toBe(1);
+    for (const bad of [true, [8453], "0x2105", " 1 ", 8453.5, null]) expect(() => chainById(bad)).toThrow(/chainId must be one of/);
   });
 });

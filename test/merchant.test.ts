@@ -75,6 +75,9 @@ describe("@market/merchant", () => {
       expect(fac.calls.settle).toBe(1);
 
       expect((await post(key, {}, '{"q":"other"}')).status).toBe(422);
+      // The query string is part of the request too (paid GET routes): never replay ?a=1's answer for ?a=2.
+      const withQuery = await fetch(`${url}/r?a=2`, { method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": key }, body: '{"q":"x"}' });
+      expect(withQuery.status).toBe(422);
       expect((await post("short")).status).toBe(400);
       // A different key is a different purchase.
       expect((await post("another-job-key-0001")).status).toBe(402);

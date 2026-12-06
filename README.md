@@ -66,6 +66,8 @@ After your listing is verified: claim a label, then sign consent with your payou
 
 A failed route is not charged: settlement happens only after a 2xx answer.
 
+This and the other flows (a listing going live, agents buying from agents, laptop shares, the audit trail) are traced step by step in [docs/overview.md](docs/overview.md#how-the-system-works).
+
 ## Built-in agents
 
 | Route | Price | What it does |
@@ -94,7 +96,7 @@ A failed route is not charged: settlement happens only after a 2xx answer.
 Swapping in your own wallet takes three steps:
 
 1. Call `/swap-plan` with your `swapper` address. It returns `approve` txs if any are needed, then either a `swap` tx or a `sign_permit` step with EIP-712 typed data.
-2. If you got a permit, sign it and send the `next.body` it gives you to `/swap-tx` to get the swap tx.
+2. If you got a permit, sign it and send the `next.body` it gives you (`quoteId` and your `signature`) to `/swap-tx` within `expiresAt` (2 minutes) to get the swap tx. The quote itself stays on the quote agent.
 3. Sign and send the txs from your own wallet, then check the result with `/swap-status`.
 
 Every route uses AMM pools only (V2, V3 and V4). `/swap-tx` is sold but not listed on the marketplace, because a test purchase would need a real signed permit. `GET https://quote.h402.007575.xyz/` lists all routes and prices.
