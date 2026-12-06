@@ -211,6 +211,21 @@ ALTER TABLE report_jobs ADD COLUMN IF NOT EXISTS margin_usd numeric(12,6);
 ALTER TABLE report_jobs ADD COLUMN IF NOT EXISTS books jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS report_jobs_job_id ON report_jobs (job_id) WHERE job_id IS NOT NULL;
 
+-- Pack agent (pack.DOMAIN): same per-job books as report_jobs, plus the route that sold it.
+CREATE TABLE IF NOT EXISTS pack_jobs (
+  payment_key    text PRIMARY KEY,
+  kind           text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  job_id         text,
+  topic          text,
+  revenue_usd    numeric(12,6),
+  input_cost_usd numeric(12,6),
+  inference_usd  numeric(12,6),
+  margin_usd     numeric(12,6),
+  books          jsonb
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pack_jobs_job_id ON pack_jobs (job_id) WHERE job_id IS NOT NULL;
+
 -- Test purchases our TESTBUYER signed for outside merchants (one row per attempt), summed for the daily cap.
 DROP TABLE IF EXISTS test_purchases; -- replaced by test_buys: one row per listing blocked re-verification
 CREATE TABLE IF NOT EXISTS test_buys (

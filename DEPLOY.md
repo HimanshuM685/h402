@@ -14,6 +14,7 @@ Everything runs on one VM with Docker Compose, Nginx and certbot. The database i
 | `https://supplier.DOMAIN` | `supplier`: paid `/search`, `/extract` | `SUPPLIER_PORT`, 4421 |
 | `https://report.DOMAIN` | `report-agent`: paid `/report` | `REPORT_PORT`, 4422 |
 | `https://quote.DOMAIN` | `quote-agent`: paid `/quote` (Uniswap quotes) | `QUOTE_PORT`, 4423 |
+| `https://pack.DOMAIN` | `pack-agent`: paid `/brief`, `/spec`, `/audit` | `PACK_PORT`, 4424 |
 
 Ports bind to localhost only. Nginx serves them on the subdomains.
 
@@ -34,7 +35,7 @@ If `docker compose` says `unknown flag`, your Docker is older: type `docker-comp
 
 ### 1. Point DNS at the VM
 
-Add A records for `DOMAIN` and `*.DOMAIN` (or each of `api.`, `supplier.`, `report.`, `quote.`) to the VM's IP.
+Add A records for `DOMAIN` and `*.DOMAIN` (or each of `api.`, `supplier.`, `report.`, `quote.`, `pack.`) to the VM's IP.
 
 ### 2. Fill `.env`
 

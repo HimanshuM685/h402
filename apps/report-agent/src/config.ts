@@ -104,6 +104,6 @@ function quoteUrl() {
 
 /** Origins the market may import from a live 402 quote for call_url (comma-separated). */
 export function externalBuyOrigins(): string[] {
-  const raw = process.env.EXTERNAL_BUY_ORIGINS ?? "https://tinyx402.007575.xyz";
+  const raw = process.env.EXTERNAL_BUY_ORIGINS || "https://tinyx402.007575.xyz,https://api.testnet.kashf.dev";
   return raw.split(",").map(s => s.trim().replace(/\/+$/, "")).filter(Boolean);
 }

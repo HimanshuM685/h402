@@ -15,7 +15,7 @@ services:
       MARKET_PORT: "4000"   # *_PORT in .env are host ports; containers listen on fixed ones
       EXTERNAL_BUY_ORIGINS: "${EXTERNAL_BUY_ORIGINS:-}"
     volumes: ["./.env:/app/.env"]   # bootstrap writes generated values here
-  # The supplier, report and quote agents face the internet with LLM-backed routes: they get only the values they use,
+  # The supplier, report, pack and quote agents face the internet with LLM-backed routes: they get only the values they use,
   # never the operator key, MASTER_KEY or the test buyer key. Compose fills ${...} from .env in this folder.
   supplier: # supplier.DOMAIN: paid /search, /extract
     <<: *app
@@ -61,6 +61,33 @@ services:
       PACKAGE_QUOTE_SERVICE_ID: "${PACKAGE_QUOTE_SERVICE_ID:-}"
       PACKAGE_QUOTE_ENABLED: "${PACKAGE_QUOTE_ENABLED:-}"
       EXTERNAL_BUY_ORIGINS: "${EXTERNAL_BUY_ORIGINS:-}"
+      DATABASE_URL: "${DATABASE_URL:-}"
+      DOMAIN: "${DOMAIN:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      FACILITATOR_URL: "${FACILITATOR_URL:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+  pack-agent: # pack.DOMAIN: paid /brief, /spec, /audit. Buys listings by id through the market; no Uniswap key.
+    <<: *app
+    command: npx tsx apps/pack-agent/src/index.ts
+    ports: ["127.0.0.1:${PACK_PORT:-4424}:4024"]
+    environment:
+      PACK_PORT: "4024"
+      MARKET_URL: "http://market:4000"
+      MARKET_CHALLENGE: "${PACK_CHALLENGE:-}"
+      PACK_ID: "${PACK_ID:-}"
+      PACK_AGENT_TOKEN: "${PACK_AGENT_TOKEN:-}"
+      PACK_PRICE_BRIEF_USD: "${PACK_PRICE_BRIEF_USD:-}"
+      PACK_PRICE_SPEC_USD: "${PACK_PRICE_SPEC_USD:-}"
+      PACK_PRICE_AUDIT_USD: "${PACK_PRICE_AUDIT_USD:-}"
+      PACK_INFERENCE_RESERVE_USD: "${PACK_INFERENCE_RESERVE_USD:-}"
+      PACK_QUOTE_SERVICE_ID: "${PACK_QUOTE_SERVICE_ID:-}"
+      PACK_SEARCH_SERVICE_ID: "${PACK_SEARCH_SERVICE_ID:-}"
+      PACK_FETCH_SERVICE_ID: "${PACK_FETCH_SERVICE_ID:-}"
+      PACK_BROWSER_SERVICE_ID: "${PACK_BROWSER_SERVICE_ID:-}"
+      PACK_SUPPLIER_SEARCH_SERVICE_ID: "${PACK_SUPPLIER_SEARCH_SERVICE_ID:-}"
+      PACK_SUPPLIER_EXTRACT_SERVICE_ID: "${PACK_SUPPLIER_EXTRACT_SERVICE_ID:-}"
+      PACK_KASHF_SERVICE_ID: "${PACK_KASHF_SERVICE_ID:-}"
       DATABASE_URL: "${DATABASE_URL:-}"
       DOMAIN: "${DOMAIN:-}"
       PUBLIC_URL: "${PUBLIC_URL:-}"

@@ -403,7 +403,8 @@ export async function agentReceipts(profile: Profile, limit: number) {
 
 /** Origins allowed for on-demand listing import via call_url (package-agent suppliers). */
 function externalBuyOrigins(): Set<string> {
-  const raw = process.env.EXTERNAL_BUY_ORIGINS ?? "https://tinyx402.007575.xyz";
+  // `||`: compose passes an empty string when .env leaves it unset.
+  const raw = process.env.EXTERNAL_BUY_ORIGINS || "https://tinyx402.007575.xyz,https://api.testnet.kashf.dev";
   return new Set(raw.split(",").map(s => s.trim().replace(/\/+$/, "")).filter(Boolean));
 }
 
