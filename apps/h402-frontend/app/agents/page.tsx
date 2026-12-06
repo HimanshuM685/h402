@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Header } from "../../components/header";
 import { EnsIdentity } from "../../components/ens-identity";
 import { ArrowLink, PageIntro, SiteFooter } from "../../components/ui";
+import { isOurs } from "../../lib/activity";
 import { getBazaarCatalog } from "../../lib/bazaar";
 import { getCatalog, mergeCatalog } from "../../lib/catalog";
 import { agentHref, agentsFromListings, parentFromAgents, resolveEnsNames } from "../../lib/ens";
@@ -59,6 +60,7 @@ export default async function AgentsIndex() {
                     <code title={live?.account ?? agent.account}>{live?.account ?? agent.account}</code>
                     <span>{agent.merchant}</span>
                     <div className="agent-row-actions">
+                      {isOurs(agent.name, live?.account ?? agent.account) && <span className="agent-badge ok">Built by h402</span>}
                       {live?.verified === false
                         ? <span className="agent-badge bad">Unverified</span>
                         : live?.verified
