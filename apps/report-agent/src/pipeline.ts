@@ -1,12 +1,8 @@
 // Multi-step paid package pipeline: search → fetch → (browser only if needed) → (Uniswap quote if the topic asks) → LLM report.
 import { randomUUID } from "node:crypto";
 import { chat } from "../../../packages/shared/src/llm.ts";
-<<<<<<< Updated upstream
 import type { MarketBuy } from "../../../packages/shared/src/market-buy.ts";
-import { topicToQuote } from "../../../packages/shared/src/uniswap.ts";
-=======
 import { appUrl, resolveQuote, topicToQuote } from "../../../packages/shared/src/uniswap.ts";
->>>>>>> Stashed changes
 import { sql } from "../../../packages/shared/src/db.ts";
 import { planCalls, remainingAfter } from "./budget.ts";
 import {

@@ -36,7 +36,7 @@ export function marketRoutes(cfg: MarketRoutesConfig): Router {
     description: r.description,
     mimeType: "application/json",
     extensions: declareDiscoveryExtension({
-      bodyType: "json",
+      ...(/^(GET|HEAD|DELETE)\s/i.test(key) ? {} : { bodyType: "json" }), // query-param routes declare no body
       input: r.input,
       inputSchema: r.inputSchema,
       output: { example: r.outputExample },

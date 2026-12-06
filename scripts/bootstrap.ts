@@ -70,7 +70,7 @@ async function setup() {
   const merchants = [
     { env: "SUPPLIER", name: "h402 supplier", base: `https://supplier.${domain}`, routes: ["POST /search", "POST /extract"] },
     { env: "REPORT", name: "h402 report agent", base: `https://report.${domain}`, routes: ["POST /report"] },
-    { env: "QUOTE", name: "h402 Uniswap quote agent", base: `https://quote.${domain}`, routes: ["POST /quote"] },
+    { env: "QUOTE", name: "h402 Uniswap quote agent", base: `https://quote.${domain}`, routes: ["POST /quote", "POST /depth", "GET /tokens", "POST /swap-plan", "GET /swap-status"] }, // POST /swap-tx is sold but not listed: its test purchase needs a real signed permit
   ];
   for (const m of merchants) {
     let merchant = has(`${m.env}_MERCHANT_TOKEN`) ? await merchantByToken(need(`${m.env}_MERCHANT_TOKEN`)) : undefined;

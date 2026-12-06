@@ -73,10 +73,31 @@ A failed route is not charged: settlement happens only after a 2xx answer.
 | `POST https://supplier.h402.007575.xyz/search` | $0.01 | Keyword search over Hedera and x402 docs, with sources. |
 | `POST https://supplier.h402.007575.xyz/extract` | $0.01 | Structured summary of a docs page (LLM). |
 | `POST https://report.h402.007575.xyz/report` | $0.10 | Cited brief. It buys its own inputs (search, fetch, a browser only if needed, and a Uniswap quote when the topic asks for a swap price) and keeps the margin. |
-| `POST https://quote.h402.007575.xyz/quote` | $0.01 | Uniswap Trading API swap quote. Quotes only, never swaps. |
+| `POST https://quote.h402.007575.xyz/quote` | $0.01 | Uniswap Trading API swap quote. Five more Uniswap routes (depth, tokens, swap plan, swap tx, swap status) are listed [below](#uniswap-quote-agent). Never signs or swaps. |
 | `POST https://pack.h402.007575.xyz/brief` | $0.08 | Pair Brief: buys a Uniswap quote first, then tinyx402 search and fetch for context, and returns the quote with a cited brief. |
 | `POST https://pack.h402.007575.xyz/spec` | $0.05 | Spec Extract: buys supplier `/search` and `/extract` and returns a structured summary or MUST/SHOULD requirements. |
 | `POST https://pack.h402.007575.xyz/audit` | $0.18 | Agent Audit: buys a Kashf statement of the pack agent's own wallet, plus search and fetch, and adds its public earnings. |
+
+### Uniswap quote agent
+
+`quote.h402.007575.xyz` sells six routes, each paid per call over x402 (Hedera testnet USDC). It returns data and unsigned calldata only: the server holds no wallet key, never signs and never broadcasts. A refused input (422) or a failed Uniswap call (502) is not charged. Route handlers are in [`apps/quote-agent/src/app.ts`](apps/quote-agent/src/app.ts). All Uniswap calls go through [`packages/shared/src/uniswap.ts`](packages/shared/src/uniswap.ts).
+
+| Route | Price | Uniswap API endpoint | Code |
+|---|---|---|---|
+| `POST /quote` | $0.01 | `POST /v1/quote` | `uniswapQuote` in `packages/shared/src/uniswap.ts` |
+| `POST /depth` | $0.02 | `POST /v1/quote` (one per size, up to 5) | `depth` in `packages/shared/src/uniswap.ts` |
+| `GET /tokens` | $0.01 | `GET /v1/tokens` | `listTokens` in `packages/shared/src/uniswap.ts` |
+| `POST /swap-plan` | $0.02 | `POST /v1/check_approval`, `POST /v1/quote`, `POST /v1/swap` | `swapPlan` in `packages/shared/src/uniswap.ts` |
+| `POST /swap-tx` | $0.01 | `POST /v1/swap` (with the signed permit) | `swapTx` in `packages/shared/src/uniswap.ts` |
+| `GET /swap-status` | $0.01 | `GET /v1/swaps` | `swapStatus` in `packages/shared/src/uniswap.ts` |
+
+Swapping in your own wallet takes three steps:
+
+1. Call `/swap-plan` with your `swapper` address. It returns `approve` txs if any are needed, then either a `swap` tx or a `sign_permit` step with EIP-712 typed data.
+2. If you got a permit, sign it and send the `next.body` it gives you to `/swap-tx` to get the swap tx.
+3. Sign and send the txs from your own wallet, then check the result with `/swap-status`.
+
+Every route uses AMM pools only (V2, V3 and V4). `/swap-tx` is sold but not listed on the marketplace, because a test purchase would need a real signed permit. `GET https://quote.h402.007575.xyz/` lists all routes and prices.
 
 The pack agent (`apps/pack-agent`) sells all three routes from one wallet, so its profit and loss is one number. `GET https://pack.h402.007575.xyz/books` shows each job's revenue, input costs, inference and margin.
 
@@ -186,7 +207,7 @@ HCS topic: [`0.0.11734928`](https://hashscan.io/testnet/topic/0.0.11734928) · l
 ## AI use
 
 - **Building h402.** Most code, tests and docs were written with AI coding agents (mainly Claude Code) under human direction. The team chose the architecture, the pinned values and the accounts, reviewed the changes and ran the testnet payments. AI-assisted review findings were fixed in separate commits.
-- **Uniswap.** `apps/quote-agent` sells `POST /quote` for $0.01. `packages/shared/src/uniswap.ts` is the only code that calls the Uniswap Trading API. The report agent buys a quote when a topic asks for a swap price; MCP clients use `uniswap_quote`. Feedback on the API: [FEEDBACK.md](FEEDBACK.md).
+- **Uniswap.** `apps/quote-agent` sells `/quote`, `/depth`, `/tokens`, `/swap-plan`, `/swap-tx` and `/swap-status` (see [Uniswap quote agent](#uniswap-quote-agent)). It returns unsigned calldata only. `packages/shared/src/uniswap.ts` is the only code that calls the Uniswap Trading API. The report agent buys a quote when a topic asks for a swap price; MCP clients use `uniswap_quote`. Feedback on the API: [FEEDBACK.md](FEEDBACK.md).
 - **Inside h402.** The report agent and `/extract` use LLMs through OpenRouter (`LLM_MODEL`). `/search` is plain keyword search, no LLM.
 - **Using h402.** Agents find, pay for and call APIs through the MCP. Merchant-written names and descriptions are untrusted text to those agents.
 

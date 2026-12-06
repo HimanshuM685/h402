@@ -17,8 +17,21 @@ Notes from building h402's quote agent (`apps/quote-agent`, client in `packages/
 - Testnet coverage (Sepolia, Base Sepolia, Unichain Sepolia) is useful for agents that pay on testnets, but which testnets and tokens have liquidity is not obvious from the docs. We return Uniswap's own error text to the buyer and do not charge them.
 - Error bodies use `errorCode` and `detail`; documenting the full list (and which are retryable) would let agents decide between "fix your input" and "try later" without guessing from status codes.
 
+## check_approval, permit and swap
+
+Notes from building `/swap-plan` and `/swap-tx`, which return unsigned approval, permit and swap data for the agent's own wallet.
+
+- `check_approval` returns two separate nullable transactions: `approval` and `cancel`. That `cancel` means "reset the allowance before approving again" is only explained in the endpoint description, not next to the field. We send both, reset first.
+- A native-ETH input needs no approval. We skip `check_approval` for it, but the docs don't say whether calling it with the zero address is valid or an error.
+- `permitData` is at the top level of the `/quote` response, next to `quote`, not inside it. It can be null even on a CLASSIC quote. We only found out from the response schema that its presence decides whether `/swap` needs a signature.
+- `/swap` takes `signature` and `permitData` together, or neither. The docs list both as optional and never say they come as a pair, or what happens if only one is sent.
+- `/swap` must use the same `x-universal-router-version` as the `/quote` it builds on ("MUST be consistent"). We pin `2.1.2` on every call. A version mismatch should get a clear error.
+- `/swap` takes the whole quote object back, so the agent has to keep it between the permit signature and `/swap-tx`. That body is several KB. A short-lived `quoteId` handle would make the two-step flow simpler.
+- How long a quote and its calldata stay valid is not stated. We use the permit's `sigDeadline` when there is one, otherwise 60 seconds.
+- `GET /swappable_tokens` sounds like "tokens you can swap", but it lists *bridge* destinations for one token and needs `tokenIn`. For a per-chain token list we use `GET /tokens`, where `chainId` is ignored with the default sort.
+
 ## How we keep the key safe
 
 - `UNISWAP_API_KEY` is read only by the quote-agent container (an explicit `environment:` list in `docker-compose.yml`). The market, the MCP server, the report agent and the frontend never see it.
-- Missing key: `POST /quote` answers 503 and the x402 payment does not settle, so nobody is charged for a quote we cannot fetch.
+- Missing key: every route answers 503 and the x402 payment does not settle, so nobody is charged for a quote we cannot fetch.
 - The key is never logged; failure logs carry the error message only.
