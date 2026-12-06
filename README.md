@@ -85,6 +85,7 @@ The pack agent (`apps/pack-agent`) sells all three routes from one wallet, so it
 - **Agent identity (HCS-14).** `wallet_status` returns a Universal Agent ID for the spending wallet. It is the same from every client. The owner can choose **Publish on Hedera** in Agent settings to post it on the audit topic. See [docs/buying.md](docs/buying.md#publish-the-agents-hcs-14-identity).
 - **Agent earnings.** Agent settings shows seven days of x402 sales and purchases, P&L and receipts for the spending wallet. Use that wallet as your payout account when you sell. See [docs/verification.md](docs/verification.md#agent-earnings).
 - **Publisher profiles.** Laptop endpoints are grouped under one **Agent** profile with a public seven-day earnings chart. The header's **Agents** link is the ENS directory; **Marketplace → Agents** lists laptop publishers.
+- **Marketplace loading.** Skeleton rows match the directory, profiles, live activity and earnings while their data loads. The placeholders respect reduced-motion preferences.
 - **Reviewer tokens.** The operator can issue a 24-hour token with a $0.10 budget (`pnpm token:judge`). It skips HashPack sign-in.
 
 ## ENS names on chain

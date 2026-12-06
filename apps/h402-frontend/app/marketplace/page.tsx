@@ -13,6 +13,7 @@ import { AuditTrail } from "../../components/audit-trail";
 import { getAudit } from "../../lib/audit";
 import { LiveActivity } from "../../components/live-activity";
 import { JobBooks } from "../../components/job-books";
+import { ActivitySkeleton, CatalogSkeleton } from "../../components/loading-skeleton";
 import { ArrowLink, PageIntro, SiteFooter } from "../../components/ui";
 import { getActivity } from "../../lib/activity";
 import { getBooks } from "../../lib/books";
@@ -75,10 +76,28 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
   const wallet = !view && typeof params.wallet === "string" ? params.wallet.trim().slice(0, 120) : "";
   const network = wallet && (params.network === "hedera:mainnet" || params.network === "hedera:testnet") ? params.network : "";
   const method = view ? "" : methods.find(value => value === params.method) ?? "";
-  const sortOptions: Record<string, string> = view ? merchantSorts : endpointSorts;
+  const sortOptions = view ? merchantSorts : endpointSorts;
   const sort = typeof params.sort === "string" && Object.hasOwn(sortOptions, params.sort) ? params.sort : "";
   const requestedPage = typeof params.page === "string" && /^\d{1,7}$/.test(params.page) ? Number(params.page) : 1;
   const filters: CatalogFilters = { view, q, method, wallet, sort, network };
+  return (
+    <div className="directory">
+      <Header page="marketplace" />
+      <main className="directory-main marketplace-main" id="main">
+        <Suspense key={catalogHref({ ...filters, page: String(requestedPage) })} fallback={<CatalogSkeleton view={view} />}>
+          <MarketplaceContent filters={filters} requestedPage={requestedPage} />
+        </Suspense>
+        <Suspense fallback={<ActivitySkeleton />}><ActivitySection /></Suspense>
+        <Suspense fallback={null}><BooksSection /></Suspense>
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}
+
+async function MarketplaceContent({ filters, requestedPage }: { filters: CatalogFilters; requestedPage: number }) {
+  const { view, q = "", wallet = "", network = "", method = "", sort = "" } = filters;
+  const sortOptions = view ? merchantSorts : endpointSorts;
 
   const [local, bazaar, audit] = await Promise.all([getCatalog(), getBazaarCatalog(), getAudit()]);
   const catalog = mergeCatalog(bazaar.listings, local ?? []);
@@ -125,123 +144,115 @@ export default async function Marketplace({ searchParams }: { searchParams: Sear
   const ensByName = await resolveEnsNames(ensNames);
 
   return (
-    <div className="directory">
-      <Header page="marketplace" />
+    <>
       {catalog.some(l => l.local) && <RefreshAvailability />}
-      <main className="directory-main marketplace-main" id="main">
-        <PageIntro label={catalog.some(listing => listing.network === "hedera:mainnet") ? "h402 Marketplace" : "h402 Marketplace on Hedera testnet"}
-          title={<>Paid APIs your agent <em>can call today.</em></>}
-          actions={<ArrowLink href={bazaarUrl} external>Facilitator Bazaar</ArrowLink>}>
-          Every endpoint answers with a live x402 quote and pays the Hedera account shown. Search by endpoint, merchant, ENS name, or payout wallet.
-        </PageIntro>
+      <PageIntro label={catalog.some(listing => listing.network === "hedera:mainnet") ? "h402 Marketplace" : "h402 Marketplace on Hedera testnet"}
+        title={<>Paid APIs your agent <em>can call today.</em></>}
+        actions={<ArrowLink href={bazaarUrl} external>Facilitator Bazaar</ArrowLink>}>
+        Every endpoint answers with a live x402 quote and pays the Hedera account shown. Search by endpoint, merchant, ENS name, or payout wallet.
+      </PageIntro>
 
-        <AuditTrail audit={audit} />
+      <AuditTrail audit={audit} />
 
-        <section aria-labelledby="catalog-heading" className="catalog">
-          <h2 id="catalog-heading" className="sr-only">Marketplace directory</h2>
-          <MarketplaceViews active={view ?? "endpoints"} counts={available ? {
-            endpoints: catalog.length, merchants: merchants.length, agents: local ? localAgents.length : undefined,
-          } : undefined} />
+      <section aria-labelledby="catalog-heading" className="catalog">
+        <h2 id="catalog-heading" className="sr-only">Marketplace directory</h2>
+        <MarketplaceViews active={view ?? "endpoints"} counts={available ? {
+          endpoints: catalog.length, merchants: merchants.length, agents: local ? localAgents.length : undefined,
+        } : undefined} />
 
-          <CatalogFilterForm view={view ?? "endpoints"} key={`${view}|${q}|${method}|${sort}|${wallet}|${network}`}>
-            {view && <input type="hidden" name="view" value={view} />}
-            {wallet && <input type="hidden" name="wallet" value={wallet} />}
-            {network && <input type="hidden" name="network" value={network} />}
-            <label className="search-field">
-              <SearchIcon width="20" height="20" />
-              <span className="sr-only">{searchLabel}</span>
-              <input id="endpoint-search" name="q" defaultValue={q} maxLength={200} type="search" placeholder={searchLabel} />
-            </label>
-            {!view && <label className="method-filter">
-              <span className="sr-only">HTTP method</span>
-              <select name="method" defaultValue={method}>
-                <option value="">All methods</option>
-                {methods.map(value => <option key={value} value={value}>{value}</option>)}
-              </select>
-              <ChevronIcon width="16" height="16" />
-            </label>}
-            <label className="method-filter sort-filter">
-              <span className="sr-only">Sort results</span>
-              <select name="sort" defaultValue={sort}>
-                <option value="">{Object.values(sortOptions)[0]}</option>
-                {Object.entries(sortOptions).slice(1).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-              <ChevronIcon width="16" height="16" />
-            </label>
-            <button className="button button-outline" type="submit">Search</button>
-          </CatalogFilterForm>
+        <CatalogFilterForm view={view ?? "endpoints"} key={`${view}|${q}|${method}|${sort}|${wallet}|${network}`}>
+          {view && <input type="hidden" name="view" value={view} />}
+          {wallet && <input type="hidden" name="wallet" value={wallet} />}
+          {network && <input type="hidden" name="network" value={network} />}
+          <label className="search-field">
+            <SearchIcon width="20" height="20" />
+            <span className="sr-only">{searchLabel}</span>
+            <input id="endpoint-search" name="q" defaultValue={q} maxLength={200} type="search" placeholder={searchLabel} />
+          </label>
+          {!view && <label className="method-filter">
+            <span className="sr-only">HTTP method</span>
+            <select name="method" defaultValue={method}>
+              <option value="">All methods</option>
+              {methods.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
+            <ChevronIcon width="16" height="16" />
+          </label>}
+          <label className="method-filter sort-filter">
+            <span className="sr-only">Sort results</span>
+            <select name="sort" defaultValue={sort}>
+              <option value="">{Object.values(sortOptions)[0]}</option>
+              {Object.entries(sortOptions).slice(1).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <ChevronIcon width="16" height="16" />
+          </label>
+          <button className="button button-outline" type="submit">Search</button>
+        </CatalogFilterForm>
 
-          <div className="catalog-results" key={view ?? "endpoints"}>
-            <div className="catalog-meta">
-              <p>{available ? `${total} ${unit}${total === 1 ? "" : "s"}` : "Catalog unavailable"}</p>
-              {wallet && (
-                <span className="wallet-context">
-                  <span>{activeMerchant?.name || "Payout wallet"}</span>
-                  <EnsIdentity
-                    name={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.name ?? activeMerchant?.ensName}
-                    account={wallet}
-                    alias={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.alias}
-                    verified={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.verified}
-                    network={network === "hedera:mainnet" ? "mainnet" : "testnet"}
-                  />
-                </span>
-              )}
-              {filtered && <Link href={catalogHref({ view })}>Clear filters</Link>}
-            </div>
-            {available && bazaar.incomplete && <p className="catalog-source-note">Some Bazaar listings are temporarily unavailable.</p>}
-            {local === null && bazaar.available && <p className="catalog-source-note">h402 endpoints, including live local ones, are unavailable right now. Showing Bazaar listings only.</p>}
-
-            {total > 0 ? (
-              view ? (
-                <div className="catalog-list">
-                  <div className="merchant-grid catalog-head"><span>Merchant / ENS / payout</span><span>Listings</span><span>Starting price</span><span /></div>
-                  {pageMerchants.map(merchant => (
-                    <MerchantEntry
-                      key={`${merchant.network}/${merchant.address}`}
-                      merchant={merchant}
-                      sharedPayout={localPayouts.has(`${merchant.network}/${merchant.address}`)}
-                      ens={merchant.ensName ? ensByName.get(merchant.ensName.toLowerCase()) : null}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="catalog-list">
-                  <div className="catalog-grid catalog-head">
-                    <span>Endpoint</span><span>Route</span><span>Publisher / ENS</span><span>Price per call</span><span />
-                  </div>
-                  {pageListings.map(listing => (
-                    <Endpoint
-                      key={listing.serviceId}
-                      listing={listing}
-                      ensAlias={listing.ensName ? ensByName.get(listing.ensName.toLowerCase())?.alias : null}
-                      ensVerified={listing.ensName ? ensByName.get(listing.ensName.toLowerCase())?.verified : null}
-                    />
-                  ))}
-                </div>
-              )
-            ) : (
-              <div className="empty-state">
-                <h3>{!available ? "The catalog is temporarily unavailable" : filtered ? `No matching ${unit}s` : `No active ${unit}s yet`}</h3>
-                <p>{!available ? "Try loading the directory again." : filtered ? "Try another search or clear the filters." : "Published routes will appear here."}</p>
-                {!available && <ArrowLink href={catalogHref(filters)}>Load again</ArrowLink>}
-              </div>
+        <div className="catalog-results" key={view ?? "endpoints"}>
+          <div className="catalog-meta">
+            <p>{available ? `${total} ${unit}${total === 1 ? "" : "s"}` : "Catalog unavailable"}</p>
+            {wallet && (
+              <span className="wallet-context">
+                <span>{activeMerchant?.name || "Payout wallet"}</span>
+                <EnsIdentity
+                  name={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.name ?? activeMerchant?.ensName}
+                  account={wallet}
+                  alias={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.alias}
+                  verified={ensByName.get((activeMerchant?.ensName ?? "").toLowerCase())?.verified}
+                  network={network === "hedera:mainnet" ? "mainnet" : "testnet"}
+                />
+              </span>
             )}
-
-            {pages > 1 && (
-              <nav className="pagination" aria-label="Catalog pages">
-                <span>Page {currentPage} of {pages}</span>
-                {currentPage > 1 && <Link className="button button-outline" href={catalogHref({ ...filters, page: String(currentPage - 1) })}>Previous</Link>}
-                {currentPage < pages && <Link className="button button-outline" href={catalogHref({ ...filters, page: String(currentPage + 1) })}>Next</Link>}
-              </nav>
-            )}
+            {filtered && <Link href={catalogHref({ view })}>Clear filters</Link>}
           </div>
-        </section>
+          {available && bazaar.incomplete && <p className="catalog-source-note">Some Bazaar listings are temporarily unavailable.</p>}
+          {local === null && bazaar.available && <p className="catalog-source-note">h402 endpoints, including live local ones, are unavailable right now. Showing Bazaar listings only.</p>}
 
-        {/* The settlement log does ENS lookups per account: stream it in, never hold the catalog back. */}
-        <Suspense fallback={<p className="catalog-source-note" role="status">Loading live activity…</p>}><ActivitySection /></Suspense>
-        <Suspense fallback={null}><BooksSection /></Suspense>
-      </main>
-      <SiteFooter />
-    </div>
+          {total > 0 ? (
+            view ? (
+              <div className="catalog-list">
+                <div className="merchant-grid catalog-head"><span>Merchant / ENS / payout</span><span>Listings</span><span>Starting price</span><span /></div>
+                {pageMerchants.map(merchant => (
+                  <MerchantEntry
+                    key={`${merchant.network}/${merchant.address}`}
+                    merchant={merchant}
+                    sharedPayout={localPayouts.has(`${merchant.network}/${merchant.address}`)}
+                    ens={merchant.ensName ? ensByName.get(merchant.ensName.toLowerCase()) : null}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="catalog-list">
+                <div className="catalog-grid catalog-head">
+                  <span>Endpoint</span><span>Route</span><span>Publisher / ENS</span><span>Price per call</span><span />
+                </div>
+                {pageListings.map(listing => (
+                  <Endpoint
+                    key={listing.serviceId}
+                    listing={listing}
+                    ensAlias={listing.ensName ? ensByName.get(listing.ensName.toLowerCase())?.alias : null}
+                    ensVerified={listing.ensName ? ensByName.get(listing.ensName.toLowerCase())?.verified : null}
+                  />
+                ))}
+              </div>
+            )
+          ) : (
+            <div className="empty-state">
+              <h3>{!available ? "The catalog is temporarily unavailable" : filtered ? `No matching ${unit}s` : `No active ${unit}s yet`}</h3>
+              <p>{!available ? "Try loading the directory again." : filtered ? "Try another search or clear the filters." : "Published routes will appear here."}</p>
+              {!available && <ArrowLink href={catalogHref(filters)}>Load again</ArrowLink>}
+            </div>
+          )}
+
+          {pages > 1 && (
+            <nav className="pagination" aria-label="Catalog pages">
+              <span>Page {currentPage} of {pages}</span>
+              {currentPage > 1 && <Link className="button button-outline" href={catalogHref({ ...filters, page: String(currentPage - 1) })}>Previous</Link>}
+              {currentPage < pages && <Link className="button button-outline" href={catalogHref({ ...filters, page: String(currentPage + 1) })}>Next</Link>}
+            </nav>
+          )}
+        </div>
+      </section>
+    </>
   );
 }

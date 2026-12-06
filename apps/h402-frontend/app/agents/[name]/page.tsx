@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { EarningsSkeleton } from "../../../components/loading-skeleton";
 import { AgentEarnings } from "../../../components/agent-pnl";
 import { Endpoint } from "../../../components/endpoint";
 import { Header } from "../../../components/header";
@@ -206,7 +207,7 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
       </div>
     </section>
 
-    {a.accountId && <Suspense fallback={<p className="agent-note">Checking for public earnings…</p>}>
+    {a.accountId && <Suspense fallback={<EarningsSkeleton />}>
       <Earnings account={a.accountId} />
     </Suspense>}
     {a.accountId && <Suspense fallback={null}><Listings account={a.accountId} /></Suspense>}

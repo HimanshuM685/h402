@@ -8,6 +8,7 @@ import { RefreshAvailability } from "../../../../components/local-status";
 import { MerchantMark } from "../../../../components/merchant-mark";
 import { SiteFooter } from "../../../../components/ui";
 import { WalletEarnings } from "../../../../components/agent-pnl";
+import { EarningsSkeleton } from "../../../../components/loading-skeleton";
 import { getLocalAgentData, type LocalAgent, type PublicEarnings } from "../../../../lib/local-agents";
 
 export const metadata: Metadata = { title: "Local agent profile" };
@@ -46,7 +47,7 @@ export default async function LocalAgentPage({ params }: { params: Promise<{ id:
           <h2 id="local-agent-endpoints-title">Endpoints</h2>
           <div className="catalog-list">{agent.listings.map(listing => <Endpoint key={listing.serviceId} listing={listing} showMerchant={false} />)}</div>
         </section>
-        <Suspense fallback={<p className="agent-note">Checking for public earnings…</p>}><Earnings id={id} /></Suspense>
+        <Suspense fallback={<EarningsSkeleton />}><Earnings id={id} /></Suspense>
       </>}
     </main>
     <SiteFooter />

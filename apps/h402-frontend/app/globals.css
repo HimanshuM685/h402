@@ -852,3 +852,30 @@ body:has(.directory) { background: #000; }
   .agents-grid.catalog-head { display: none; }
   .agent-row-actions { justify-content: flex-start; }
 }
+
+.skeleton-bar {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  height: .68rem;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 10%);
+}
+.skeleton-stack { display: grid; gap: 8px; min-width: 0; }
+.skeleton-intro > div { display: grid; gap: 11px; width: min(100%, 680px); }
+.skeleton-bar.skeleton-title { height: clamp(36px, 5.5vw, 60px); margin-block: 9px 10px; }
+.skeleton-filters > div { min-height: 45px; padding-inline: 12px; cursor: default; }
+.skeleton-catalog .endpoint-summary { cursor: default; }
+.skeleton-catalog .catalog-head + .endpoint-summary { border-top: 1px solid var(--line); }
+.skeleton-catalog .merchant-identity > div { flex: 1; }
+.skeleton-bar.skeleton-avatar { height: 38px; border-radius: 7px; flex: none; }
+.skeleton-bar.skeleton-avatar.merchant-mark-large { height: 76px; border-radius: 12px; background: #161616; }
+.skeleton-profile-content > .skeleton-bar { display: block; }
+.skeleton-profile-content .skeleton-profile-title { margin-block: 6px 14px; }
+.skeleton-bar.skeleton-profile-title { height: clamp(28px, 4vw, 44px); }
+.skeleton-bar.skeleton-metric { height: 1.05rem; }
+.skeleton-chart { min-height: clamp(150px, 27vw, 208px); }
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-bar { animation: skeleton-breathe 1.7s 160ms ease-in-out infinite alternate; }
+}
+@keyframes skeleton-breathe { from { opacity: .65; } to { opacity: 1; } }
