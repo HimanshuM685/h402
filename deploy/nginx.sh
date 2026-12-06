@@ -1,13 +1,8 @@
 #!/usr/bin/env bash
 # Usage: sudo ./deploy/nginx.sh you@email.com
-<<<<<<< Updated upstream
 # Installs the h402 Nginx site for DOMAIN and the *_PORT values (read from .env) and gets TLS certs for all six hosts.
-# Safe to re-run (e.g. after changing a port): certbot keeps the existing certificate and re-installs it.
-=======
-# Installs the h402 Nginx site for DOMAIN and the *_PORT values (read from .env) and gets TLS certs for all five hosts.
 # Safe to re-run (e.g. after changing a port): certbot re-installs the existing certificate, or re-issues it (--expand)
 # when a host was added, which counts toward Let's Encrypt rate limits.
->>>>>>> Stashed changes
 set -euo pipefail
 cd "$(dirname "$0")/.."
 EMAIL=${1:?usage: sudo ./deploy/nginx.sh you@email.com}
