@@ -4,7 +4,7 @@ import { NETWORK, PUBLIC_URL, SITE_URL, USDC } from "../../../packages/shared/sr
 import { encodeAbiParameters, type Hex } from "viem";
 import { normalize } from "viem/ens";
 import { HEDERA_COIN_TYPE, HEDERA_EVM_CHAIN, PRICE_KEY, STATUS_KEY, type AgentView, ensChain, erc8004Registry, liveReaders, looksLikeEnsName, resolveAgentCached } from "../../../packages/shared/src/ens.ts";
-import { type RecordWrite, ensureName, ensureResolver, isRegistered, walletFrom, writeRecords } from "../../../packages/shared/src/ens-tx.ts";
+import { ENS_AGENTS, type RecordWrite, ensureName, ensureResolver, isRegistered, walletFrom, writeRecords } from "../../../packages/shared/src/ens-tx.ts";
 import { accountsKey, consentTypedData, encodeAccounts, proofKey, verifyConsent } from "../../../packages/shared/src/ensip28.ts";
 import { nameRefusal, pickRoute } from "../../../packages/shared/src/buy-by-name.ts";
 import { PolicyError } from "./policy.ts";
@@ -61,12 +61,15 @@ export async function agentContext(accountId: string) {
     + `then pay in USDC (${USDC}) with an x402 v2 exact payment.\n\n\`\`\`json\n${JSON.stringify(doc, null, 2)}\n\`\`\`\n`;
 }
 
-/** Lowest active listing price for the account, as a decimal USD string (com.h402.price-usd). */
+/**
+ * Highest active listing price for the account, as a decimal USD string (com.h402.price-usd). Buyers refuse a quote
+ * above the advertised price, so it must cover the dearest route.
+ */
 export async function priceUsd(accountId: string) {
   const rows = await listingsOf(accountId);
   if (!rows.length) return null;
-  const min = rows.reduce((a, r) => (BigInt(r.price_atomic) < a ? BigInt(r.price_atomic) : a), BigInt(rows[0].price_atomic));
-  return (Number(min) / 1e6).toString();
+  const max = rows.reduce((a, r) => (BigInt(r.price_atomic) > a ? BigInt(r.price_atomic) : a), 0n);
+  return (Number(max) / 1e6).toString();
 }
 
 /** The records h402 writes for an agent name (owner-written; status/price may later be changed by the delegated alias). */
@@ -175,7 +178,8 @@ export function serial<T>(fn: () => Promise<T>): Promise<T> {
 
 // ---- Labels merchants choose --------------------------------------------------------------------------------
 
-const RESERVED = ["report", "supplier", "quote", "h402", "www", "api", "admin", "agent", "agents", "market", "test", "ens"];
+// h402's own agent labels come from ENS_AGENTS, so a new built-in agent is reserved before ens:setup creates it.
+const RESERVED = [...ENS_AGENTS.keys(), "h402", "www", "api", "admin", "agent", "agents", "market", "test", "ens"];
 const reserved = () => new Set([...RESERVED, ...(process.env.ENS_RESERVED_LABELS ?? "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean)]);
 
 /** Why `label` cannot be claimed, or null. Lowercase a-z, 0-9 and inner hyphens, 3-32 characters, not reserved. */
@@ -185,11 +189,14 @@ export function checkLabel(label: string): string | null {
   return null;
 }
 
-const labelFree = async (label: string, merchantId?: string | number) => {
-  const [inDb] = await sql`SELECT 1 FROM ens_names WHERE label = ${label}
-    UNION ALL SELECT 1 FROM merchants WHERE ens_label = ${label} AND id IS DISTINCT FROM ${merchantId ?? null}`;
-  return !inDb && !(await isRegistered(`${label}.${parentName()}`));
-};
+/** Labels in `labels` already used by a name or claimed by another merchant (one query). */
+const takenInDb = async (labels: string[], merchantId?: string | number) => new Set((await sql`
+  SELECT label FROM ens_names WHERE label = ANY(${labels})
+  UNION SELECT ens_label FROM merchants WHERE ens_label = ANY(${labels}) AND id IS DISTINCT FROM ${merchantId ?? null}`).map(r => r.label as string));
+
+/** Free in h402 and on chain. isRegistered throws when the chain cannot be read, so an outage never reads as free. */
+const labelFree = async (label: string, merchantId?: string | number) =>
+  !(await takenInDb([label], merchantId)).has(label) && !(await isRegistered(`${label}.${parentName()}`));
 
 /**
  * Reserve the label a merchant wants. Its name is created from it at verification (or now, if a listing is already
@@ -214,14 +221,18 @@ export async function claimLabel(merchantId: string | number, raw: string) {
     message: l ? "Your name is being created. Check GET /merchant/ens in a minute." : "Reserved. Your name is created when your first listing is verified." };
 }
 
-// Leading host labels that say what or where, not who: api.testnet.kashf.dev is kashf.
-const hostPrefixes = new Set(["www", "api", "app", "mcp", "testnet", "mainnet", "test", "staging", "stage", "dev", "sandbox", "beta", "prod", "v1", "v2"]);
+// Leading host labels that say what or where, not who: api.testnet.kashf.dev is kashf, eu.gateway.acme.com is acme.
+const hostPrefixes = new Set(["www", "api", "apis", "app", "mcp", "x402", "pay", "payments", "gateway", "gw", "edge", "proxy", "rpc", "node",
+  "services", "svc", "agent", "agents", "testnet", "mainnet", "test", "staging", "stage", "dev", "sandbox", "beta", "prod", "live"]);
+// Versions (v1, v2-beta) and regions (eu, us-east, us-east-1, ap-south, eu2).
+const hostNoise = (label: string) => hostPrefixes.has(label) || /^v\d+(-[a-z0-9]+)?$/.test(label)
+  || /^(us|eu|ap|sa|ca|me|af|uk|asia|na|in|cn|jp|au)(-?(east|west|north|south|central|northeast|southeast))?(-?\d+)?$/.test(label);
 const hostLabels = (url: string) => {
   let host: string;
   try { host = new URL(url).hostname.toLowerCase(); } catch { return []; }
   if (host === "localhost" || /^[\d.]+$/.test(host) || host.includes(":")) return []; // IPv4/IPv6/localhost: no brand to name
   const parts = host.split(".");
-  while (parts.length > 2 && hostPrefixes.has(parts[0])) parts.shift();
+  while (parts.length > 2 && hostNoise(parts[0])) parts.shift();
   return parts;
 };
 const usable = (label: string) => label && !checkLabel(label) ? label : null;
@@ -236,14 +247,16 @@ export function labelCandidates(url: string, serviceName: string) {
     .filter((l): l is string => !!l))];
 }
 
-/** The first candidate free both in ens_names and on chain, else `<first>-<listingId>`. Never write to someone else's name. */
-async function freeLabel(candidates: string[], listingId: string) {
+/**
+ * The first candidate free in ens_names, unclaimed by another merchant and unregistered on chain, else
+ * `<first>-<listingId>`. Never write to someone else's name. Runs inside `serial`, so two spawns cannot pick the same one.
+ */
+async function freeLabel(candidates: string[], listingId: string, merchantId: string | number) {
   const base = candidates[0] ?? "listing";
-  for (const label of [...candidates, `${base.slice(0, 31 - listingId.length).replace(/-+$/, "")}-${listingId}`]) {
-    const [taken] = await sql`SELECT 1 FROM ens_names WHERE label = ${label}`;
-    if (!taken && !(await isRegistered(`${label}.${parentName()}`))) return label;
-  }
-  throw new Error(`labels ${candidates.join(", ")} and ${base}-${listingId} are all taken`);
+  const all = [...candidates, `${base.slice(0, 31 - listingId.length).replace(/-+$/, "")}-${listingId}`];
+  const taken = await takenInDb(all, merchantId);
+  for (const label of all) if (!taken.has(label) && !(await isRegistered(`${label}.${parentName()}`))) return label;
+  throw new Error(`labels ${all.join(", ")} are all taken`);
 }
 
 /**
@@ -254,30 +267,33 @@ export async function spawnName(payTo: string) {
   const [l] = await sql`SELECT l.id::text AS id, l.merchant_id, l.url, l.display_name, m.name AS merchant, m.ens_label FROM merchant_listings l JOIN merchants m ON m.id = l.merchant_id
     WHERE l.pay_to = ${payTo} AND l.status = 'active' ORDER BY l.id LIMIT 1`;
   if (!l) throw new Error(`${payTo} has no active always-on listing (local endpoints do not get ENS names)`);
-  const [known] = await sql`SELECT * FROM ens_names WHERE pay_to = ${payTo}`;
   const alias = await aliasOf(payTo);
-  let name: string, label: string;
-  if (known) ({ name, label } = known);
-  else {
-    // Cheap checks first: no gas or cap slot for a payee that could never be verified.
-    if (!alias) throw new Error("the payee has no EVM alias, so its name could never be Verified; use an ECDSA Hedera account as payTo");
-    const cap = dailyCap();
-    const [{ n }] = await sql`SELECT count(*)::int AS n FROM ens_names WHERE created_at > now() - interval '1 day'`;
-    if (n >= cap) throw new Error(`the daily limit of ${cap} new names is reached; it is retried when you check GET /merchant/ens`);
-    // The label the merchant claimed, if it is still free; otherwise the closest free one to its domain.
-    label = l.ens_label && await labelFree(l.ens_label, l.merchant_id) ? l.ens_label
-      : await freeLabel(labelCandidates(l.url, l.display_name || l.merchant), l.id);
-    name = `${label}.${parentName()}`;
-  }
   return serial(async () => {
     const op = walletFrom("ENS_OPERATOR_KEY");
-    const resolver = known?.resolver ?? await ensureResolver(op);
+    // Read, count, pick and reserve inside the queue: concurrent spawns see each other's rows, so the cap holds and
+    // two payees never pick the same label.
+    let [known] = await sql`SELECT * FROM ens_names WHERE pay_to = ${payTo}`;
+    const fresh = !known || !(await isRegistered(known.name)); // reserved earlier, chain work not finished
+    if (!known) {
+      // Cheap checks first: no gas or cap slot for a payee that could never be verified.
+      if (!alias) throw new Error("the payee has no EVM alias, so its name could never be Verified; use an ECDSA Hedera account as payTo");
+      const cap = dailyCap();
+      const [{ n }] = await sql`SELECT count(*)::int AS n FROM ens_names WHERE created_at > now() - interval '1 day'`;
+      if (n >= cap) throw new Error(`the daily limit of ${cap} new names is reached; it is retried when you check GET /merchant/ens`);
+      // The label the merchant claimed, if it is still free; otherwise the closest free one to its domain.
+      const label = l.ens_label && await labelFree(l.ens_label, l.merchant_id) ? l.ens_label
+        : await freeLabel(labelCandidates(l.url, l.display_name || l.merchant), l.id, l.merchant_id);
+      const resolver = await ensureResolver(op);
+      // Reserve the label before any name tx: the UNIQUE label also stops another process (pnpm ens:spawn) taking it.
+      [known] = await sql`INSERT INTO ens_names (pay_to, label, name, resolver, status, merchant_id)
+        VALUES (${payTo}, ${label}, ${`${label}.${parentName()}`}, ${resolver}, 'active', ${l.merchant_id}) RETURNING *`;
+    }
+    const { name, resolver } = known;
     await ensureName(op, name, resolver);
     // Status belongs to the merchant after the first write: never overwrite it on a refresh.
-    const writes = (await agentRecords(payTo, alias)).filter(w => !known || !(w.type === "text" && w.key === STATUS_KEY));
+    const writes = (await agentRecords(payTo, alias)).filter(w => fresh || !(w.type === "text" && w.key === STATUS_KEY));
     await writeRecords(op, name, resolver, writes);
-    await sql`INSERT INTO ens_names (pay_to, label, name, resolver, status, merchant_id) VALUES (${payTo}, ${label}, ${name}, ${resolver}, 'active', ${l.merchant_id})
-      ON CONFLICT (pay_to) DO UPDATE SET merchant_id = coalesce(ens_names.merchant_id, excluded.merchant_id)`;
+    await sql`UPDATE ens_names SET merchant_id = coalesce(merchant_id, ${l.merchant_id}) WHERE pay_to = ${payTo}`;
     console.log(`ens: ${name} -> ${payTo}`);
     return name;
   });

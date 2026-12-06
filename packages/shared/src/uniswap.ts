@@ -6,7 +6,7 @@ const NATIVE = "0x0000000000000000000000000000000000000000";
 export const QUOTE_SWAPPER = "0x000000000000000000000000000000000000dEaD";
 // AMM pools only (Uniswap's equivalent of the old CLASSIC preference): UniswapX answers have none of the fields we sell.
 // So a quote is the best AMM route, which can be worse than the Uniswap app's (it also routes through UniswapX).
-const QUOTE_PROTOCOLS: readonly string[] = Object.freeze(["V2", "V3", "V4"]);
+const QUOTE_PROTOCOLS = ["V2", "V3", "V4"] as const;
 
 type Token = { address: string; decimals: number };
 type Chain = { id: number; slug: string; tokens: Record<string, Token> };

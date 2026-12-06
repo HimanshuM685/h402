@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { EarningsSkeleton } from "../../../components/loading-skeleton";
 import { AgentEarnings } from "../../../components/agent-pnl";
 import { Endpoint } from "../../../components/endpoint";
@@ -189,13 +189,15 @@ function AgentBody({ agent: a }: { agent: AgentView }) {
         <div className="merchant-profile-heading">
           <div>
             <p className="page-label"><SparkIcon width="12" height="12" />ENS agent</p>
-            <h1 id="agent-title">{a.name}</h1>
-            {isOurs(a.name, a.accountId) && <p className="agent-badge ok">Built by h402</p>}
-            {a.verified
-              ? <p className="agent-badge ok">Verified: name, Hedera account and signed consent agree</p>
-              : a.incomplete
-                ? <p className="agent-badge">Unknown: some records could not be read right now. Reload in a minute.</p>
-                : <p className="agent-badge bad">Unverified: agents will not pay this name yet</p>}
+            <h1 id="agent-title" className="agent-title">{a.name.split(".").map((part, i) => <Fragment key={i}>{i ? <>.<wbr /></> : null}{part}</Fragment>)}</h1>
+            <div className="agent-badges">
+              {isOurs(a.name, a.accountId) && <span className="agent-badge ok">Built by h402</span>}
+              {a.verified
+                ? <span className="agent-badge ok">Verified: name, Hedera account and signed consent agree</span>
+                : a.incomplete
+                  ? <span className="agent-badge">Unknown: some records could not be read right now. Reload in a minute.</span>
+                  : <span className="agent-badge bad">Unverified: agents will not pay this name yet</span>}
+            </div>
           </div>
           <div className="merchant-profile-links">
             <ArrowLink href={ensAppUrl(a.name, a.chainId)} external>Records in the ENS app</ArrowLink>

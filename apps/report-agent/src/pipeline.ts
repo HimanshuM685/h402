@@ -1,8 +1,12 @@
 // Multi-step paid package pipeline: search → fetch → (browser only if needed) → (Uniswap quote if the topic asks) → LLM report.
 import { randomUUID } from "node:crypto";
 import { chat } from "../../../packages/shared/src/llm.ts";
+<<<<<<< Updated upstream
 import type { MarketBuy } from "../../../packages/shared/src/market-buy.ts";
 import { topicToQuote } from "../../../packages/shared/src/uniswap.ts";
+=======
+import { appUrl, resolveQuote, topicToQuote } from "../../../packages/shared/src/uniswap.ts";
+>>>>>>> Stashed changes
 import { sql } from "../../../packages/shared/src/db.ts";
 import { planCalls, remainingAfter } from "./budget.ts";
 import {
@@ -216,7 +220,7 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
         const got = await buy(quoteEp, quoteInput, "quote");
         const q = got.result ?? {};
         passages = [{
-          source: String(q.appUrl ?? endpointOf(quoteEp)),
+          source: String(q.appUrl ?? appUrl(resolveQuote(quoteInput))), // a real link, never listing:<id>
           heading: "Uniswap quote",
           text: `Uniswap Trading API quote on ${q.chain ?? quoteInput.chain} (${q.routing ?? "CLASSIC"}): ${q.amountIn ?? quoteInput.amount} atomic ${quoteInput.tokenIn} `
             + `-> ${q.amountOut ?? "?"} atomic ${quoteInput.tokenOut}; price impact ${q.priceImpactPct ?? "n/a"}%; gas fee $${q.gasFeeUSD ?? "n/a"}; route ${q.routeString ?? "n/a"}.`,

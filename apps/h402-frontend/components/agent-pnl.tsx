@@ -19,7 +19,7 @@ export function PnlChart({ series }: { series: PublicWalletEarnings["series"] })
         <line x1="4" x2="636" y1={y(0)} y2={y(0)} className="pnl-zero" />
         <path d={path} fill="none" className="pnl-line" vectorEffect="non-scaling-stroke" />
       </svg>
-      <div className="agent-pnl-axis"><span>{date(series[0].day)} UTC</span><span>Zero line</span><span>{date(series.at(-1)!.day)} UTC</span></div>
+      <div className="agent-pnl-axis"><span>{date(series[0].day)} UTC</span><span>{date(series.at(-1)!.day)} UTC</span></div>
     </figure>
     <details className="agent-pnl-days">
       <summary>Cumulative totals by day</summary>
