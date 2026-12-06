@@ -723,6 +723,10 @@ body:has(.directory) { background: #000; }
 }
 
 /* ENS agent page */
+.merchant-profile-hero > .merchant-profile-content:first-child { padding-top: clamp(18px, 3vw, 28px); }
+.directory .merchant-profile-heading h1.agent-title { overflow-wrap: break-word; }
+.agent-badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 16px; }
+.agent-badges .agent-badge { margin: 0; }
 .agent-badge { display: inline-block; margin: 10px 0 14px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
 .agent-badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .agent-badge.bad { color: var(--muted); }

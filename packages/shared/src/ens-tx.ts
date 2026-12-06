@@ -5,7 +5,6 @@ import { privateKeyToAccount } from "viem/accounts";
 import { PrivateKey } from "@hiero-ledger/sdk";
 import { dnsEncode, ensChain, ensClient, liveReaders } from "./ens.ts";
 
-/** A Sepolia wallet for the key in env var `keyEnv`. Hedera ECDSA keys (DER or raw hex) work too: same secp256k1 key. */
 /** h402's own agent names: label -> the Hedera account and key env vars, and the resolver salt. One list for every ens:* script. */
 export const ENS_AGENTS = new Map([
   ["report", { idEnv: "REPORT_ID", keyEnv: "REPORT_KEY", salt: "1" }],
@@ -14,6 +13,7 @@ export const ENS_AGENTS = new Map([
 ]);
 export const ENS_AGENT_LABELS = [...ENS_AGENTS.keys()].join("|");
 
+/** A Sepolia wallet key from env var `keyEnv`. Hedera ECDSA keys (DER or raw hex) work too: same secp256k1 key. */
 export function rawKey(keyEnv: string): Hex {
   const raw = process.env[keyEnv];
   if (!raw) throw new Error(`${keyEnv} is not set`);
@@ -108,9 +108,9 @@ async function parentRegistry(name: string): Promise<Hex> {
 const stateOf = async (reg: Hex, label: string) =>
   ensClient().readContract({ address: reg, abi: registryAbi, functionName: "getState", args: [BigInt(labelhash(label))] }) as Promise<{ status: number; expiry: bigint; tokenId: bigint }>;
 /** True when `name` is already registered on chain (by anyone). False also when its parent has no subregistry yet. */
+/** Whether `name` is registered. Throws when the chain cannot be read: an RPC outage must never make a name look free. */
 export async function isRegistered(name: string) {
-  const reg = await parentRegistry(name).catch(() => null);
-  return !!reg && (await stateOf(reg, name.split(".")[0])).status === REGISTERED;
+  return (await stateOf(await parentRegistry(name), name.split(".")[0])).status === REGISTERED;
 }
 const hasCode = async (a: Hex) => ((await ensClient().getCode({ address: a })) ?? "0x") !== "0x";
 

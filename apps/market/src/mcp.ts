@@ -45,11 +45,15 @@ const err = (e: unknown) => ({
 const safe = <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) => async (...a: A) => { try { return ok(await fn(...a)); } catch (e) { return err(e); } };
 
 // Uniswap quotes are sold by our quote agent (apps/quote-agent). The market only pays its listing: it never holds a Uniswap key.
-const quoteUrl = () => process.env.DOMAIN ? `https://quote.${process.env.DOMAIN}/quote` : null;
+// Same settings as the report agent (apps/report-agent/src/config.ts): a pinned listing id, else the URL.
+const quoteUrl = () => process.env.PACKAGE_QUOTE_URL || (process.env.DOMAIN ? `https://quote.${process.env.DOMAIN}/quote` : null);
 const quoteListing = async () => {
+  const pinned = process.env.PACKAGE_QUOTE_SERVICE_ID?.trim();
   const url = quoteUrl();
-  if (!url) return null;
-  const [row] = await sql`SELECT id::text AS id FROM listings WHERE url = ${url} AND method = 'POST' AND status = 'active' ORDER BY id LIMIT 1`;
+  if (!pinned && !url) return null;
+  const [row] = pinned
+    ? await sql`SELECT id::text AS id FROM listings WHERE id::text = ${pinned} AND status = 'active'`
+    : await sql`SELECT id::text AS id FROM listings WHERE url = ${url} AND method = 'POST' AND status = 'active' ORDER BY id LIMIT 1`;
   return (row?.id as string | undefined) ?? null;
 };
 const quoteArgs = {

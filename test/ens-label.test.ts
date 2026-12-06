@@ -14,6 +14,11 @@ describe("ENS label from the merchant's domain", () => {
     ["http://localhost:3000", null],
     ["https://api.h402.dev", null], // h402 is reserved
     ["https://ab.io", null], // too short
+    ["https://gateway.acme.com/x", "acme"],
+    ["https://x402.acme.com", "acme"],
+    ["https://eu.api.acme.com", "acme"],
+    ["https://us-east-1.acme.com", "acme"],
+    ["https://v2.acme.com", "acme"],
   ])("%s -> %s", (url, label) => expect(domainLabel(url)).toBe(label));
   it("trims long hosts to 32", () => expect(domainLabel(`https://${"a".repeat(40)}.com`)).toBe("a".repeat(32)));
   it("closest first, then the next host label, then the service name", () => {
