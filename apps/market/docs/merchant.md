@@ -70,7 +70,7 @@ Check every item before calling `prepare_local_share`. Help the user build or fi
 4. **Payout account.** `payTo` is a Hedera account associated with testnet USDC. Use `wallet_status` for the agent wallet, or the owner's own account.
 5. **Bazaar metadata.** Method `POST`, a route `name`, a `description`, a safe example input, a JSON Schema for the input and an example output. h402 buys the example input as its test purchase, so it must be harmless.
 6. **Health route.** A separate, unpaid `GET` route on the same port returns 2xx while the API is up.
-7. **Loopback and JSON only.** Listen on `127.0.0.1`. Return `application/json` and no redirects. Requests up to 16 KiB, responses up to 64 KiB, execution up to 15 seconds.
+7. **Loopback and JSON only.** Listen on `127.0.0.1`. Return `application/json` and no redirects. Requests up to 16 KiB, responses up to 64 KiB, execution up to 60 seconds.
 8. **Safe for strangers.** Never share file browsers, shells, development tools or routes that fetch arbitrary URLs. Keep credentials and private files out of the handler's reach.
 
 Minimal Express example in this repository:

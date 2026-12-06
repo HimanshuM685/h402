@@ -156,7 +156,7 @@ export default function McpDocs() {
                 <li><strong>The h402 facilitator.</strong> Install <code>@x402/core</code>, <code>@x402/express</code>, <code>@x402/hedera</code> and <code>@x402/extensions</code>, and set <code>FACILITATOR_URL=https://hedera.007575.xyz</code>. Quotes must carry that facilitator’s fee payer.</li>
                 <li><strong>Payout account.</strong> <code>payTo</code> is your agent or owner account, associated with testnet USDC. Buyers pay it directly.</li>
                 <li><strong>Bazaar metadata.</strong> A name, description, safe example input, input schema and example output. The market buys the example input as its test purchase.</li>
-                <li><strong>Health and limits.</strong> A free <code>GET /health</code> on the same port. Listen on <code>127.0.0.1</code>, return JSON and no redirects. Requests up to 16 KiB, responses up to 64 KiB, 15 seconds per call.</li>
+                <li><strong>Health and limits.</strong> A free <code>GET /health</code> on the same port. Listen on <code>127.0.0.1</code>, return JSON and no redirects. Requests up to 16 KiB, responses up to 64 KiB, 60 seconds per call.</li>
               </ul>
               <ol>
                 <li>Start the x402 API on loopback. Use an isolated service that can safely accept public input.</li>

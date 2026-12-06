@@ -10,6 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const digest = value => createHash("sha256").update(value).digest("hex");
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const route = /^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/;
+const localExecutionMs = 60_000;
 
 export function settings(args) {
   const [origin, id, port, path, health_path] = args;
@@ -43,20 +44,21 @@ function deviceKey(config) {
 // Fixed loopback target. node:http does not follow redirects. Only the buyer's PAYMENT-SIGNATURE and Idempotency-Key are copied in,
 // and only the JSON body plus the x402 PAYMENT-REQUIRED and PAYMENT-RESPONSE headers go back to the relay.
 const x402Header = /^[A-Za-z0-9+/=_-]{1,16384}$/;
-export async function localCall(config, job) {
+export async function localCall(config, job, stopSignal) {
   const data = job ? JSON.stringify(job.body) : undefined;
   const payment = job?.headers?.["payment-signature"];
   const idempotency = job?.headers?.["idempotency-key"];
   if (job && (!data || Buffer.byteLength(data) > 16384 || !Number.isFinite(job.deadline) || job.deadline <= Date.now() ||
       (payment !== undefined && !x402Header.test(payment)) ||
       (idempotency !== undefined && !/^[\x21-\x7e]{16,200}$/.test(idempotency)))) throw new Error("Invalid or stale job.");
+  const timeout = AbortSignal.timeout(job ? Math.max(1, Math.min(localExecutionMs, job.deadline - Date.now())) : 2000);
   const res = await new Promise((resolve, reject) => {
     const req = request({
       hostname: "127.0.0.1", port: config.port, agent: false, method: job ? "POST" : "GET",
       path: job ? config.path : config.health_path,
       headers: job ? { "Content-Type": "application/json", "Accept": "application/json", "Content-Length": Buffer.byteLength(data),
         ...(payment ? { "PAYMENT-SIGNATURE": payment } : {}), ...(idempotency ? { "Idempotency-Key": idempotency } : {}) } : {},
-      signal: AbortSignal.timeout(job ? Math.max(1, Math.min(15000, job.deadline - Date.now())) : 2000),
+      signal: stopSignal ? AbortSignal.any([timeout, stopSignal]) : timeout,
     }, resolve);
     req.on("error", reject);
     req.end(data);
@@ -134,7 +136,14 @@ async function start(config) {
       state(healthy ? "Connected. Ready for verification or purchases." : "Local health check failed.");
       if (stop.signal.aborted) break;
       if (healthy && reply.job) {
-        const result = await localCall(target, reply).catch(() => undefined);
+        // Keep the active share online while the laptop is working on this job.
+        let pendingHeartbeat;
+        const heartbeat = setInterval(() => {
+          pendingHeartbeat = relay({ type: "heartbeat", job: reply.job }).catch(() => {});
+        }, 10_000);
+        const result = await localCall(target, reply, stop.signal).catch(() => undefined);
+        clearInterval(heartbeat);
+        await pendingHeartbeat;
         await relay({ type: "result", job: reply.job, ok: !!result, result });
         checked = 0;
       } else await wait(2000);

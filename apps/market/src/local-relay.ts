@@ -9,7 +9,7 @@ import { sha256 } from "../../../packages/shared/src/canon.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { mirrorTxId } from "../../../packages/shared/src/mirror.ts";
 import { browserHeaders, ownerProfile, sameOrigin } from "./oauth.ts";
-import { availability, relayInstance } from "./local-status.ts";
+import { availability, LOCAL_RELAY_TIMEOUT_MS, relayInstance } from "./local-status.ts";
 import { changeSchema, changeShare, getShare, shares, type Share } from "./local-shares.ts";
 
 // The laptop's x402 API charges the buyer through the facilitator. The relay only carries these headers.
@@ -68,28 +68,33 @@ export function mountLocalRelay(app: express.Express) {
     if (availability(row) === "paused") { res.json({ state: "paused" }); return; }
     if (body.type === "hello") { res.json({ state: "ready", generation: row.generation }); return; }
     if (body.generation !== row.generation) { res.sendStatus(409); return; }
-    if (body.type === "result") {
-      const job = jobs.get(id);
+    const job = jobs.get(id);
+    if (body.type === "heartbeat" || body.type === "result") {
       if (!job?.delivered || job.id !== body.job || job.generation !== row.generation ||
           job.deadline <= Date.now() || availability(row) !== "online") { res.sendStatus(409); return; }
-      const result = body.ok === true ? reply.safeParse(body.result).data : undefined;
-      job.finish(result && (!result.body || isJson(result.body)) ? result : undefined);
-      res.json({ received: true });
-      return;
+      if (body.type === "result") {
+        const result = body.ok === true ? reply.safeParse(body.result).data : undefined;
+        job.finish(result && (!result.body || isJson(result.body)) ? result : undefined);
+        res.json({ received: true });
+        return;
+      }
     }
-    if (body.type !== "poll" || typeof body.healthy !== "boolean") { res.sendStatus(400); return; }
-    const [updated] = await sql`UPDATE local_shares SET healthy = ${body.healthy}, relay_instance = ${relayInstance},
-      last_online = CASE WHEN ${body.healthy} THEN now() ELSE last_online END
+    const healthy = body.type === "heartbeat" ? true : body.type === "poll" ? body.healthy : undefined;
+    if (typeof healthy !== "boolean") { res.sendStatus(400); return; }
+    const [updated] = await sql`UPDATE local_shares SET healthy = ${healthy}, relay_instance = ${relayInstance},
+      last_online = CASE WHEN ${healthy} THEN now() ELSE last_online END
       WHERE id = ${id} AND generation = ${row.generation} AND expires_at > now() AND NOT paused RETURNING id`;
     if (!updated) { res.sendStatus(409); return; }
-    const job = jobs.get(id);
-    if (job && (!body.healthy || job.generation !== row.generation)) job.finish();
-    else if (job && !job.delivered && job.deadline > Date.now()) {
-      job.delivered = true;
-      res.json({ state: "online", job: job.id, body: job.body, headers: job.headers, deadline: job.deadline });
-      return;
+    if (body.type === "poll") {
+      const queued = jobs.get(id);
+      if (queued && (!healthy || queued.generation !== row.generation)) queued.finish();
+      else if (queued && !queued.delivered && queued.deadline > Date.now()) {
+        queued.delivered = true;
+        res.json({ state: "online", job: queued.id, body: queued.body, headers: queued.headers, deadline: queued.deadline });
+        return;
+      }
     }
-    res.json({ state: body.healthy ? "online" : "offline" });
+    res.json({ state: healthy ? "online" : "offline" });
   });
 
   app.post("/share/:id", async (req, res) => {
@@ -144,14 +149,14 @@ export function mountLocalRelay(app: express.Express) {
     const { id: shareId, generation } = row;
     recent.get(shareId)!.count++;
     const result = await new Promise<Reply | undefined>(resolve => {
-      const timer = setTimeout(() => finish(), 25_000);
+      const timer = setTimeout(() => finish(), LOCAL_RELAY_TIMEOUT_MS);
       function finish(value?: Reply) {
         clearTimeout(timer);
         jobs.delete(shareId);
         resolve(value);
       }
       jobs.set(shareId, { id: randomUUID(), body, headers, generation,
-        delivered: false, deadline: Date.now() + 25_000, finish });
+        delivered: false, deadline: Date.now() + LOCAL_RELAY_TIMEOUT_MS, finish });
     });
     if (!result) { res.status(502).json({ error: "Local execution unavailable or failed." }); return; }
     const receipt = result.headers["payment-response"];

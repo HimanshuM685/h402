@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import { PrivateKey } from "@hiero-ledger/sdk";
 import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/hedera";
 import { settings } from "../apps/market/public/local-connector.mjs";
@@ -33,9 +34,11 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
   const supported = { kinds: [{ x402Version: 2, scheme: "exact", network: "hedera:testnet", extra: { feePayer: "0.0.9510357" } }], extensions: ["bazaar"], signers: {} };
   let paid: express.Router;
   laptop.use((req, res, next) => x402 ? paid(req, res, next) : next());
-  laptop.post("/export", (req, res) => {
+  laptop.post("/export", async (req, res) => {
     calls++;
     if (x402) expect(req.headers["payment-signature"]).toMatch(/^[A-Za-z0-9+/=]+$/);
+    // Exercise activation past the old execution deadline and the offline heartbeat threshold.
+    if (req.body.text === "demo") await sleep(35_000);
     if (req.body.text === "fail") res.redirect("/private");
     else res.json({ exported: req.body.text });
   });
@@ -180,4 +183,4 @@ it.skipIf(!process.env.DATABASE_URL)("pairs a real connector, verifies, buys, bl
     await sql.end();
     vi.unstubAllEnvs();
   }
-}, 60000);
+}, 100_000);

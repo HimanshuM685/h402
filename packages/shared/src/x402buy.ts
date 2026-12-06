@@ -52,7 +52,7 @@ function memoSigner(accountId: string, key: PrivateKey, memo: string): ClientHed
 const hasBody = (method: string) => !["GET", "HEAD", "DELETE"].includes(method);
 
 /** Query-style methods carry the input as query params (Bazaar `queryParams`); others as a JSON body. */
-const send = (url: string, method: string, body: unknown, headers: Record<string, string> = {}) => {
+const send = (url: string, method: string, body: unknown, headers: Record<string, string> = {}, timeoutMs = 60_000) => {
   const u = new URL(url);
   if (!hasBody(method)) for (const [k, v] of Object.entries((body ?? {}) as Record<string, unknown>)) {
     u.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
@@ -62,7 +62,7 @@ const send = (url: string, method: string, body: unknown, headers: Record<string
     headers: { "content-type": "application/json", ...headers },
     body: hasBody(method) ? JSON.stringify(body ?? {}) : undefined,
     redirect: "manual", // a redirect must not drop PAYMENT-RESPONSE or replay the payment elsewhere
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 };
 
@@ -84,8 +84,8 @@ export async function signQuote(http: x402HTTPClient, quote: Quote, accept: Acce
 }
 
 /** Replay the request with the payment header; parse result and PAYMENT-RESPONSE. */
-export async function sendSigned(http: x402HTTPClient, url: string, method: string, body: unknown, signed: Signed) {
-  const r = await send(url, method, body, http.encodePaymentSignatureHeader(signed.payload));
+export async function sendSigned(http: x402HTTPClient, url: string, method: string, body: unknown, signed: Signed, timeoutMs?: number) {
+  const r = await send(url, method, body, http.encodePaymentSignatureHeader(signed.payload), timeoutMs);
   const text = await r.text();
   let settle: ReturnType<x402HTTPClient["getPaymentSettleResponse"]> | undefined;
   try { settle = http.getPaymentSettleResponse(h => r.headers.get(h)); } catch { /* no PAYMENT-RESPONSE header */ }

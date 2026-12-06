@@ -7,7 +7,7 @@ import { enqueue, listingEvent, paymentEvent } from "../../../packages/shared/sr
 import { NETWORK, PUBLIC_URL, SCHEME, USDC, USDC_DECIMALS } from "../../../packages/shared/src/pins.ts";
 import { bazaarOf, buildMemo, delivered, fetchQuote, httpClientFor, sendSigned, signQuote } from "../../../packages/shared/src/x402buy.ts";
 import { knownFeePayers } from "../../../packages/shared/src/facilitators.ts";
-import { availability } from "./local-status.ts";
+import { availability, LOCAL_PURCHASE_TIMEOUT_MS } from "./local-status.ts";
 import { checkSigned } from "./policy.ts";
 import { queueSpawn } from "./ens-agents.ts";
 import { merchantText, readCapped } from "./net.ts";
@@ -154,7 +154,7 @@ export async function activate(l: any) {
   }
   // From here the merchant may hold a signed transfer it can settle itself, whatever it answers: the booking stays
   // counted against the daily cap.
-  const r = await sendSigned(http, l.url, l.method, b.exampleInput, signed);
+  const r = await sendSigned(http, l.url, l.method, b.exampleInput, signed, localShare ? LOCAL_PURCHASE_TIMEOUT_MS : undefined);
   if (!delivered(r.status) || !r.settle?.success) {
     throw new Error(`test purchase failed: HTTP ${r.status} ${JSON.stringify(r.settle ?? r.result).slice(0, 300)}`);
   }

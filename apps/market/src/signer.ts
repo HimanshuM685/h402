@@ -1,4 +1,4 @@
-import { availability } from "./local-status.ts";
+import { availability, LOCAL_PURCHASE_TIMEOUT_MS } from "./local-status.ts";
 // Wallet signer: the only module that decrypts keys. No HTTP routes of its own; MCP/REST handlers call it.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { Ajv, type ValidateFunction } from "ajv";
@@ -352,7 +352,7 @@ export async function callService(p: Profile, serviceId: string, input: unknown,
   }); throw e; }
 
   let r;
-  try { r = await sendSigned(http, l.url, l.method, input, signed); }
+  try { r = await sendSigned(http, l.url, l.method, input, signed, l.share_id ? LOCAL_PURCHASE_TIMEOUT_MS : undefined); }
   catch {
     if (await reconcile({ id, tx_id: txId }) === "settled") return done((await sql`SELECT * FROM purchases WHERE id = ${id}`)[0], "paid; response lost in transit");
     throw new PolicyError("in_progress", `payment outcome unknown (tx ${txId}); retry with the same idempotency key, it will not pay twice`);

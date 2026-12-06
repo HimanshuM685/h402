@@ -53,13 +53,15 @@ If the device key leaks: revoke the device, stop the connector, move the key fil
 ## How the relay works
 
 - **Device credential.** The connector makes a random secret per share and keeps it under `~/.h402` with private permissions (on Windows, restrict your user folder yourself). Postgres stores only its SHA-256 fingerprint. The agent ID cannot authorize a connector.
-- **Polling.** The connector polls the market over HTTPS about every 2 seconds when idle and checks the health path about every 10 seconds. A clean shutdown reports offline; a lost connection counts as offline after 30 seconds. Owner approval lasts 24 hours. Nothing starts on boot.
+- **Polling.** The connector polls the market over HTTPS about every 2 seconds when idle, checks the health path about every 10 seconds, and sends a heartbeat every 10 seconds during execution. A clean shutdown reports offline. A lost connection counts as offline after 30 seconds. Owner approval lasts 24 hours. Nothing starts on boot.
 - **What travels.** The JSON body and `PAYMENT-SIGNATURE` go to the one approved POST path. The API's status, JSON body, `PAYMENT-REQUIRED` and `PAYMENT-RESPONSE` come back. No other headers either way; redirects are refused. Each Hedera transaction ID is accepted once. Before the listing is live, only the market's test buyer can pay. The market can see request and response data.
-- **Limits.** Up to 10 shares per profile, 16 KiB requests, 64 KiB responses, 15 seconds of execution, one job at a time per share (128 across the market), 30 requests per share per minute. A disconnect or pause cannot undo work already sent to your API, so keep handlers safe and idempotent. The relay forwards the buyer's `Idempotency-Key`, so a `marketRoutes()` API replays a paid response instead of charging again. The health check cannot prove which program listens on the port.
+- **Limits.** Up to 10 shares per profile, 16 KiB requests, 64 KiB responses, 60 seconds of execution, one job at a time per share (128 across the market), 30 requests per share per minute. A disconnect or pause cannot undo work already sent to your API, so keep handlers safe and idempotent. The relay forwards the buyer's `Idempotency-Key`, so a `marketRoutes()` API replays a paid response instead of charging again. The health check cannot prove which program listens on the port.
 
 ## For operators
 
 Deploy the market and frontend from the same revision. The relay needs one market process, Postgres, wallet OAuth, a funded test buyer and the facilitator. Set a stable HTTPS `PUBLIC_URL` and keep the public Host and forwarded protocol headers. The market must reach its own public URL to verify shares. No extra daemon, wildcard DNS, inbound port or tunnel account.
+
+After upgrading the market, download the latest connector and restart it with the existing command to get the 60-second limit. The same laptop keeps its device key and pairing.
 
 The job queue and rate limits live in one process. Add a shared queue, per-seller rate limits and abuse controls before running more than one market replica or opening this to a large public.
 

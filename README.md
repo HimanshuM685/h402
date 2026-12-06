@@ -136,7 +136,7 @@ Payments by name carry the Hedera memo `x402v2|h402|<path>|ens=<name>`. Every h4
 | [docs/buying.md](docs/buying.md) | Connect an agent, fund it, set a budget and pay for calls. |
 | [docs/selling.md](docs/selling.md) | List your own route and get it verified. |
 | [docs/ens-names.md](docs/ens-names.md) | Get an ENS name for your merchant, by hand or with an agent. |
-| [docs/laptop-sharing.md](docs/laptop-sharing.md) | Sell an x402 API from your laptop, no server. |
+| [docs/laptop-sharing.md](docs/laptop-sharing.md) | Sell an x402 API from your laptop, with up to 60 seconds of execution per call. |
 | [docs/payments.md](docs/payments.md) | Learn what the signer checks and how the facilitator settles. |
 | [docs/verification.md](docs/verification.md) | Run the tests, check the HCS audit trail and the report agent's books. |
 | [docs/security-and-limits.md](docs/security-and-limits.md) | Know the security model and its limits. |
