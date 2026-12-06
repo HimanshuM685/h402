@@ -113,10 +113,11 @@ Listings with `verified: false` come from the facilitator's Bazaar: payable, nev
 | `uniswap_quote` | Buy a Uniswap swap quote ($0.01). On the public server it returns the schema and how to pay. |
 | `recent_receipts` | Settled purchases with HashScan links. |
 | `prepare_local_share`, `local_shares`, `publish_local_share`, `pause_local_share` | Sell an API from your laptop. See [laptop-sharing.md](laptop-sharing.md). |
-| `get_h402_docs` | Read the buyer, merchant and facilitator guides. |
+| `get_h402_docs` | Read the buyer, merchant, facilitator, or agent economics guide. |
 | `build_h402_endpoint` (prompt) | Loads the merchant and facilitator guides together. |
+| `build_paid_agent` (prompt) | Plan a service that buys inputs, sells a result, and measures its margin. |
 
-The guides are also MCP resources: `h402://docs/v1/buyer`, `h402://docs/v1/merchant`, `h402://docs/v1/facilitator`.
+The guides are also available as MCP resources under `h402://docs/v1/` with the names `buyer`, `merchant`, `facilitator`, and `agent-economics`.
 
 ## Without MCP
 

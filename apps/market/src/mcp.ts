@@ -20,11 +20,12 @@ import { agentUrl, oauthProfile, resourceMetadataUrl, walletProjectId } from "./
 import { PolicyError } from "./policy.ts";
 import { agentReceipts, callByService, profileByToken, walletIssuer, walletStatus, type Profile } from "./signer.ts";
 
-const topics = ["buyer", "merchant", "facilitator"] as const;
+const topics = ["buyer", "merchant", "facilitator", "agent-economics"] as const;
 const docs = {
   buyer: "Connect, fund an agent, block any endpoint you do not want, make a paid call, and read the receipt.",
   merchant: "Build a Hedera x402 endpoint and activate its listing in h402.",
   facilitator: "Hedera x402 protocol values, facilitator API routes, Bazaar, mirror node, and HashScan.",
+  "agent-economics": "Build a paid agent service that buys its own inputs, publish it, and verify its earnings and costs.",
 };
 const docsUri = (topic: typeof topics[number]) => `h402://docs/v1/${topic}`;
 const docsContent = (topic: typeof topics[number]) => readFile(new URL(`../docs/${topic}.md`, import.meta.url), "utf8");
@@ -68,8 +69,9 @@ export function buildServer(profile?: Profile) {
     websiteUrl: SITE_URL,
     icons: [{ src: new URL(logoPath, PUBLIC_URL).href, mimeType: "image/png", sizes: ["128x128"] }],
   }, {
-    instructions: "h402 finds and buys x402 APIs on Hedera testnet (verified=true listings were test-bought by h402; verified=false come from the facilitator Bazaar). Ask get_h402_docs for the buyer, merchant, "
-      + "or facilitator guide. Agents can also be found by ENS name: resolve_agent checks the name on chain, and call_service accepts the name directly (service=<name>, path). "
+    instructions: "h402 lets agents buy and sell x402 API calls on Hedera testnet using persistent spending wallets. When someone asks what h402 can do, explain both paths: buy an API from the marketplace, or build a paid agent service that buys inputs, sells its result, and tracks its earnings. "
+      + "For that seller workflow, read get_h402_docs with topic=agent-economics or use the build_paid_agent prompt. The same HashPack account reconnects to the same agent and spending wallet across MCP clients. "
+      + "Listings with verified=true were test-bought by h402; verified=false come from the facilitator Bazaar. Agents can also be found by ENS name: resolve_agent checks the name on chain, and call_service accepts the name directly (service=<name>, path). "
       + (profile ? "Use wallet_status and get_spending_policy before spending. Only the wallet owner can change "
       + "spending controls. For a deposit, use request_wallet_funding and show the approval URL to the owner. "
       + "For laptop sharing, read the merchant guide: the local API must already be an x402 v2 Hedera testnet endpoint using the h402 facilitator. Then use prepare_local_share. Skip local services unless online. "
@@ -158,7 +160,7 @@ export function buildServer(profile?: Profile) {
     }));
   }
   s.registerTool("get_h402_docs", {
-    description: "Read bundled Hedera x402 facilitator, merchant, or buyer documentation. Omit topic to list the guides.",
+    description: "Read the bundled buyer, merchant, facilitator or agent-economics guide. Use agent-economics to build a service that buys inputs, sells results and tracks margin. Omit topic to list the guides.",
     inputSchema: { topic: z.enum(topics).optional() },
     annotations: { readOnlyHint: true },
   }, async ({ topic }) => {
@@ -168,8 +170,15 @@ export function buildServer(profile?: Profile) {
 
   s.registerPrompt("build_h402_endpoint", { description: "Use the bundled facilitator specification and marketplace publishing guide to build a Hedera x402 endpoint." }, async () => ({
     messages: [{ role: "user", content: { type: "text", text:
-      "Help me build and publish a Hedera testnet x402 endpoint using these h402 references.\n\n"
+      "Help me build and publish a Hedera testnet x402 endpoint using these h402 references. If it will buy paid inputs for each order, also read get_h402_docs with topic=agent-economics.\n\n"
       + await docsContent("facilitator") + "\n\n" + await docsContent("merchant") } }],
+  }));
+  s.registerPrompt("build_paid_agent", {
+    description: "Plan and build a paid agent API that buys x402 inputs and tracks revenue, spend, and margin on Hedera testnet.",
+  }, async () => ({
+    messages: [{ role: "user", content: { type: "text", text:
+      "Help me build a paid agent service using the guide below. Start by proposing what it sells, which inputs it buys, and its per-order economics. Use the merchant and facilitator guides for implementation. Ask before spending on a test or publishing a service.\n\n"
+      + await docsContent("agent-economics") } }],
   }));
 
   return s;

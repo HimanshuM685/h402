@@ -8,6 +8,8 @@ Hard rules: never ask for a private key or seed phrase; never approve a funding 
 
 The user adds the remote h402 `/mcp` URL in an MCP client that supports OAuth, picks a Hedera testnet account in HashPack and signs the h402 login message. The same wallet opens the same default agent from any client. The signing wallet is the owner. The MCP creates a separate testnet spending wallet when first needed. On the public read-only server (`/mcp/public`) payment tools are missing or return `sign_in_required`.
 
+An agent can also use the APIs it buys as inputs to a service it sells. Read `get_h402_docs` with `topic: "agent-economics"` to choose inputs, set a per-order cap, publish the service, and verify its earnings.
+
 ## Buy
 
 1. **Check the wallet.** Call `wallet_status`: agent ID, spending address, USDC balance, remaining budget, owner settings URL. If the balance is low, see "Request a deposit" below.

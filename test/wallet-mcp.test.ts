@@ -323,6 +323,7 @@ describe.skipIf(!process.env.DATABASE_URL)("wallet authorization and remote MCP 
       await sql`UPDATE listings SET status = 'pending', pay_to = NULL WHERE id = ${shareListing}`;
       await sql`UPDATE listings SET pay_to = '0.0.9001' WHERE id = ${listing.id}`;
     }
+    expect(secondClient.getInstructions()).toContain("build_paid_agent");
     const resources = await secondClient.listResources();
     expect(resources.resources.map(r => r.uri)).toContain("h402://docs/v1/facilitator");
     const guide = await secondClient.readResource({ uri: "h402://docs/v1/facilitator" });

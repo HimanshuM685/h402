@@ -19,4 +19,31 @@ describe("public MCP", () => {
     expect(JSON.parse((r.content as any)[0].text)).toMatchObject({ error: "sign_in_required" });
     await client.close();
   });
+
+  it("introduces paid agent services on connect and serves the guide and prompt", async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const server = buildServer();
+    await server.connect(a);
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(b);
+    try {
+      expect(client.getInstructions()).toContain("build a paid agent service");
+      expect(client.getInstructions()).toContain("topic=agent-economics");
+      const uri = "h402://docs/v1/agent-economics";
+      const { resources } = await client.listResources();
+      expect(resources.map(resource => resource.uri)).toContain(uri);
+      const docs = await client.readResource({ uri });
+      const guide = docs.contents[0].text;
+      expect(guide).toContain("0.075 USDC in x402 margin");
+      expect(guide).toContain("60-second connector execution cap");
+      const tool = await client.callTool({ name: "get_h402_docs", arguments: { topic: "agent-economics" } });
+      expect(tool.content).toEqual([{ type: "text", text: guide }]);
+      const { prompts } = await client.listPrompts();
+      expect(prompts.map(prompt => prompt.name)).toContain("build_paid_agent");
+      const prompt = await client.getPrompt({ name: "build_paid_agent" });
+      expect(prompt.messages[0].content).toMatchObject({ type: "text", text: expect.stringContaining(guide) });
+    } finally {
+      await client.close();
+    }
+  });
 });

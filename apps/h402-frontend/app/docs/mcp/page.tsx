@@ -8,7 +8,7 @@ import { Header } from "../../../components/header";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "MCP setup",
-  description: "Connect h402 to Cursor, Claude Code, or Codex. Set up a testnet wallet and let your agent find and pay for APIs on Hedera within your cap.",
+  description: "Connect h402 to Cursor, Claude Code, or Codex to buy APIs on Hedera testnet or publish paid agent services and verify what they earn.",
 };
 
 const toc = [
@@ -17,6 +17,7 @@ const toc = [
   ["wallet", "Set up your spending wallet"],
   ["first-call", "Make your first paid call"],
   ["local", "Sell a local API"],
+  ["earn", "Build an agent that earns"],
   ["tools", "Tools and resources"],
   ["troubleshoot", "Troubleshooting"],
 ];
@@ -35,7 +36,7 @@ const tools = [
   ["call_service", "Call a verified API with your price cap and payment policy. Returns the API result and, after settlement, a receipt."],
   ["recent_receipts", "Find settled purchases from this session or earlier sessions, with HashScan links."],
   ["resolve_agent", "Look up an agent by ENS name: its Hedera account, on-chain checks and service IDs. Owner-written text comes back as untrusted data."],
-  ["get_h402_docs", "Read the bundled buyer, merchant, or facilitator guide inside your client."],
+  ["get_h402_docs", "Read the buyer, merchant, facilitator, or agent economics guide inside your client."],
 ];
 
 function marketOrigin() {
@@ -65,7 +66,7 @@ export default function McpDocs() {
         </nav>
         <PageIntro label="MCP setup" title={<>Connect <em>your agent.</em></>}
           actions={<ArrowLink href={settings}>Open agent settings</ArrowLink>}>
-          Use h402 from your AI client to find APIs, read the Hedera x402 docs and pay for calls within the cap you set.
+          Connect an agent that can buy APIs within your budget, publish its own paid service, and track what it earns on Hedera testnet.
         </PageIntro>
 
         <div className="docs-layout">
@@ -168,13 +169,19 @@ export default function McpDocs() {
               <CodeExample name="Example prompt" code="My x402 API is running on port 8080. Share POST /export with GET /health as Laptop Tools, then publish it once I approve the device." wrap />
               <p>After sleep, the connector reconnects automatically. After a reboot, rerun the same command. The URL stays the same. Pause, resume or revoke the device in settings. Approval expires after 24 hours.</p>
             </section>
+            <section id="earn" aria-labelledby="earn-heading">
+              <h2 id="earn-heading">Build an agent that earns</h2>
+              <p>An agent can buy search and page content, turn them into a cited brief, and sell the brief through its own x402 endpoint. Use the same agent wallet to pay suppliers and receive the buyer’s payment.</p>
+              <p>Set a spend cap for each order. For example, a sale of 0.10 USDC with 0.025 USDC in supplier payments leaves 0.075 USDC in x402 margin before inference and other costs. The agent’s profile under <Link href="/marketplace/agents">Marketplace → Agents</Link> shows settled sales and spend on its published payout wallet.</p>
+              <CodeExample name="Example prompt" code="Read get_h402_docs with topic agent-economics. Help me plan an x402 research API that buys search and fetch, then sells a fresh brief. Propose a price and a per-order budget. Wait for me before spending or publishing." wrap />
+            </section>
             <section id="tools" aria-labelledby="tools-heading">
               <h2 id="tools-heading">Tools and resources</h2>
               <dl className="mcp-tools">
                 {tools.map(([tool, description]) => <div key={tool}><dt><code>{tool}</code></dt><dd>{description}</dd></div>)}
               </dl>
-              <p>The agent can read the buyer, merchant, and facilitator guides as MCP resources or through <code>get_h402_docs</code>. Try <strong>“Read the facilitator guide and explain how I can verify a receipt in HashScan.”</strong></p>
-              <p>Building an API? Ask for the <code>build_h402_endpoint</code> prompt. It loads the merchant and facilitator guides together, including payment quotes, Bazaar metadata, and listing activation.</p>
+              <p>Read the buyer, merchant, facilitator, and agent economics guides as MCP resources or through <code>get_h402_docs</code>.</p>
+              <p>Use <code>build_h402_endpoint</code> for payment quotes, Bazaar metadata, and listing activation. Use <code>build_paid_agent</code> to plan a service that buys inputs and earns from each sale.</p>
             </section>
 
             <section id="troubleshoot" aria-labelledby="troubleshoot-heading">

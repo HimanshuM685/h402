@@ -2,6 +2,8 @@
 
 Guide for an agent helping a user sell an API on h402. Three jobs: publish an always-on endpoint, get its ENS name, or share an API running on the user's laptop. Read the facilitator guide (`get_h402_docs`, topic `facilitator`) before writing a paywall.
 
+If the API buys paid inputs for each order, also read `get_h402_docs` with `topic: "agent-economics"`. It covers runtime authorization, per-job spend caps, and how to use the seller wallet's receipts to measure margin.
+
 Hard rules for every job:
 
 - Never ask for, read, print or store a private key, seed phrase or device secret. The user signs on their own machine.

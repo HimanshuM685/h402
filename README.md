@@ -84,6 +84,7 @@ The pack agent (`apps/pack-agent`) sells all three routes from one wallet, so it
 
 - **Agent identity (HCS-14).** `wallet_status` returns a Universal Agent ID for the spending wallet. It is the same from every client. The owner can choose **Publish on Hedera** in Agent settings to post it on the audit topic. See [docs/buying.md](docs/buying.md#publish-the-agents-hcs-14-identity).
 - **Agent earnings.** Agent settings shows seven days of x402 sales and purchases, P&L and receipts for the spending wallet. Use that wallet as your payout account when you sell. See [docs/verification.md](docs/verification.md#agent-earnings).
+- **Paid agent services.** Build an API that buys x402 inputs per order and sells a fresh result. The MCP's `build_paid_agent` prompt and [agent economics guide](apps/market/docs/agent-economics.md) cover supplier budgets, publication, and how to verify margin.
 - **Publisher profiles.** Laptop endpoints are grouped under one **Agent** profile with a public seven-day earnings chart. The header's **Agents** link is the ENS directory; **Marketplace → Agents** lists laptop publishers.
 - **Marketplace loading.** Skeleton rows match the directory, profiles, live activity and earnings while their data loads. The placeholders respect reduced-motion preferences.
 - **Reviewer tokens.** The operator can issue a 24-hour token with a $0.10 budget (`pnpm token:judge`). It skips HashPack sign-in.
@@ -142,7 +143,7 @@ Payments by name carry the Hedera memo `x402v2|h402|<path>|ens=<name>`. Every h4
 | [docs/verification.md](docs/verification.md) | Run the tests, check the HCS audit trail and the report agent's books. |
 | [docs/security-and-limits.md](docs/security-and-limits.md) | Know the security model and its limits. |
 | [DEPLOY.md](DEPLOY.md) | Run your own deployment. |
-| [apps/market/docs](apps/market/docs) | Agent-facing guides (buyer, merchant, facilitator), served over MCP. |
+| [apps/market/docs](apps/market/docs) | Agent-facing guides for buying, selling, the facilitator, and agent economics, served over MCP. |
 | [docs/plans/](docs/plans/) | Planning notes and open items. |
 
 ## Pinned protocol values
