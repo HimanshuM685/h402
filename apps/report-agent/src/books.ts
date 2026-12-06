@@ -5,7 +5,7 @@ import { canonical } from "../../../packages/shared/src/canon.ts";
 import { hashscanTx } from "../../../packages/shared/src/pins.ts";
 
 export type InputCost = {
-  step: "search" | "fetch" | "browser" | "quote" | "fallback_search";
+  step: "search" | "fetch" | "browser" | "quote" | "fallback_search" | "extract" | "statement";
   endpoint: string;
   amountUsd: number;
   txId?: string | null;

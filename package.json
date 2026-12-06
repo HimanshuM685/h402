@@ -16,6 +16,7 @@
     "verify:hcs": "tsx --env-file=.env scripts/verify-hcs.ts",
     "report": "tsx --env-file=.env apps/report-agent/src/index.ts",
     "quote": "tsx --env-file=.env apps/quote-agent/src/index.ts",
+    "pack-agent": "tsx --env-file=.env apps/pack-agent/src/index.ts",
     "ledger": "tsx --env-file=.env scripts/ledger.ts",
     "corpus": "tsx scripts/build-corpus.ts",
     "merchant": "tsx --env-file-if-exists=.env scripts/merchant.ts",

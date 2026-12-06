@@ -1,6 +1,7 @@
 // Multi-step paid package pipeline: search → fetch → (browser only if needed) → (Uniswap quote if the topic asks) → LLM report.
 import { randomUUID } from "node:crypto";
 import { chat } from "../../../packages/shared/src/llm.ts";
+import type { MarketBuy } from "../../../packages/shared/src/market-buy.ts";
 import { topicToQuote } from "../../../packages/shared/src/uniswap.ts";
 import { sql } from "../../../packages/shared/src/db.ts";
 import { planCalls, remainingAfter } from "./budget.ts";
@@ -8,15 +9,6 @@ import {
   INFERENCE_RESERVE_USD, REPORT_PRICE_USD, packageSuppliers, supplyBudgetUsd, type SupplierEndpoint,
 } from "./config.ts";
 import { costFromReceipt, saveJobBooks, summarizeBooks, type InputCost, type JobBooks } from "./books.ts";
-
-export type MarketBuy = (args: {
-  serviceId?: string;
-  url?: string;
-  method?: string;
-  input: unknown;
-  maxPrice: number;
-  idempotencyKey: string;
-}) => Promise<any>;
 
 export type PipelineDeps = {
   marketBuy: MarketBuy;
@@ -31,12 +23,12 @@ export type PipelineDeps = {
   logInference?: (jobId: string, r: Awaited<ReturnType<typeof chat>>) => Promise<void>;
 };
 
-type Passage = { source: string; heading?: string; text: string };
+export type Passage = { source: string; heading?: string; text: string };
 
 // Books name what was bought: a pinned listing by its id (the configured URL may point elsewhere), else the URL.
-const endpointOf = (ep: { url: string; serviceId?: string }) => ep.serviceId ? `listing:${ep.serviceId}` : ep.url;
+export const endpointOf = (ep: { url: string; serviceId?: string }) => ep.serviceId ? `listing:${ep.serviceId}` : ep.url;
 
-const looksLikeJsShell = (text: string) => {
+export const looksLikeJsShell = (text: string) => {
   const t = text.trim();
   if (t.length < 120) return true;
   // Common SPA empty-root markers with almost no prose.
@@ -44,7 +36,7 @@ const looksLikeJsShell = (text: string) => {
   return false;
 };
 
-function passagesFromSearch(result: any): Passage[] {
+export function passagesFromSearch(result: any): Passage[] {
   const rows = result?.results ?? result?.passages ?? [];
   if (!Array.isArray(rows)) return [];
   return rows.slice(0, 6).map((r: any) => ({
@@ -54,7 +46,7 @@ function passagesFromSearch(result: any): Passage[] {
   })).filter(p => p.source || p.text);
 }
 
-function passagesFromFetch(result: any): Passage[] {
+export function passagesFromFetch(result: any): Passage[] {
   const rows = result?.results ?? [];
   if (!Array.isArray(rows)) return [];
   return rows.map((r: any) => ({
@@ -64,7 +56,7 @@ function passagesFromFetch(result: any): Passage[] {
   })).filter(p => p.text);
 }
 
-function passagesFromBrowser(result: any, url: string): Passage[] {
+export function passagesFromBrowser(result: any, url: string): Passage[] {
   const text = String(result?.text ?? result?.content ?? result?.markdown ?? "").trim();
   if (text) return [{ source: url, heading: "browser", text: text.slice(0, 4000) }];
   // CDP session only: not usable as evidence prose.
@@ -265,4 +257,4 @@ export async function runPackageJob(topic: string, paymentKey: string, deps: Pip
   };
 }
 
-export type { JobBooks };
+export type { JobBooks, MarketBuy };

@@ -8,36 +8,14 @@ import { extractTransactionFromPayload, inspectHederaTransaction } from "@x402/h
 import { apiHeaders, publicCors } from "../../../packages/shared/src/headers.ts";
 import { getJobBooks, listJobBooks } from "./books.ts";
 import { REPORT_PRICE_STR, REPORT_PRICE_USD } from "./config.ts";
-import { runPackageJob, type MarketBuy } from "./pipeline.ts";
+import { marketClient } from "../../../packages/shared/src/market-buy.ts";
+import { runPackageJob } from "./pipeline.ts";
 
 const MARKET = process.env.MARKET_URL ?? "http://localhost:4000";
 const TOKEN = process.env.REPORT_AGENT_TOKEN!;
 const ACCOUNT = process.env.REPORT_ID!;
 
-async function market(path: string, body?: unknown) {
-  const r = await fetch(`${MARKET}${path}`, {
-    method: body ? "POST" : "GET",
-    headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(120_000),
-  });
-  const j: any = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`market ${path}: ${j.error ?? r.status}`);
-  return j;
-}
-
-const marketBuy: MarketBuy = async args => {
-  if (args.serviceId) {
-    return market("/api/call_service", {
-      service_id: args.serviceId, input: args.input, max_price: args.maxPrice, idempotency_key: args.idempotencyKey,
-    });
-  }
-  if (!args.url) throw new Error("serviceId or url required");
-  return market("/api/call_url", {
-    url: args.url, method: args.method ?? "POST", input: args.input,
-    max_price: args.maxPrice, idempotency_key: args.idempotencyKey,
-  });
-};
+const { market, marketBuy } = marketClient(MARKET, TOKEN);
 
 async function findFallbackSearch() {
   // Cheapest verified h402 search other than ourselves (legacy supplier path).

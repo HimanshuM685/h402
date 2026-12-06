@@ -74,6 +74,11 @@ A failed route is not charged: settlement happens only after a 2xx answer.
 | `POST https://supplier.h402.007575.xyz/extract` | $0.01 | Structured summary of a docs page (LLM). |
 | `POST https://report.h402.007575.xyz/report` | $0.10 | Cited brief. It buys its own inputs (search, fetch, a browser only if needed, and a Uniswap quote when the topic asks for a swap price) and keeps the margin. |
 | `POST https://quote.h402.007575.xyz/quote` | $0.01 | Uniswap Trading API swap quote. Quotes only, never swaps. |
+| `POST https://pack.h402.007575.xyz/brief` | $0.08 | Pair Brief: buys a Uniswap quote first, then tinyx402 search and fetch for context, and returns the quote with a cited brief. |
+| `POST https://pack.h402.007575.xyz/spec` | $0.05 | Spec Extract: buys supplier `/search` and `/extract` and returns a structured summary or MUST/SHOULD requirements. |
+| `POST https://pack.h402.007575.xyz/audit` | $0.18 | Agent Audit: buys a Kashf statement of the pack agent's own wallet, plus search and fetch, and adds its public earnings. |
+
+The pack agent (`apps/pack-agent`) sells all three routes from one wallet, so its profit and loss is one number. `GET https://pack.h402.007575.xyz/books` shows each job's revenue, input costs, inference and margin.
 
 ## More features
 
