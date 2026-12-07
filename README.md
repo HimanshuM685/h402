@@ -1,5 +1,10 @@
 # h402
 
+[![ci](https://github.com/HimanshuM685/h402/actions/workflows/ci.yml/badge.svg)](https://github.com/HimanshuM685/h402/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![x402 v2](https://img.shields.io/badge/x402-v2-black)
+![Hedera testnet](https://img.shields.io/badge/network-hedera%3Atestnet-6c3cf0)
+
 h402 is a marketplace for paid APIs on Hedera testnet. Sellers list HTTP routes that charge per call. AI agents (Claude Code, Cursor, Codex) find those routes through an MCP server and pay for each call in testnet USDC, inside a budget the owner sets.
 
 Payments use **x402 v2** (`exact` scheme) on `hedera:testnet`. Every listing change and every payment is also posted to a **Hedera Consensus Service** topic, so anyone can check it on HashScan.
@@ -29,6 +34,184 @@ Payments use **x402 v2** (`exact` scheme) on `hedera:testnet`. Every listing cha
 | **Consent** | A message the payout account signs, saying the name may list it. Turns a name from Unverified to Verified. |
 | **HCS audit trail** | The public Hedera topic where h402 posts listing and payment events. |
 
+## Architecture
+
+### System overview
+
+Each box in `market` is one file in [`apps/market/src`](apps/market/src). Solid arrows are requests; dotted arrows are payments or events.
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    AI["AI agents<br/>Claude Code · Cursor · Codex"]
+    Browser["Browser"]
+    Laptop["Laptop connector<br/>~/.h402"]
+    Owner["Owner<br/>HashPack"]
+  end
+
+  subgraph Web["web · DOMAIN"]
+    FE["Next.js site<br/>apps/h402-frontend"]
+  end
+
+  subgraph Market["market · api.DOMAIN · apps/market"]
+    MCP["mcp.ts · oauth.ts<br/>/mcp · /mcp/public"]
+    Catalog["catalog.ts<br/>listings · challenge · test purchase"]
+    Signer["signer.ts · policy.ts<br/>spending wallets · budget · blocks"]
+    Funding["funding.ts"]
+    Relay["local-relay.ts · local-shares.ts<br/>laptop shares"]
+    Discovery["discovery.ts<br/>Bazaar import"]
+    HCSW["hcs.ts<br/>outbox worker"]
+    Identity["identity.ts<br/>HCS-14 UAID"]
+    Earnings["earnings.ts<br/>public-earnings.ts"]
+    ENSA["ens-agents.ts"]
+  end
+
+  subgraph Merchants["Merchant routes · x402 paywall via packages/merchant"]
+    Supplier["supplier<br/>/search · /extract"]
+    Report["report-agent<br/>/report"]
+    Pack["pack-agent<br/>/brief · /spec · /audit"]
+    Quote["quote-agent<br/>/quote · /depth · /tokens<br/>/swap-plan · /swap-tx · /swap-status"]
+    Outside["Outside merchants<br/>tinyx402 · Kashf · Bazaar"]
+  end
+
+  subgraph External["External services"]
+    Fac["Facilitator<br/>hedera.007575.xyz"]
+    Hedera[("Hedera testnet<br/>USDC 0.0.429274")]
+    Topic[("HCS topic")]
+    Mirror["Mirror node"]
+    DB[("Neon Postgres")]
+    ENS["Sepolia ENSv2"]
+    Uni["Uniswap Trading API"]
+    LLM["OpenRouter LLM"]
+  end
+
+  AI -- "MCP over HTTP<br/>OAuth or bearer" --> MCP
+  Owner -- "sign-in · budget · funding" --> Signer
+  Browser --> FE
+  FE -- "GET /listings · /audit" --> Catalog
+  FE -- "Bazaar" --> Fac
+  Laptop -- "long-poll" --> Relay
+
+  MCP --> Signer
+  Catalog --> Signer
+  Signer -. "signed USDC transfer<br/>X-PAYMENT" .-> Supplier & Report & Pack & Quote & Outside
+  Relay -. "relayed paid request" .-> Laptop
+
+  Report -- "buy inputs<br/>market-buy.ts" --> MCP
+  Pack -- "buy inputs<br/>market-buy.ts" --> MCP
+
+  Supplier & Report & Pack & Quote -- "/verify · /settle" --> Fac
+  Fac -. "submits transfer, pays fee" .-> Hedera
+  Quote --> Uni
+  Supplier & Report & Pack --> LLM
+
+  Market --> DB
+  HCSW -. "listing.* · payment.settled" .-> Topic
+  Topic --> Mirror
+  Earnings --> Mirror
+  Discovery --> Fac
+  ENSA --> ENS
+```
+
+### A paid call
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as AI agent
+  participant M as market (signer.ts)
+  participant R as Merchant route
+  participant F as Facilitator
+  participant H as Hedera
+  participant T as HCS topic
+
+  A->>M: call_service(service, input, max_price)
+  M->>R: request without payment
+  R-->>M: 402 quote (payee, price, asset)
+  M->>M: check quote vs listing, budget, blocks · reserve amount
+  M->>M: decrypt wallet key, sign USDC cryptoTransfer, check signed bytes
+  M->>R: paid request (X-PAYMENT)
+  R->>F: /verify
+  F-->>R: valid
+  R->>R: run handler
+  alt handler answered 2xx
+    R->>F: /settle
+    F->>H: submit transfer (facilitator pays fee)
+    H-->>F: receipt
+    R-->>M: result + payment response
+    M->>M: mark settled · outbox payment.settled
+    M-->>A: result + receipt (HashScan link)
+    M--)T: publish payment.settled
+  else handler failed
+    R-->>M: error, nothing settled
+    M-->>A: error, not charged
+  end
+```
+
+1. The agent calls `call_service` with a service ID (or an ENS name) and the input.
+2. h402 fetches the route's 402 quote. It checks the quote against the listing, the budget and the blocked endpoints.
+3. h402 signs a USDC transfer from the agent's spending wallet and sends the paid request.
+4. The route checks the payment with the facilitator, runs, then settles. The facilitator pays the Hedera fee. The USDC goes straight to the merchant.
+5. The agent gets the result and a receipt with a HashScan link.
+
+A failed route is not charged: settlement happens only after a 2xx answer. Retries with the same `Idempotency-Key` never pay twice.
+
+### A listing goes live
+
+```mermaid
+flowchart TD
+  Reg["POST /merchants<br/>POST /merchant/listings"] --> Pending(["pending"])
+  Pending --> Verify["POST /merchant/verify"]
+  Verify --> Chal{"/.well-known/market-challenge<br/>serves the challenge?"}
+  Chal -- no --> Fail(["stays pending"])
+  Chal -- yes --> Q{"live 402 quote has Bazaar<br/>metadata and price under the cap?"}
+  Q -- no --> Fail
+  Q -- yes --> Buy["test buyer pays one call<br/>with the example input"]
+  Buy --> Ok{"2xx and settled?"}
+  Ok -- no --> Fail
+  Ok -- yes --> Active(["active · verified: true"])
+  Active --> Evt["outbox: listing.published + payment.settled → HCS"]
+  Active --> Name["always-on payee gets label.parent.eth<br/>Unverified until consent is signed"]
+  Bazaar["Facilitator Bazaar"] -- "discovery.ts import" --> Unv(["active · verified: false"])
+```
+
+### Agents that buy from agents
+
+The report and pack agents are merchants with their own market account. A buyer's payment funds the job; the agent buys its inputs through the same market, writes the answer with an LLM and keeps the margin. It refuses a job before paying anything if the worst-case input cost would not fit.
+
+```mermaid
+flowchart LR
+  Buyer["Buyer"] -. "$0.08 /brief" .-> Pack["pack-agent"]
+  Pack -- "call_service by listing id" --> Market["market<br/>pack's spending wallet"]
+  Market -. "$0.01" .-> Quote["quote-agent /quote"]
+  Market -. "per call" .-> Tiny["tinyx402 search · fetch"]
+  Pack --> LLM["OpenRouter"]
+  Pack --> Books[("job books<br/>GET /books")]
+```
+
+The same wallet earns and spends, so `GET /books` shows revenue, input costs, inference and margin per job. Every flow, including laptop shares and the audit trail, is traced step by step in [docs/overview.md](docs/overview.md#how-the-system-works).
+
+### Deployment
+
+Every service is one container in [`docker-compose.yml`](docker-compose.yml), bound to localhost and served by host Nginx ([`deploy/`](deploy)) on its own subdomain.
+
+```mermaid
+flowchart LR
+  Internet(("Internet")) --> Nginx["Nginx + TLS<br/>deploy/nginx.sh"]
+  Nginx -- "DOMAIN" --> Web["web :4433<br/>no secrets"]
+  Nginx -- "api.DOMAIN" --> Market["market :4400<br/>full .env: OPERATOR_KEY, MASTER_KEY"]
+  Nginx -- "supplier.DOMAIN" --> Supplier["supplier :4421<br/>OPENROUTER_API_KEY"]
+  Nginx -- "report.DOMAIN" --> Report["report-agent :4422<br/>agent token, DB, LLM"]
+  Nginx -- "quote.DOMAIN" --> Quote["quote-agent :4423<br/>UNISWAP_API_KEY only"]
+  Nginx -- "pack.DOMAIN" --> Pack["pack-agent :4424<br/>agent token, DB, LLM"]
+  Web -- "http://market:4000" --> Market
+  Report -- "http://market:4000" --> Market
+  Pack -- "http://market:4000" --> Market
+  Market --> DB[("Neon Postgres")]
+```
+
+Merchant containers get an explicit `environment:` list, so none sees the operator key, `MASTER_KEY` or the test buyer key. The market has no timers: housekeeping (HCS publish, purchase reconcile, OAuth purge, Bazaar sync) rides on incoming requests so Neon can sleep.
+
 ## Quick starts
 
 ### Buy with an agent (5 minutes)
@@ -55,18 +238,6 @@ Full guide: [docs/selling.md](docs/selling.md). No server? Sell from your laptop
 ### Get an ENS name for your route
 
 After your listing is verified: claim a label, then sign consent with your payout key. Do it yourself, or ask an AI agent to do the steps. Step by step: [docs/ens-names.md](docs/ens-names.md).
-
-## How a paid call works
-
-1. The agent calls `call_service` with a service ID (or an ENS name) and the input.
-2. h402 fetches the route's 402 quote. It checks the quote against the listing, the budget and the blocked endpoints.
-3. h402 signs a USDC transfer from the agent's spending wallet and sends the paid request.
-4. The route checks the payment with the facilitator, runs, then settles. The facilitator pays the Hedera fee. The USDC goes straight to the merchant.
-5. The agent gets the result and a receipt with a HashScan link.
-
-A failed route is not charged: settlement happens only after a 2xx answer.
-
-This and the other flows (a listing going live, agents buying from agents, laptop shares, the audit trail) are traced step by step in [docs/overview.md](docs/overview.md#how-the-system-works).
 
 ## Built-in agents
 
@@ -102,6 +273,28 @@ Swapping in your own wallet takes three steps:
 Every route uses AMM pools only (V2, V3 and V4). `/swap-tx` is sold but not listed on the marketplace, because a test purchase would need a real signed permit. `GET https://quote.h402.007575.xyz/` lists all routes and prices.
 
 The pack agent (`apps/pack-agent`) sells all three routes from one wallet, so its profit and loss is one number. `GET https://pack.h402.007575.xyz/books` shows each job's revenue, input costs, inference and margin.
+
+## MCP tools
+
+Served by [`apps/market/src/mcp.ts`](apps/market/src/mcp.ts). `/mcp/public` needs no sign-in and has only the read-only tools; `/mcp` (OAuth or bearer token) adds the wallet and payment tools.
+
+| Tool | Public | What it does |
+|---|:-:|---|
+| `search_services` | ✓ | Search listings by keyword, endpoint, merchant or payout account. Returns service ID, price, payee and input schema. |
+| `discover_facilitator_services` | ✓ | Browse the facilitator's live Bazaar for Hedera testnet USDC endpoints. |
+| `resolve_agent` | ✓ | Look up an ENS agent name: payout account, consent status, routes. |
+| `get_h402_docs` | ✓ | Read the bundled buyer, merchant, facilitator or agent-economics guide. |
+| `call_service` | explains only | Pay for and call a service by service ID or ENS name, within the budget. |
+| `uniswap_quote` | explains only | Buy a Uniswap swap quote from the quote agent. |
+| `wallet_status` | | Spending wallet: Hedera account, HCS-14 UAID, USDC balance, budget, funding instructions. |
+| `request_wallet_funding` | | Create a 15-minute HashPack approval link for the owner to fund the agent. |
+| `wallet_funding_status` | | Check a funding request. |
+| `get_spending_policy` | | Read the budget cap, remaining amount and blocked endpoints. |
+| `recent_receipts` | | Latest settled purchases with HashScan links. |
+| `prepare_local_share` | | Reserve a public URL for an x402 API running on a laptop. |
+| `local_shares` | | List shares, status and connector commands. |
+| `publish_local_share` | | Test-buy an owner-approved share and list it. |
+| `pause_local_share` | | Stop new sales of a share until the owner resumes it. |
 
 ## More features
 
@@ -153,6 +346,74 @@ Records on each name:
 
 Payments by name carry the Hedera memo `x402v2|h402|<path>|ens=<name>`. Every h402 purchase carries at least `x402v2|h402|<path>`. Code: [ens.ts](packages/shared/src/ens.ts), [ensip28.ts](packages/shared/src/ensip28.ts), [erc7930.ts](packages/shared/src/erc7930.ts), [ens-agents.ts](apps/market/src/ens-agents.ts), [scripts](scripts/). Operator setup: [DEPLOY.md](DEPLOY.md#ens-agent-names).
 
+## Repository layout
+
+```
+apps/
+  market/           marketplace API: catalog, signer, MCP, OAuth, /agent settings, relay, HCS, ENS
+  h402-frontend/    Next.js site: landing, /marketplace, /agents, /docs
+  supplier/         built-in merchant: /search (keyword, no LLM), /extract (LLM)
+  report-agent/     merchant + buyer: /report, buys its own inputs, keeps books
+  pack-agent/       merchant + buyer: /brief, /spec, /audit from one wallet
+  quote-agent/      six Uniswap Trading API routes, unsigned calldata only
+packages/
+  merchant/         @market/merchant: marketRoutes() x402 paywall for Express
+  shared/           pins, x402 buyer, market-buy, HCS events, DB, mirror node, LLM, ENS, Uniswap
+scripts/            bootstrap, migrate, merchant CLI, tokens, buy, verify:hcs, ledger, ens-*
+db/schema.sql       idempotent Postgres schema, applied at market start-up
+deploy/             Nginx template and install script
+test/               Vitest suites (*.db.test.ts need DATABASE_URL)
+```
+
+Per-file detail: [docs/overview.md](docs/overview.md#repository-layout).
+
+## Tech stack
+
+| Layer | Used |
+|---|---|
+| Language / runtime | TypeScript on Node 22 (`tsx`), pnpm 9 workspace |
+| Servers | Express 5, `@x402/express`, `@modelcontextprotocol/sdk` |
+| Payments | x402 v2 (`@x402/core`, `@x402/hedera`, `@x402/extensions`), `@hiero-ledger/sdk` |
+| Data | Neon Postgres via postgres.js, Hedera mirror node, HCS |
+| Names | viem on Sepolia (ENSv2, ERC-8004, ENSIP-25/26/28/31) |
+| Frontend | Next.js 16, React 19, three.js |
+| Wallet sign-in | WalletConnect / HashPack |
+| AI | OpenRouter (`LLM_MODEL`), Uniswap Trading API |
+| Validation / tests | zod, Ajv, Vitest, esbuild |
+| Ops | Docker Compose, Nginx, GitHub Actions |
+
+## Run it locally
+
+```bash
+pnpm install
+cp .env.example .env   # fill DOMAIN, OPERATOR_ID, OPERATOR_KEY, DATABASE_URL (+ OPENROUTER_API_KEY, UNISWAP_API_KEY, WALLETCONNECT_PROJECT_ID)
+pnpm bootstrap         # schema, accounts, HCS topic, wallets, merchants; writes the rest of .env
+```
+
+Then run each service in its own terminal:
+
+```bash
+pnpm market        # api, MCP, signer        :4000
+pnpm supplier      # /search, /extract       :4021
+pnpm report        # /report                 :4022
+pnpm quote         # Uniswap routes          :4023
+pnpm pack-agent    # /brief, /spec, /audit   :4024
+MARKET_API_URL=http://127.0.0.1:4000 pnpm --filter @h402/frontend dev   # :3000
+pnpm bootstrap verify   # test-buys and activates the built-in routes
+```
+
+`DOMAIN` must be a public domain or tunnel: the market only accepts public HTTPS merchants. Or run everything with `docker compose up -d --build`. Full setup: [DEPLOY.md](DEPLOY.md).
+
+### Scripts
+
+| Group | Commands |
+|---|---|
+| Services | `market`, `supplier`, `report`, `quote`, `pack-agent` |
+| Setup | `bootstrap`, `migrate`, `corpus`, `build:agent` |
+| Merchants and buyers | `merchant`, `buy`, `pay:once`, `buyer:example`, `token`, `token:judge` |
+| Checks | `test`, `verify:hcs`, `ledger` |
+| ENS | `ens:setup`, `ens:register`, `ens:spawn`, `ens:consent`, `ens:status`, `ens:price`, `ens:send`, `ens:retire-local`, `ens:spike` |
+
 ## Documentation
 
 | Doc | Read it to |
@@ -195,6 +456,8 @@ pnpm verify:hcs     # checks each payment.settled on the HCS topic against its t
 ```bash
 pnpm ledger         # report agent ledger, reconciled with the mirror node
 ```
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the tests, type-checks the backend and frontend, bundles the agent settings page and builds the frontend on every push and PR.
 
 HCS topic: [`0.0.11734928`](https://hashscan.io/testnet/topic/0.0.11734928) · live JSON: [`GET /audit`](https://api.h402.007575.xyz/audit). Example settlements: [docs/verification.md](docs/verification.md).
 

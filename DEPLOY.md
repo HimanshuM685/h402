@@ -219,6 +219,10 @@ pnpm quote
 ```
 
 ```bash
+pnpm pack-agent
+```
+
+```bash
 pnpm bootstrap verify
 ```
 
